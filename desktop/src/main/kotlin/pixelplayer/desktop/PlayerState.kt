@@ -1,0 +1,60 @@
+package pixelplayer.desktop
+
+import pixelplayer.desktop.audio.AudioEffectsSettings
+import pixelplayer.desktop.audio.AudioState
+import pixelplayer.desktop.library.LyricLine
+import pixelplayer.desktop.library.Playlist
+import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.TrackStats
+import pixelplayer.desktop.library.ListeningDay
+import pixelplayer.desktop.online.MusicBrainzMatch
+
+data class PlayerState(
+    val tracks: List<Track> = emptyList(),
+    val folders: List<String> = emptyList(),
+    val favorites: Set<String> = emptySet(),
+    val playlists: List<Playlist> = emptyList(),
+    val selectedPlaylist: Long? = null,
+    val playlistTracks: List<Track> = emptyList(),
+    val stats: List<TrackStats> = emptyList(),
+    val queue: List<Track> = emptyList(),
+    val current: Track? = null,
+    val audio: AudioState = AudioState(),
+    val volume: Float = 0.8f,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+    val lyrics: List<LyricLine> = emptyList(),
+    val lyricsText: String = "",
+    val dark: Boolean? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val crossfadeMs: Long = 0,
+    val sleepAt: Long? = null,
+    val lyricsOnline: Boolean = false,
+    val effects: AudioEffectsSettings = AudioEffectsSettings(),
+    val serverTracks: List<Track> = emptyList(),
+    val serverLabel: String? = null,
+    val serverBusy: Boolean = false,
+    val notice: String? = null,
+    val metadataMatches: List<MusicBrainzMatch>? = null,
+    val artistArtworkOnline: Boolean = false,
+    val artworkRevision: Long = 0,
+    val appearance: AppearanceSettings = AppearanceSettings(),
+    val playback: PlaybackSettings = PlaybackSettings(),
+    val lyricsOffsetMs: Long = 0,
+    val fileInfo: SongFileInfo? = null,
+    val recentTracks: List<Track> = emptyList(),
+    val listeningDays: List<ListeningDay> = emptyList(),
+    val statsPeriodDays: Int = 30,
+    val customArtistArtworkKeys: Set<String> = emptySet(),
+    val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
+)
+
+data class SongFileInfo(
+    val codec: String,
+    val sampleRateHz: Int,
+    val bitDepth: Int,
+    val channels: Int,
+    val bitrateKbps: Int,
+    val sizeBytes: Long,
+)

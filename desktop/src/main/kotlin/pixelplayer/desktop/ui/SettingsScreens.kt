@@ -1,0 +1,819 @@
+package pixelplayer.desktop.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
+import java.util.Locale
+import javax.swing.filechooser.FileNameExtensionFilter
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import pixelplayer.desktop.AppearanceSettings
+import pixelplayer.desktop.ArtworkShape
+import pixelplayer.desktop.BuildInfo
+import pixelplayer.desktop.LyricsAnchor
+import pixelplayer.desktop.LyricsTextAlignment
+import pixelplayer.desktop.LyricsView
+import pixelplayer.desktop.PlaybackSettings
+import pixelplayer.desktop.PlayerAlignment
+import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.PlayerState
+import pixelplayer.desktop.SettingsSection
+import pixelplayer.desktop.audio.EqualizerPreset
+import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.TrackEdits
+import pixelplayer.desktop.online.MusicBrainz
+import pixelplayer.desktop.online.MusicBrainzMatch
+import pixelplayer.desktop.online.MusicBrainzUnavailable
+import pixelplayer.desktop.online.ServerKind
+
+@Composable
+internal fun SettingsPage(state: PlayerState, model: PlayerModel, resetKey: Int = 0) {
+    var section by remember(resetKey) { mutableStateOf<SettingsSection?>(null) }
+    var search by remember(resetKey) { mutableStateOf("") }
+    var serverDialog by remember { mutableStateOf(false) }
+    var folderToRemove by remember { mutableStateOf<String?>(null) }
+    var restoreFrom by remember { mutableStateOf<Path?>(null) }
+    val backupFilter = remember { FileNameExtensionFilter("Резервная копия ${BuildInfo.NAME}", "zip") }
+    val categoryList = key(resetKey) { rememberLazyListState() }
+    val animated = LocalPixelMotion.current
+    AnimatedContent(
+        targetState = section,
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        transitionSpec = {
+            if (animated) {
+                val direction = if (targetState == null) -1 else 1
+                val enter = fadeIn(tween(190, delayMillis = 35)) +
+                    slideInHorizontally(spatialMotion(true)) { direction * (it / 10).coerceAtMost(54) }
+                val exit = fadeOut(tween(125)) +
+                    slideOutHorizontally(tween(155)) { -direction * (it / 14).coerceAtMost(36) }
+                (enter togetherWith exit).using(null).apply {
+                    targetContentZIndex = if (targetState == null) 0f else 1f
+                }
+            } else {
+                (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            }
+        },
+        label = "Settings section",
+    ) { selected ->
+        Column(Modifier.fillMaxSize()) {
+            if (selected == null) {
+                ScreenTitle("Настройки")
+                OutlinedTextField(
+                    value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    singleLine = true, label = { Text("Поиск по настройкам") },
+                    leadingIcon = { PixelIcon(Glyph.Search, null) },
+                    trailingIcon = if (search.isEmpty()) null else ({ ToolIcon(Glyph.Close, "Очистить поиск") { search = "" } }),
+                    shape = SoftCorner,
+                )
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ToolIcon(Glyph.Back, "К списку настроек") { section = null }
+                    Box(Modifier.weight(1f)) { ScreenTitle(selected.title, selected.description) }
+                }
+            }
+
+            if (selected == SettingsSection.APPEARANCE) {
+                AppearancePage(state, model, Modifier.weight(1f))
+            } else {
+                LazyColumn(
+                    state = if (selected == null) categoryList else rememberLazyListState(),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    if (selected == null) {
+                        val results = SettingsSection.entries.filter { it.matches(search) }
+                        if (results.isEmpty()) item {
+                            Text("Ничего не найдено", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        results.forEach { category -> item(key = category.name) { SettingsCategory(category) { section = category } } }
+                    }
+                    if (selected == SettingsSection.LIBRARY) item {
+                        SettingsCard("Папки с музыкой") {
+                            if (state.folders.isEmpty()) Text("Ни одна папка не добавлена", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            state.folders.forEach { folder ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    PixelIcon(Glyph.Folder, null, Modifier.size(19.dp))
+                                    Text(folder, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    ToolIcon(Glyph.Close, "Исключить папку", Modifier.size(36.dp)) { folderToRemove = folder }
+                                }
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Pill("Добавить", false, Glyph.FolderAdd, compact = true) { selectFolder()?.let(model::addFolder) }
+                                if (state.folders.isNotEmpty()) Pill("Пересканировать", false, compact = true) { model.rescan() }
+                            }
+                        }
+                    }
+                    if (selected == SettingsSection.PLAYBACK) item { PlaybackOptions(state, model) }
+                    if (selected == SettingsSection.EQUALIZER) item { EqualizerOptions(state, model) }
+                    if (selected == SettingsSection.LYRICS) item { LyricsOptions(state, model) }
+                    if (selected == SettingsSection.LIBRARY) item {
+                        SettingsCard("Серверная медиатека") {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(state.serverLabel ?: "Navidrome / Subsonic и Jellyfin")
+                                    Text(
+                                        if (state.serverLabel == null) "Подключи свою серверную медиатеку" else "Серверная медиатека подключена",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                if (state.serverBusy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp)
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (state.serverLabel == null) {
+                                    if (!state.serverBusy) Pill("Подключить", false, compact = true) { serverDialog = true }
+                                } else {
+                                    if (!state.serverBusy) Pill("Обновить", false, compact = true) { model.syncServer() }
+                                    Pill("Отключить", false, compact = true) { model.disconnectServer() }
+                                }
+                            }
+                        }
+                    }
+                    if (selected == SettingsSection.LIBRARY) item {
+                        SettingsCard("Обложки и фото") {
+                            Text("Качество обложек", style = MaterialTheme.typography.titleSmall)
+                            OptionRow(
+                                listOf(
+                                    pixelplayer.desktop.ArtworkQuality.ECONOMY to "Минимум",
+                                    pixelplayer.desktop.ArtworkQuality.BALANCED to "Среднее",
+                                    pixelplayer.desktop.ArtworkQuality.ORIGINAL to "Оригинал",
+                                ),
+                                state.appearance.artworkQuality,
+                            ) { model.setAppearance(state.appearance.copy(artworkQuality = it)) }
+                            Text(
+                                "Для всей медиатеки и плеера. «Минимум» уменьшает изображения, «Оригинал» сохраняет больше деталей.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            SettingsSwitch("Фото исполнителей из Deezer", "Загружает фото для исполнителей без локальной обложки.",
+                                state.artistArtworkOnline, model::setArtistArtworkOnline)
+                            SettingsSwitch(
+                                "Обложка альбома вместо фото",
+                                "Показывать обложку альбома, если у исполнителя нет своего фото.",
+                                state.appearance.artistAlbumCoverFallback,
+                            ) { model.setAppearance(state.appearance.copy(artistAlbumCoverFallback = it)) }
+                        }
+                    }
+                    if (selected == SettingsSection.BACKUP) item {
+                        SettingsCard("Резервная копия") {
+                            Text("Плейлисты, избранное, настройки и история прослушиваний.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Pill("Сохранить копию", false, compact = true) {
+                                    choosePath("Сохранить резервную копию", save = true, defaultName = "${BuildInfo.NAME}-backup.zip", filter = backupFilter)
+                                        ?.let { path -> model.backup(if (path.fileName.toString().endsWith(".zip", true)) path else path.resolveSibling(path.fileName.toString() + ".zip")) }
+                                }
+                                Pill("Восстановить", false, compact = true) {
+                                    restoreFrom = choosePath("Открыть резервную копию", filter = backupFilter)
+                                }
+                            }
+                        }
+                    }
+                    if (selected == SettingsSection.ABOUT) item { AboutOptions() }
+                }
+            }
+        }
+    }
+    folderToRemove?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { folderToRemove = null },
+            title = { Text("Убрать папку из медиатеки?") },
+            text = { Text(folder) },
+            confirmButton = { Button(onClick = { model.removeFolder(Path.of(folder)); folderToRemove = null }) { Text("Убрать") } },
+            dismissButton = { TextButton(onClick = { folderToRemove = null }) { Text("Отмена") } },
+        )
+    }
+    restoreFrom?.let { path ->
+        AlertDialog(
+            onDismissRequest = { restoreFrom = null },
+            title = { Text("Восстановить данные из копии?") },
+            text = { Text("Сохранённые в копии настройки, плейлисты и история заменят текущие.") },
+            confirmButton = { Button(onClick = { model.restore(path); restoreFrom = null }) { Text("Восстановить") } },
+            dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text("Отмена") } },
+        )
+    }
+    if (serverDialog) ServerDialog(model) { serverDialog = false }
+}
+
+@Composable
+private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
+    val glyph = when (category) {
+        SettingsSection.LIBRARY -> Glyph.Library
+        SettingsSection.APPEARANCE -> Glyph.Settings
+        SettingsSection.PLAYBACK -> Glyph.Music
+        SettingsSection.EQUALIZER -> Glyph.Stats
+        SettingsSection.LYRICS -> Glyph.Lyrics
+        SettingsSection.BACKUP -> Glyph.Download
+        SettingsSection.ABOUT -> Glyph.More
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(SoftCorner).clickable(role = Role.Button, onClick = open),
+        shape = SoftCorner,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+                PixelIcon(glyph, null, Modifier.size(21.dp), tint = colors.onSecondaryContainer)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(category.title, style = MaterialTheme.typography.titleMedium)
+                Text(category.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            PixelIcon(Glyph.Forward, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AppearancePage(state: PlayerState, model: PlayerModel, modifier: Modifier) {
+    val preview = state.appearance
+    val controls: @Composable (Modifier) -> Unit = { layout ->
+        LazyColumn(layout, contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            item {
+                AppearanceOptions(
+                    state = state,
+                    model = model,
+                    preview = preview,
+                    onPreview = model::setAppearance,
+                )
+            }
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxWidth >= 770.dp) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                controls(Modifier.weight(1.45f))
+                AppearancePreview(state, model, preview, Modifier.weight(1f).heightIn(min = 260.dp))
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                AppearancePreview(state, model, preview, Modifier.fillMaxWidth())
+                controls(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceOptions(
+    state: PlayerState,
+    model: PlayerModel,
+    preview: AppearanceSettings,
+    onPreview: (AppearanceSettings) -> Unit,
+) {
+    val settings = state.appearance
+    SettingsCard("Геометрия плеера") {
+        Text("Форма обложки", style = MaterialTheme.typography.titleSmall)
+        OptionRow(
+            listOf(
+                ArtworkShape.ROUNDED to "Скруглённая",
+                ArtworkShape.SQUARE to "Квадрат",
+                ArtworkShape.CIRCLE to "Круг",
+                ArtworkShape.BLOSSOM to "Цветок",
+                ArtworkShape.SQUIRCLE to "Суперэллипс",
+                ArtworkShape.DIAMOND to "Ромб",
+                ArtworkShape.CLOVER to "Клевер",
+                ArtworkShape.STAR to "Звезда",
+                ArtworkShape.CAPSULE to "Капсула",
+            ),
+            preview.artworkShape,
+        ) { model.setAppearance(settings.copy(artworkShape = it)) }
+        if (preview.artworkShape in setOf(ArtworkShape.ROUNDED, ArtworkShape.SQUIRCLE, ArtworkShape.DIAMOND)) {
+            GeometrySlider("Радиус углов", preview.artworkCornerRadiusDp, AppearanceSettings.artworkCornerRadii, " dp") {
+                onPreview(preview.copy(artworkCornerRadiusDp = it.roundToInt().toFloat()))
+            }
+        }
+        if (preview.artworkShape in setOf(ArtworkShape.BLOSSOM, ArtworkShape.STAR)) {
+            val range = AppearanceSettings.artworkPetalCounts
+            GeometrySlider(
+                if (preview.artworkShape == ArtworkShape.STAR) "Лучи звезды" else "Лепестки цветка",
+                preview.artworkPetalCount.toFloat(), range.first.toFloat()..range.last.toFloat(), "",
+                steps = range.last - range.first - 1,
+            ) { onPreview(preview.copy(artworkPetalCount = it.roundToInt())) }
+        }
+        GeometrySlider("Высота бокового плеера", preview.playerHeightPercent, AppearanceSettings.playerHeights, "%") {
+            onPreview(preview.copy(playerHeightPercent = it.roundToInt().toFloat()))
+        }
+        GeometrySlider("Высота нижней панели", preview.dockHeightDp, AppearanceSettings.dockHeights, " dp") {
+            onPreview(preview.copy(dockHeightDp = it.roundToInt().toFloat()))
+        }
+        GeometrySlider("Толщина шкалы перемотки", preview.seekThicknessDp, AppearanceSettings.seekThicknesses, " dp") {
+            onPreview(preview.copy(seekThicknessDp = it.roundToInt().toFloat()))
+        }
+        Text("Расположение плеера", style = MaterialTheme.typography.titleSmall)
+        OptionRow(
+            listOf(PlayerAlignment.TOP to "Сверху", PlayerAlignment.CENTER to "По центру", PlayerAlignment.BOTTOM to "Снизу"),
+            settings.playerAlignment,
+        ) { model.setAppearance(settings.copy(playerAlignment = it)) }
+        SettingsSwitch("Волнистая шкала", "Форма шкалы перемотки в большом плеере.", settings.wavySeek) {
+            model.setAppearance(settings.copy(wavySeek = it))
+        }
+        SettingsSwitch("Информация о файле", "Показывать формат файла или источник трека.", settings.fileInfo) {
+            model.setAppearance(settings.copy(fileInfo = it))
+        }
+        TextButton(onClick = {
+            model.setAppearance(AppearanceSettings().copy(
+                artistAlbumCoverFallback = settings.artistAlbumCoverFallback,
+                artworkQuality = settings.artworkQuality,
+            ))
+        }) {
+            Text("Сбросить оформление")
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Тема") {
+        OptionRow(listOf(null to "Системная", false to "Светлая", true to "Тёмная"), state.dark, model::setTheme)
+        SettingsSwitch("Цвета альбома", "Использовать цвета обложки в интерфейсе.", settings.albumColors) {
+            model.setAppearance(settings.copy(albumColors = it))
+        }
+        SettingsSwitch("Анимация", "Анимировать переходы, кнопки и шкалу воспроизведения.", settings.animations) {
+            model.setAppearance(settings.copy(animations = it))
+        }
+    }
+}
+
+@Composable
+private fun GeometrySlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    unit: String,
+    steps: Int = 0,
+    update: (Float) -> Unit,
+) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(value.roundToInt().toString() + unit, style = MaterialTheme.typography.labelLarge)
+        }
+        Slider(
+            value = value,
+            onValueChange = update,
+            valueRange = range,
+            steps = steps,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: AppearanceSettings, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalPixelMotion.current
+    val shape = rememberPlayerArtworkShape(settings.artworkShape, (settings.artworkCornerRadiusDp * 0.42f).dp, settings.artworkPetalCount)
+    val dockHeight by animateDpAsState((settings.dockHeightDp * 0.58f).dp, spatialMotion(motion), label = "Dock preview height")
+    val strokeWidth by animateDpAsState(settings.seekThicknessDp.dp, spatialMotion(motion), label = "Seek preview width")
+    val track = state.current
+    val art = rememberArtwork(model, track, size = ArtworkSize.CARD)
+    var sampleProgress by remember { mutableFloatStateOf(0.6f) }
+    val alignment = when (settings.playerAlignment) {
+        PlayerAlignment.TOP -> Alignment.TopCenter
+        PlayerAlignment.CENTER -> Alignment.Center
+        PlayerAlignment.BOTTOM -> Alignment.BottomCenter
+    }
+    Surface(modifier, shape = SoftCorner, color = colors.surfaceContainerLowest) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Предпросмотр", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(86.dp, 100.dp), contentAlignment = alignment) {
+                    Cover(art, Modifier.size(82.dp), shape, track, largePlaceholder = true)
+                }
+                Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(track?.title ?: "Название трека", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        track?.artist?.takeIf(String::isNotBlank) ?: "Исполнитель",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (settings.wavySeek) {
+                        WavySliderExpressive(
+                            value = { sampleProgress },
+                            onValueChange = { sampleProgress = it },
+                            modifier = Modifier.fillMaxWidth().height(32.dp),
+                            motionEnabled = motion,
+                            strokeWidth = strokeWidth,
+                            thumbRadius = 4.dp,
+                            waveAmplitudeWhenPlaying = 3.dp,
+                            semanticsLabel = "Демонстрационная шкала",
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().height(32.dp), contentAlignment = Alignment.CenterStart) {
+                            Box(Modifier.fillMaxWidth().height(strokeWidth).clip(CircleShape).background(colors.surfaceContainerHighest))
+                            Box(Modifier.fillMaxWidth(sampleProgress).height(strokeWidth).clip(CircleShape).background(colors.primary))
+                        }
+                    }
+                }
+            }
+            Surface(
+                Modifier.fillMaxWidth().height(dockHeight),
+                shape = RoundedCornerShape(percent = 50),
+                color = colors.secondaryContainer,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(art, Modifier.size(23.dp), CircleShape, track)
+                    Text(track?.title ?: "Текущий трек", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge)
+                    PixelIcon(Glyph.Previous, null, Modifier.size(17.dp))
+                    PixelIcon(Glyph.Play, null, Modifier.size(18.dp))
+                    PixelIcon(Glyph.Next, null, Modifier.size(17.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackOptions(state: PlayerState, model: PlayerModel) {
+    val settings = state.playback
+    SettingsCard("Переход между треками") {
+        val faded = state.crossfadeMs / 1000f
+        var dragging by remember { mutableStateOf<Float?>(null) }
+        val current = dragging ?: faded
+        Text(if (current > 0) "Наложение · " + (current * 10).roundToInt() / 10f + " с" else "Без наложения треков")
+        Slider(
+            value = current, onValueChange = { dragging = it }, valueRange = 0f..12f, steps = 23,
+            onValueChangeFinished = { dragging?.let { model.setCrossfade((it * 1000).toLong()) }; dragging = null },
+            modifier = Modifier.semantics { contentDescription = "Длительность плавного перехода" },
+        )
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Управление") {
+        Text("Шаг перемотки с клавиатуры", style = MaterialTheme.typography.titleSmall)
+        OptionRow(PlaybackSettings.seekSteps.map { it to "$it с" }, settings.seekStepSeconds) {
+            model.setPlayback(settings.copy(seekStepSeconds = it))
+        }
+        SettingsSwitch("Запоминать позицию", "Сохранять текущий трек и позицию для следующего запуска.", settings.rememberPosition) {
+            model.setPlayback(settings.copy(rememberPosition = it))
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Таймер сна") {
+        val timerOn = state.sleepAt != null
+        if (timerOn) Text("Таймер включён")
+        OptionRow(listOf(15 to "15 мин", 30 to "30 мин", 60 to "1 час"), null, model::setSleep)
+        if (timerOn) TextButton(onClick = { model.setSleep(null) }) { Text("Отключить таймер") }
+    }
+}
+
+@Composable
+private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
+    val settings = state.playback
+    SettingsCard("Вид текста") {
+        LyricsOptionSlider(
+            label = "Размер текста",
+            value = settings.lyricsFontSizeSp,
+            range = PlaybackSettings.lyricsFontSizes,
+            format = { it.roundToInt().toString() },
+        ) { model.setPlayback(settings.copy(lyricsFontSizeSp = it.roundToInt().toFloat())) }
+        Text("Выравнивание строк", style = MaterialTheme.typography.titleSmall)
+        OptionRow(
+            listOf(LyricsTextAlignment.LEFT to "Слева", LyricsTextAlignment.CENTER to "По центру", LyricsTextAlignment.RIGHT to "Справа"),
+            settings.lyricsTextAlignment,
+        ) { model.setPlayback(settings.copy(lyricsTextAlignment = it)) }
+        Text("Режим открытия", style = MaterialTheme.typography.titleSmall)
+        OptionRow(listOf(LyricsView.SYNCED to "Синхронный", LyricsView.PLAIN to "Обычный"), settings.lyricsView) {
+            model.setPlayback(settings.copy(lyricsView = it))
+        }
+        SettingsSwitch("Автопрокрутка", "Прокручивать текст к текущей строке.", settings.lyricsAutoScroll) {
+            model.setPlayback(settings.copy(lyricsAutoScroll = it))
+        }
+        if (settings.lyricsAutoScroll) {
+            Text("Расположение активной строки", style = MaterialTheme.typography.titleSmall)
+            OptionRow(listOf(LyricsAnchor.TOP to "Сверху", LyricsAnchor.CENTER to "По центру", LyricsAnchor.BOTTOM to "Снизу"), settings.lyricsAnchor) {
+                model.setPlayback(settings.copy(lyricsAnchor = it))
+            }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Движение текста") {
+        SettingsSwitch("Анимация строк", "Плавная прокрутка и выделение текущей строки.", settings.lyricsMotion) {
+            model.setPlayback(settings.copy(lyricsMotion = it))
+        }
+        if (settings.lyricsMotion) {
+            SettingsSwitch("Размытие соседних строк", "", settings.lyricsBlur) {
+                model.setPlayback(settings.copy(lyricsBlur = it))
+            }
+            if (settings.lyricsBlur) LyricsOptionSlider(
+                label = "Сила размытия",
+                value = settings.lyricsBlurStrength,
+                range = PlaybackSettings.lyricsBlurAmounts,
+                format = { String.format(Locale.ROOT, "%.1f", it) },
+            ) { model.setPlayback(settings.copy(lyricsBlurStrength = it)) }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Источники текста") {
+        Text("Если у трека есть встроенный текст или файл .lrc, плеер читает его с диска.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsSwitch("Поиск текстов через LRCLIB", "Запрос отправляется, когда ты запускаешь поиск в окне текста.",
+            state.lyricsOnline, model::setLyricsOnline)
+    }
+}
+
+@Composable
+private fun LyricsOptionSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, format: (Float) -> String, commit: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text(format(value), style = MaterialTheme.typography.labelLarge)
+    }
+    Slider(
+        value = value,
+        onValueChange = commit,
+        valueRange = range,
+        modifier = Modifier.semantics { contentDescription = label },
+    )
+}
+
+@Composable
+private fun AboutOptions() {
+    val uriHandler = LocalUriHandler.current
+    SettingsCard(BuildInfo.NAME) {
+        Text("Версия ${BuildInfo.version} для Windows", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("GPL-3.0 или более поздняя версия", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { uriHandler.openUri(BuildInfo.REPOSITORY) }) { Text("Открыть ${BuildInfo.NAME} на GitHub") }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        choices.forEach { (value, label) -> Pill(label, value == selected, compact = true) { pick(value) } }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitch(title: String, body: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .toggleable(checked, role = Role.Switch, onValueChange = change).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (body.isNotEmpty()) Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun ServerDialog(model: PlayerModel, dismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(ServerKind.SUBSONIC) }
+    var address by remember { mutableStateOf("") }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = dismiss, title = { Text("Подключение к серверу") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("Navidrome / Subsonic", kind == ServerKind.SUBSONIC, compact = true) { kind = ServerKind.SUBSONIC }
+                    Pill("Jellyfin", kind == ServerKind.JELLYFIN, compact = true) { kind = ServerKind.JELLYFIN }
+                }
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Адрес сервера") }, placeholder = { Text("https://music.example") })
+                OutlinedTextField(login, { login = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Имя пользователя") })
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Пароль") }, visualTransformation = PasswordVisualTransformation())
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = address.isNotBlank() && login.isNotBlank() && password.isNotEmpty(),
+                onClick = { model.connectServer(kind, address.trim(), login.trim(), password); dismiss() },
+            ) { Text("Подключить") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
+    val effects = state.effects
+    val bands = listOf("31 Гц", "62 Гц", "125 Гц", "250 Гц", "500 Гц", "1 кГц", "2 кГц", "4 кГц", "8 кГц", "16 кГц")
+    val levels = List(bands.size) { effects.bandLevelsDb.getOrElse(it) { 0 } }
+    SettingsCard("Десять полос") {
+        SettingsSwitch("Эквалайзер", "", effects.equalizerEnabled) { model.setEffects(effects.copy(equalizerEnabled = it)) }
+        if (effects.equalizerEnabled) {
+            val matchingPreset = EqualizerPreset.entries.find { it.bandLevels == levels }
+            Text(if (matchingPreset == null) "Свои настройки" else "Готовые пресеты", style = MaterialTheme.typography.titleSmall)
+            OptionRow(EqualizerPreset.entries.map { it to it.label }, matchingPreset) { preset ->
+                if (preset != null) model.setEffects(effects.copy(bandLevelsDb = preset.bandLevels))
+            }
+            bands.forEachIndexed { index, band ->
+                EffectSlider(band, levels[index], -15..15, " дБ") { gain ->
+                    model.setEffects(effects.copy(bandLevelsDb = levels.toMutableList().apply { set(index, gain) }))
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard("Звуковые эффекты") {
+        SettingsSwitch("Усиление баса", "", effects.bassBoostEnabled) { model.setEffects(effects.copy(bassBoostEnabled = it)) }
+        if (effects.bassBoostEnabled) EffectSlider("Бас", effects.bassBoostStrength / 10, 0..100, "%") {
+            model.setEffects(effects.copy(bassBoostStrength = it * 10))
+        }
+        SettingsSwitch("Расширение стерео", "", effects.virtualizerEnabled) { model.setEffects(effects.copy(virtualizerEnabled = it)) }
+        if (effects.virtualizerEnabled) EffectSlider("Стерео", effects.virtualizerStrength / 10, 0..100, "%") {
+            model.setEffects(effects.copy(virtualizerStrength = it * 10))
+        }
+        SettingsSwitch("Усиление громкости", "", effects.loudnessEnabled) { model.setEffects(effects.copy(loudnessEnabled = it)) }
+        if (effects.loudnessEnabled) EffectSlider("Усиление", effects.loudnessGainMb / 100, 0..10, " дБ") {
+            model.setEffects(effects.copy(loudnessGainMb = it * 100))
+        }
+    }
+}
+
+@Composable
+private fun EffectSlider(label: String, value: Int, limits: IntRange, unit: String, change: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(78.dp), style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value.toFloat(), { next -> next.roundToInt().takeIf { it != value }?.let(change) },
+            Modifier.weight(1f).semantics { contentDescription = label },
+            valueRange = limits.first.toFloat()..limits.last.toFloat(),
+        )
+        Text("$value$unit", Modifier.width(50.dp).padding(start = 4.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) {
+    var title by remember(track.path) { mutableStateOf(track.title) }
+    var artist by remember(track.path) { mutableStateOf(track.artist) }
+    var album by remember(track.path) { mutableStateOf(track.album) }
+    var albumArtist by remember(track.path) { mutableStateOf(track.albumArtist) }
+    var genre by remember(track.path) { mutableStateOf(track.genre) }
+    var year by remember(track.path) { mutableStateOf(track.year) }
+    var number by remember(track.path) { mutableStateOf(track.number.takeIf { it > 0 }?.toString().orEmpty()) }
+    var disc by remember(track.path) { mutableStateOf(track.disc.takeIf { it > 0 }?.toString().orEmpty()) }
+    var composer by remember(track.path) { mutableStateOf(track.composer) }
+    var comment by remember(track.path) { mutableStateOf(track.comment) }
+    var picture by remember(track.path) { mutableStateOf<Path?>(null) }
+    var removePicture by remember(track.path) { mutableStateOf(false) }
+    var metadataMatches by remember(track.path) { mutableStateOf<List<MusicBrainzMatch>?>(null) }
+    var metadataError by remember(track.path) { mutableStateOf<String?>(null) }
+    var retryAt by remember(track.path) { mutableStateOf<Instant?>(null) }
+    var retrySeconds by remember(track.path) { mutableStateOf(0L) }
+    var metadataLoading by remember(track.path) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(retryAt) {
+        val until = retryAt ?: return@LaunchedEffect
+        while (true) {
+            val remaining = Duration.between(Instant.now(), until)
+            retrySeconds = if (remaining.isNegative) 0 else remaining.seconds + if (remaining.nano > 0) 1 else 0
+            if (retrySeconds == 0L) break
+            delay(1000)
+        }
+    }
+    fun lookup() {
+        if (metadataLoading || retrySeconds > 0L) return
+        metadataLoading = true
+        metadataError = null
+        metadataMatches = null
+        val searchTitle = title.trim()
+        val searchArtist = artist.trim()
+        val searchAlbum = album.trim()
+        scope.launch {
+            try {
+                metadataMatches = runInterruptible(Dispatchers.IO) {
+                    MusicBrainz.lookup(searchTitle, searchArtist, searchAlbum, track.durationMs)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MusicBrainzUnavailable) {
+                retryAt = e.retryAt
+                retrySeconds = Duration.between(Instant.now(), e.retryAt).seconds.coerceAtLeast(0L) + 1
+                metadataError = e.message
+            } catch (e: Exception) {
+                metadataError = e.message ?: "Не удалось выполнить поиск в MusicBrainz."
+            } finally {
+                metadataLoading = false
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = dismiss, title = { Text("Теги трека") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                EditField("Название", title, { title = it })
+                EditField("Исполнитель", artist, { artist = it })
+                EditField("Альбом", album, { album = it })
+                EditField("Исполнитель альбома", albumArtist, { albumArtist = it })
+                EditField("Жанр", genre, { genre = it })
+                EditField("Год", year, { year = it })
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    EditField("Дорожка", number, { number = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f))
+                    EditField("Диск", disc, { disc = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f))
+                }
+                EditField("Композитор", composer, { composer = it })
+                EditField("Комментарий", comment, { comment = it })
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("Выбрать обложку", picture != null, compact = true) {
+                        choosePath("Изображение обложки", filter = FileNameExtensionFilter("Изображения", "png", "jpg", "jpeg"))?.let {
+                            picture = it
+                            removePicture = false
+                        }
+                    }
+                    Pill("Убрать обложку", removePicture, compact = true) {
+                        removePicture = !removePicture
+                        if (removePicture) picture = null
+                    }
+                }
+                picture?.let { Text(it.fileName.toString(), style = MaterialTheme.typography.bodySmall) }
+                TextButton(
+                    onClick = ::lookup,
+                    enabled = !metadataLoading && retrySeconds == 0L && title.isNotBlank() && artist.isNotBlank(),
+                ) {
+                    Text(when {
+                        metadataLoading -> "Поиск в MusicBrainz…"
+                        retrySeconds > 0L -> "Можно повторить через $retrySeconds с"
+                        else -> "Поиск в MusicBrainz"
+                    })
+                }
+                metadataError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                metadataMatches?.let { matches ->
+                    if (matches.isEmpty()) Text("Совпадений в MusicBrainz нет", style = MaterialTheme.typography.bodySmall)
+                    matches.take(6).forEach { match ->
+                        TextButton(onClick = {
+                            model.applyMetadataMatch(track, match)
+                            dismiss()
+                        }) { Text(listOf(match.title, match.artist, match.album).filter(String::isNotBlank).joinToString(" · ")) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = title.isNotBlank(), onClick = {
+                model.updateTags(track, TrackEdits(title.trim(), artist.trim(), album.trim(), genre.trim(), disc.toIntOrNull() ?: 0,
+                    number.toIntOrNull() ?: 0, albumArtist.trim(), year.trim(), composer.trim(), comment.trim(), picture, removePicture))
+                dismiss()
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun EditField(label: String, value: String, change: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
+    OutlinedTextField(value, change, modifier, singleLine = true, label = { Text(label) })
+}

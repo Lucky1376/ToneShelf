@@ -1,0 +1,60 @@
+package pixelplayer.desktop
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+@Serializable
+internal data class Preferences(
+    val theme: Boolean? = null,
+    val volume: Float = 0.8f,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+    val track: String? = null,
+    val queue: List<String> = emptyList(),
+    val positionMs: Long = 0,
+    val crossfadeMs: Long = 0,
+    val lyricsOnline: Boolean = false,
+    val equalizer: Boolean = false,
+    val bands: List<Int> = List(10) { 0 },
+    val bassEnabled: Boolean = false,
+    val bass: Int = 0,
+    val spaceEnabled: Boolean = false,
+    val space: Int = 0,
+    val loudnessEnabled: Boolean = false,
+    val loudness: Int = 0,
+    val artistArtworkOnline: Boolean = false,
+    val appearance: AppearanceSettings = AppearanceSettings(),
+    val playback: PlaybackSettings = PlaybackSettings(),
+    val lyricsOffsets: Map<String, Long> = emptyMap(),
+    val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
+)
+
+internal class PreferencesStore(private val path: Path) {
+    private val json = Json { ignoreUnknownKeys = true }
+    @Synchronized fun read(): Preferences = if (Files.isRegularFile(path)) {
+        runCatching { decode(Files.readString(path)) }.getOrDefault(Preferences())
+    } else Preferences()
+
+    fun decode(encoded: String): Preferences = json.decodeFromString(encoded)
+    fun encode(value: Preferences): String = json.encodeToString(value)
+
+    @Synchronized fun write(prefs: Preferences) {
+        Files.createDirectories(path.parent)
+        val temp = Files.createTempFile(path.parent, "preferences-", ".tmp")
+        try {
+            Files.writeString(temp, encode(prefs))
+            try {
+                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+    }
+}

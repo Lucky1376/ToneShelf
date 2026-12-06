@@ -1,0 +1,439 @@
+﻿package pixelplayer.desktop.ui
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.awt.Frame
+import java.nio.file.Path
+import java.util.Locale
+import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import pixelplayer.desktop.BuildInfo
+import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.PlayerState
+import pixelplayer.desktop.PlayerAlignment
+import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.library.groupLibrary
+
+private enum class Page(val label: String, val glyph: Glyph) {
+    Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
+    Stats("Статистика", Glyph.Stats), Settings("Настройки", Glyph.Settings),
+}
+internal enum class Stage { Now, Lyrics, Queue }
+
+private data class PageEntry(
+    val page: Page,
+    val key: String = page.name,
+    val library: LibraryDestination = LibraryDestination.Section(),
+    val returnToPlayer: Boolean = false,
+)
+
+@Composable
+fun PixelPlayerApp(
+    model: PlayerModel,
+    fullscreen: Boolean = false,
+    onExitFullscreen: () -> Unit = {},
+    navigationEvents: Flow<Int> = emptyFlow(),
+    logo: Painter? = null,
+) {
+    val state by model.state.collectAsState()
+    var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
+    var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
+    val page = backStack.last()
+    var nextRoute by remember { mutableIntStateOf(0) }
+    val pageState = rememberSaveableStateHolder()
+    var stage by remember { mutableStateOf(Stage.Now) }
+    var playerOnly by remember { mutableStateOf(false) }
+    var windowUsesDock by remember { mutableStateOf(false) }
+    val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
+        quality = state.appearance.artworkQuality,
+        size = if (fullscreen || playerOnly || windowUsesDock) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
+    var editTrack by remember { mutableStateOf<Track?>(null) }
+    var settingsReset by remember { mutableIntStateOf(0) }
+    val searchFocus = remember { FocusRequester() }
+    fun push(entry: PageEntry) {
+        forwardStack.forEach { pageState.removeState(it.key) }
+        forwardStack = emptyList()
+        val entries = backStack + entry
+        val retained = entries.takeLast(48)
+        entries.take(entries.size - retained.size).forEach { pageState.removeState(it.key) }
+        backStack = retained
+    }
+    fun selectPage(destination: Page) {
+        if (destination == Page.Settings) settingsReset++
+        val sameTopLevel = page.page == destination && (destination != Page.Library ||
+            page.library is LibraryDestination.Section)
+        if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
+        playerOnly = false
+    }
+    fun openLibrary(destination: LibraryDestination) {
+        if (page.page == Page.Library && page.library == destination) {
+            playerOnly = false
+            return
+        }
+        push(PageEntry(Page.Library, "library-" + nextRoute++, destination, playerOnly))
+        playerOnly = false
+    }
+    fun back() {
+        if (fullscreen) {
+            onExitFullscreen()
+        } else if (playerOnly) {
+            playerOnly = false
+        } else if (backStack.size > 1) {
+            forwardStack = forwardStack + backStack.last()
+            backStack = backStack.dropLast(1)
+            playerOnly = page.returnToPlayer
+        }
+    }
+    fun forward() {
+        val next = forwardStack.lastOrNull() ?: return
+        forwardStack = forwardStack.dropLast(1)
+        backStack = backStack + next
+        playerOnly = false
+    }
+    val navigateBack by rememberUpdatedState(::back)
+    val navigateForward by rememberUpdatedState(::forward)
+    LaunchedEffect(navigationEvents) {
+        navigationEvents.collect { direction -> if (direction < 0) navigateBack() else if (direction > 0) navigateForward() }
+    }
+    val grouping = remember(state.tracks) { groupLibrary(state.tracks) }
+    val current = state.current
+    val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
+    val currentArtists = remember(current, grouping) {
+        current?.artistCredits().orEmpty().mapNotNull { name ->
+            val key = name.lowercase(Locale.ROOT)
+            grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
+        }
+    }
+
+    LaunchedEffect(state.notice, state.error) {
+        if (state.notice != null && state.error == null) {
+            delay(4_000)
+            model.dismissError()
+        }
+    }
+
+    val animated = state.appearance.animations
+    CompositionLocalProvider(
+        LocalArtworkRevision provides state.artworkRevision,
+        LocalArtworkQuality provides state.appearance.artworkQuality,
+        LocalPixelMotion provides animated,
+    ) {
+        if (fullscreen) {
+            PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }) {
+                ImmersivePlayer(state, model, cover, onExitFullscreen)
+            }
+            return@CompositionLocalProvider
+        }
+        PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }) {
+        Surface(
+            Modifier.fillMaxSize().onPreviewKeyEvent {
+                if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    it.isCtrlPressed && it.key == Key.F -> { selectPage(Page.Search); true }
+                    it.isCtrlPressed && it.key == Key.O -> { selectAudio()?.let(model::openFile); true }
+                    (it.key == Key.Escape || (it.isAltPressed && it.key == Key.DirectionLeft)) &&
+                        (playerOnly || backStack.size > 1) -> { back(); true }
+                    it.isAltPressed && it.key == Key.DirectionRight && forwardStack.isNotEmpty() -> { forward(); true }
+                    else -> false
+                }
+            },
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
+                SideEffect { windowUsesDock = wide }
+                val compact = maxWidth < 850.dp
+                val showStage = wide || playerOnly
+                val expansion by animateFloatAsState(
+                    if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
+                )
+                val dockScale by animateFloatAsState(
+                    state.appearance.playerHeightPercent / 100f,
+                    spatialMotion(animated), label = "Dock height",
+                )
+                Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
+                    Header(page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, state.busy, logo)
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
+                        val stageSpace = maxWidth
+                        val stageHeight = maxHeight
+                        val dockedWidth = (stageSpace * .33f).coerceIn(310.dp, 438.dp)
+                        val fullWidth = stageSpace.coerceAtMost(1130.dp)
+                        val startWidth = if (wide) dockedWidth else (fullWidth * .92f)
+                        val factor = expansion.coerceIn(0f, 1.035f)
+                        val panelWidth = (startWidth + (fullWidth - startWidth) * factor).coerceIn(0.dp, stageSpace)
+                        val startX = if (wide) stageSpace - dockedWidth else (stageSpace - startWidth) / 2f
+                        val fullX = (stageSpace - fullWidth) / 2f
+                        val panelX = (startX + (fullX - startX) * factor).coerceIn(0.dp, stageSpace - panelWidth)
+                        val dockedHeight = dockedPlayerHeight(stageHeight.value, dockedWidth.value, current != null, dockScale).dp
+                        val initialHeight = if (wide) dockedHeight else stageHeight
+                        val panelHeight = (initialHeight + (stageHeight - initialHeight) * factor).coerceIn(0.dp, stageHeight)
+                        val panelY = when (state.appearance.playerAlignment) {
+                            PlayerAlignment.TOP -> 0.dp
+                            PlayerAlignment.CENTER -> (stageHeight - panelHeight) / 2f
+                            PlayerAlignment.BOTTOM -> stageHeight - panelHeight
+                        }
+                        val pageWidth = if (wide) stageSpace - dockedWidth - 20.dp else stageSpace
+                        ContentVisibility(
+                            !playerOnly,
+                            modifier = Modifier.width(pageWidth).fillMaxHeight(),
+                            enter = routeEnter(animated), exit = routeExit(animated),
+                        ) {
+                            AnimatedContent(
+                                page, modifier = Modifier.fillMaxSize(),
+                                transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) },
+                                label = "Page",
+                                contentKey = { it.key },
+                            ) { selected ->
+                                pageState.SaveableStateProvider(selected.key) {
+                                    Box(Modifier.fillMaxSize().clipToBounds()) {
+                                        when (selected.page) {
+                                            Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it }, openLibrary = ::openLibrary)
+                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
+                                            Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
+                                            Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
+                                            Page.Settings -> SettingsPage(state, model, resetKey = settingsReset)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ContentVisibility(
+                            showStage,
+                            modifier = Modifier.offset(x = panelX, y = panelY).width(panelWidth).height(panelHeight),
+                            enter = routeEnter(animated), exit = routeExit(animated),
+                        ) {
+                            PlayerStage(
+                                state, model, cover, stage, { stage = it }, { editTrack = it },
+                                openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                                artists = currentArtists,
+                                openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
+                            )
+                        }
+                    }
+                    ContentVisibility(
+                        !showStage && state.current != null,
+                        enter = if (animated) expandVertically(spatialMotion(true)) + fadeIn() else EnterTransition.None,
+                        exit = if (animated) shrinkVertically(spatialMotion(true)) + fadeOut() else ExitTransition.None,
+                    ) {
+                        MiniPlayer(
+                            state, model, cover, { playerOnly = true },
+                            openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                            artists = currentArtists,
+                            openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
+                        )
+                    }
+                }
+                (state.error ?: state.notice)?.let { error ->
+                    Snackbar(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).widthIn(max = 680.dp),
+                        action = {
+                            TextButton(
+                                onClick = model::dismissError,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
+                            ) { Text("Закрыть") }
+                        },
+                    ) { Text(error) }
+                }
+            }
+        }
+            editTrack?.let { track -> TrackEditor(track, model) { editTrack = null } }
+        }
+    }
+}
+
+@Composable
+private fun ContentVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    enter: EnterTransition,
+    exit: ExitTransition,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    AnimatedVisibility(visible, modifier, enter, exit, content = content)
+}
+
+@Composable
+private fun Header(
+    activePage: Page,
+    onPage: (Page) -> Unit,
+    compact: Boolean,
+    playerOnly: Boolean,
+    openPlayer: () -> Unit,
+    busy: Boolean,
+    logo: Painter?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalPixelMotion.current
+    Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            if (logo != null) {
+                Image(logo, contentDescription = null, modifier = Modifier.size(37.dp))
+            }
+            if (!compact) {
+                Text(BuildInfo.NAME, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(
+            Modifier.clip(CircleShape).background(colors.surfaceContainer)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Page.entries.forEach { page ->
+                val selected = activePage == page && !playerOnly
+                val interaction = remember { MutableInteractionSource() }
+                val container by animateColorAsState(
+                    if (selected) colors.primary else colors.primary.copy(alpha = 0f), spatialMotion(motion), label = "Selected tab",
+                )
+                val color by animateColorAsState(
+                    if (selected) colors.onPrimary else colors.onSurfaceVariant, spatialMotion(motion), label = "Tab text",
+                )
+                Row(
+                    Modifier.height(40.dp).pressMotion(interaction).clip(CircleShape).background(container)
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = page.label) { onPage(page) }
+                        .padding(horizontal = if (compact) 11.dp else 13.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    PixelIcon(page.glyph, if (compact) page.label else null, Modifier.size(17.dp), color)
+                    if (!compact) Text(page.label, color = color, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            ToolIcon(
+                if (playerOnly) Glyph.Close else Glyph.Music,
+                if (playerOnly) "Свернуть плеер" else "Развернуть плеер",
+                onClick = openPlayer,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ToolIcon(
+    icon: Glyph,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick, modifier, enabled = enabled) { PixelIcon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .35f)) }
+}
+
+@Composable
+internal fun Pill(
+    label: String,
+    selected: Boolean,
+    icon: Glyph? = null,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    Row(
+        Modifier.height(if (compact) 34.dp else 40.dp).clip(CircleShape)
+            .background(if (selected) colors.primary else colors.surfaceContainerHigh)
+            .clickable(onClickLabel = label) { onClick() }.padding(horizontal = if (compact) 12.dp else 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        icon?.let { PixelIcon(it, null, Modifier.size(17.dp), tint) }
+        Text(label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun ScreenTitle(title: String, detail: String? = null, action: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            detail?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+        }
+        action()
+    }
+}
+
+@Composable
+internal fun Hint(
+    title: String, detail: String, glyph: Glyph = Glyph.Music,
+    modifier: Modifier = Modifier.fillMaxSize(), action: (@Composable () -> Unit)? = null,
+) {
+    Column(
+        modifier.padding(20.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.size(54.dp).clip(Blossom).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
+            PixelIcon(glyph, null, Modifier.size(24.dp), colors.onSecondaryContainer)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        action?.let { Spacer(Modifier.height(16.dp)); it() }
+    }
+}
+
+internal fun selectFolder(): Path? = choosePath("Папка с музыкой", JFileChooser.DIRECTORIES_ONLY)
+internal fun selectAudio(): Path? =
+    choosePath("Открыть аудиофайл", JFileChooser.FILES_ONLY, filter = FileNameExtensionFilter(
+        "Аудиофайлы", "mp3", "flac", "m4a", "aac", "ogg", "wav", "opus", "aiff", "alac", "wma", "ape", "wv", "mp4", "mka"
+    ))
+
+internal fun choosePath(
+    title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
+    defaultName: String? = null, filter: FileNameExtensionFilter? = null,
+): Path? {
+    val chooser = JFileChooser().apply {
+        dialogTitle = title
+        fileSelectionMode = mode
+        filter?.let { fileFilter = it }
+        defaultName?.let { selectedFile = java.io.File(it) }
+    }
+    val parent = Frame.getFrames().firstOrNull { it.isActive }
+    val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
+    if (result != JFileChooser.APPROVE_OPTION) return null
+    val selected = chooser.selectedFile
+    if (save && selected.exists() &&
+        javax.swing.JOptionPane.showConfirmDialog(parent, "Заменить файл «" + selected.name + "»?", title, javax.swing.JOptionPane.YES_NO_OPTION)
+        != javax.swing.JOptionPane.YES_OPTION
+    ) return null
+    return selected.toPath()
+}
+
+internal fun formatClock(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0L) / 1000
+    return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+    else "%d:%02d".format(seconds / 60, seconds % 60)
+}

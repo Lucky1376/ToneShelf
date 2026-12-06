@@ -1,0 +1,106 @@
+package pixelplayer.desktop
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AppearanceSettings(
+    val albumColors: Boolean = true,
+    val artworkShape: ArtworkShape = ArtworkShape.ROUNDED,
+    val animations: Boolean = true,
+    val wavySeek: Boolean = true,
+    val fileInfo: Boolean = false,
+    val playerAlignment: PlayerAlignment = PlayerAlignment.CENTER,
+    val artworkCornerRadiusDp: Float = 28f,
+    val artworkPetalCount: Int = 8,
+    val dockHeightDp: Float = 80f,
+    val playerHeightPercent: Float = 100f,
+    val seekThicknessDp: Float = 8f,
+    val artistAlbumCoverFallback: Boolean = false,
+    val artworkQuality: ArtworkQuality = ArtworkQuality.BALANCED,
+) {
+    fun normalized(): AppearanceSettings = copy(
+        artworkCornerRadiusDp = artworkCornerRadiusDp.bounded(artworkCornerRadii, 28f),
+        artworkPetalCount = artworkPetalCount.coerceIn(artworkPetalCounts),
+        dockHeightDp = dockHeightDp.bounded(dockHeights, 80f),
+        playerHeightPercent = playerHeightPercent.bounded(playerHeights, 100f),
+        seekThicknessDp = seekThicknessDp.bounded(seekThicknesses, 8f),
+    )
+
+    companion object {
+        val artworkCornerRadii = 0f..96f
+        val artworkPetalCounts = 4..16
+        val dockHeights = 64f..120f
+        val playerHeights = 70f..145f
+        val seekThicknesses = 3f..20f
+    }
+}
+
+private fun Float.bounded(range: ClosedFloatingPointRange<Float>, fallback: Float): Float =
+    if (isFinite()) coerceIn(range.start, range.endInclusive) else fallback
+
+@Serializable
+enum class ArtworkShape { ROUNDED, SQUARE, CIRCLE, BLOSSOM, SQUIRCLE, DIAMOND, CLOVER, STAR, CAPSULE }
+
+@Serializable
+enum class ArtworkQuality { ECONOMY, BALANCED, ORIGINAL }
+
+@Serializable
+enum class PlayerAlignment { TOP, CENTER, BOTTOM }
+
+@Serializable
+data class PlaybackSettings(
+    val lyricsAutoScroll: Boolean = true,
+    val lyricsSize: LyricsSize = LyricsSize.MEDIUM,
+    val seekStepSeconds: Int = 5,
+    val rememberPosition: Boolean = true,
+    val lyricsFontSizeSp: Float = lyricsSize.sp.toFloat(),
+    val lyricsAnchor: LyricsAnchor = LyricsAnchor.CENTER,
+    val lyricsTextAlignment: LyricsTextAlignment = LyricsTextAlignment.LEFT,
+    val lyricsView: LyricsView = LyricsView.SYNCED,
+    val lyricsMotion: Boolean = true,
+    val lyricsBlur: Boolean = false,
+    val lyricsBlurStrength: Float = 1f,
+) {
+    fun normalized(): PlaybackSettings = copy(
+        seekStepSeconds = seekStepSeconds.takeIf { it in seekSteps } ?: 5,
+        lyricsFontSizeSp = if (lyricsFontSizeSp.isFinite()) {
+            lyricsFontSizeSp.coerceIn(lyricsFontSizes.start, lyricsFontSizes.endInclusive)
+        } else lyricsSize.sp.toFloat(),
+        lyricsBlurStrength = if (lyricsBlurStrength.isFinite()) {
+            lyricsBlurStrength.coerceIn(lyricsBlurAmounts.start, lyricsBlurAmounts.endInclusive)
+        } else 1f,
+    )
+
+    companion object {
+        val seekSteps = listOf(5, 10, 15, 30)
+        val lyricsFontSizes = 16f..42f
+        val lyricsBlurAmounts = 0.1f..2f
+    }
+}
+
+@Serializable
+enum class LyricsSize(val sp: Int) { SMALL(20), MEDIUM(29), LARGE(36) }
+
+@Serializable
+enum class LyricsAnchor { TOP, CENTER, BOTTOM }
+
+@Serializable
+enum class LyricsTextAlignment { LEFT, CENTER, RIGHT }
+
+@Serializable
+enum class LyricsView { SYNCED, PLAIN }
+
+internal enum class SettingsSection(val title: String, val description: String, private vararg val keywords: String) {
+    LIBRARY("Медиатека", "Папки с музыкой, серверы и обложки", "обновить", "сканирование", "Jellyfin", "Navidrome", "Subsonic", "Deezer", "фото исполнителей", "обложка альбома вместо фото"),
+    APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы"),
+    PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
+    EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "бас", "громкость", "стерео", "рок", "джаз"),
+    LYRICS("Тексты песен", "Размер текста, автопрокрутка и LRCLIB", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие"),
+    BACKUP("Резервная копия", "Сохранение и восстановление данных", "импорт", "экспорт", "zip"),
+    ABOUT("О приложении", "Исходный код и лицензия", BuildInfo.NAME, "GitHub", "версия");
+
+    fun matches(query: String): Boolean {
+        val index = (listOf(title, description) + keywords).joinToString(" ").lowercase().replace('ё', 'е')
+        return query.lowercase().replace('ё', 'е').split(Regex("\\s+")).all(index::contains)
+    }
+}

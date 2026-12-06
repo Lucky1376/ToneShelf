@@ -1,0 +1,384 @@
+package pixelplayer.desktop.audio
+
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.ThreadFactory
+import javax.sound.sampled.LineUnavailableException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+
+data class AudioState(
+    val source: String? = null,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val playing: Boolean = false,
+)
+
+sealed interface AudioEvent {
+    val source: String
+
+    data class Ended(override val source: String) : AudioEvent
+    data class Transitioned(override val source: String, val nextSource: String) : AudioEvent
+    data class Failed(override val source: String, val message: String) : AudioEvent
+}
+
+/** FFmpeg decoding and device writes stay off the UI thread. One output serves each automatic queue run. */
+class AudioEngine internal constructor(
+    private val decoder: DecoderFactory,
+    private val openOutput: () -> PcmOutput,
+) : AutoCloseable {
+    constructor() : this(FfmpegDecoder(), ::JavaSoundOutput)
+
+    private val monitor = Object()
+    private val outputWorker = Executors.newSingleThreadExecutor(daemonThread("pixelplayer-output"))
+    private val decoders = Executors.newFixedThreadPool(2, daemonThread("pixelplayer-decode"))
+    private val mutableState = MutableStateFlow(AudioState())
+    private val eventChannel = Channel<AudioEvent>(Channel.UNLIMITED)
+    private var active: Session? = null
+    private var closed = false
+    @Volatile private var volume = 1f
+    @Volatile private var crossfadeMs = 0L
+    @Volatile private var effects = AudioEffectsSettings()
+
+    val state: StateFlow<AudioState> = mutableState.asStateFlow()
+    val events: Flow<AudioEvent> = eventChannel.receiveAsFlow()
+
+    fun play(source: String, startMs: Long = 0) = synchronized(monitor) {
+        launch(source, startMs.coerceAtLeast(0), playing = true)
+    }
+
+    fun pause() = synchronized(monitor) {
+        if (active != null) {
+            mutableState.value = mutableState.value.copy(playing = false)
+            monitor.notifyAll()
+        }
+    }
+
+    fun resume() = synchronized(monitor) {
+        if (active == null) {
+            mutableState.value.source?.let { launch(it, 0, playing = true) }
+        } else {
+            mutableState.value = mutableState.value.copy(playing = true)
+            monitor.notifyAll()
+        }
+    }
+
+    fun seek(positionMs: Long) = synchronized(monitor) {
+        val current = mutableState.value
+        val source = current.source ?: return@synchronized
+        val offset = positionMs.coerceIn(0, current.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        launch(source, offset, current.playing, active?.next?.source, current.durationMs)
+    }
+
+    fun stop() = synchronized(monitor) {
+        active?.close()
+        active = null
+        mutableState.value = AudioState()
+        monitor.notifyAll()
+    }
+
+    /** The caller owns queue order. Call after play and after each automatic transition. */
+    fun setNext(source: String?) = synchronized(monitor) {
+        val playing = active ?: return@synchronized
+        if (playing.next?.source != source) {
+            playing.next = source?.let(::Next)
+            monitor.notifyAll()
+        }
+    }
+
+    fun setCrossfade(durationMs: Long) { crossfadeMs = durationMs.coerceIn(0, 12_000) }
+    fun setVolume(volume: Float) { this.volume = if (volume.isFinite()) volume.coerceIn(0f, 1f) else 1f }
+    fun setEffects(settings: AudioEffectsSettings) { effects = settings.copy(bandLevelsDb = settings.bandLevelsDb.toList()) }
+
+    override fun close() = synchronized(monitor) {
+        if (closed) return@synchronized
+        closed = true
+        stop()
+        decoders.shutdownNow()
+        outputWorker.shutdownNow()
+        eventChannel.close()
+        Unit
+    }
+
+    private fun launch(source: String, offset: Long, playing: Boolean, next: String? = null, duration: Long = 0) {
+        if (closed) return
+        active?.close()
+        val session = Session(next?.let(::Next))
+        active = session
+        mutableState.value = AudioState(source, offset, duration, playing)
+        monitor.notifyAll()
+        outputWorker.execute { if (!session.cancelled) stream(session, source, offset) }
+    }
+
+    private fun stream(session: Session, source: String, offset: Long) {
+        var current: Track? = null
+        var pending: Track? = null
+        var pendingNext: Next? = null
+        var eventSource = source
+        try {
+            var track = Track(session, source, offset).also { current = it }
+            if (!track.awaitReady { !session.cancelled }) return
+            showPosition(session, track.durationMs, track.offsetMs)
+            openOutput().use { output ->
+                val pcm = ByteArray(PCM_CHUNK_BYTES)
+                val incoming = ByteArray(PCM_CHUNK_BYTES)
+                val processor = PcmProcessor().apply { prepare(volume) }
+                var fade: Fade? = null
+                var writtenFrames = 0L
+                var originFrame = 0L
+                var outputStarted = false
+                var lastPositionUpdate = 0L
+
+                val updateOutput: (Boolean) -> Unit = { playing ->
+                    if (outputStarted != playing) {
+                        if (playing) output.start() else output.pause()
+                        outputStarted = playing
+                    }
+                }
+
+                fun refreshPrefetch(remaining: Long, force: Boolean = false) {
+                    if (fade == null) {
+                        val next = session.next
+                        if (pendingNext !== next) {
+                            pending?.close()
+                            pending = null
+                            pendingNext = null
+                        }
+                        val preloadMs = maxOf(10_000, crossfadeMs + 3_000)
+                        if (next != null && pendingNext !== next &&
+                            (force || track.durationMs == 0L || remaining <= preloadMs * PCM_RATE / 1000)) {
+                            pending = Track(session, next.source, 0)
+                            pendingNext = next
+                        }
+                    }
+                }
+
+                while (awaitPlaying(session, updateOutput)) {
+                    val remaining = ((track.durationMs - track.offsetMs) * PCM_RATE / 1000 - track.frames)
+                        .coerceAtLeast(0)
+                    refreshPrefetch(remaining)
+
+                    var limit = PCM_CHUNK_FRAMES.toLong()
+                    if (fade == null && crossfadeMs > 0 && track.durationMs > 0) {
+                        val next = pending?.takeIf { it.ready }
+                        if (next != null) {
+                            val fadeMs = minOf(crossfadeMs, track.durationMs / 2,
+                                (next.durationMs / 2).takeIf { it > 0 } ?: crossfadeMs)
+                            val frames = fadeMs * PCM_RATE / 1000
+                            if (frames > 0 && remaining in 1..frames) fade = Fade(next, remaining)
+                            else if (frames > 0 && remaining > frames) limit = minOf(limit, remaining - frames)
+                        }
+                    }
+
+                    val count = track.read(pcm, limit.toInt() * PCM_FRAME_BYTES)
+                    if (count == PcmBuffer.WAITING) {
+                        track.waitForData(limit.toInt() * PCM_FRAME_BYTES)
+                        continue
+                    }
+                    if (count == 0) {
+                        refreshPrefetch(remaining, force = true)
+                        val next = pendingNext
+                        val prefetched = pending?.takeIf {
+                            it.awaitReady { (fade != null || session.next === next) && awaitPlaying(session, updateOutput) }
+                        }
+                        if (next == null || prefetched == null ||
+                            !transition(session, next, track.source, prefetched, fade != null)) {
+                            while (output.playedFrames < writtenFrames && awaitPlaying(session, updateOutput)) {
+                                Thread.sleep(5)
+                            }
+                            complete(session, AudioEvent.Ended(track.source), track.offsetMs + track.frames * 1000 / PCM_RATE)
+                            return
+                        }
+                        pending = null
+                        pendingNext = null
+                        fade = null
+                        track.close()
+                        track = prefetched
+                        current = track
+                        eventSource = track.source
+                        originFrame = writtenFrames - track.frames
+                        continue
+                    }
+
+                    fade?.let { overlap ->
+                        val otherCount = try {
+                            overlap.track.read(incoming, count)
+                        } catch (_: IOException) {
+                            0
+                        }
+                        if (otherCount > 0) {
+                            mixPcm(pcm, incoming, otherCount, overlap.framesMixed, overlap.totalFrames)
+                            overlap.framesMixed += otherCount / PCM_FRAME_BYTES
+                        }
+                        if (otherCount in 0 until count) {
+                            pending?.close()
+                            pending = null
+                            fade = null
+                        }
+                    }
+
+                    if (!awaitPlaying(session, updateOutput)) return
+                    processor.apply(pcm, count, volume, effects)
+                    output.write(pcm, count)
+                    writtenFrames += count / PCM_FRAME_BYTES
+                    val positionUpdate = System.nanoTime()
+                    if (positionUpdate - lastPositionUpdate >= 50_000_000) {
+                        val played = (output.playedFrames - originFrame).coerceAtLeast(0)
+                        showPosition(session, track.durationMs, track.offsetMs + played * 1000 / PCM_RATE)
+                        lastPositionUpdate = positionUpdate
+                    }
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (error: Exception) {
+            val message = when (error) {
+                is LineUnavailableException -> "Audio output is unavailable"
+                is IOException -> error.message ?: "Audio cannot be read"
+                else -> "Audio could not be played"
+            }
+            complete(session, AudioEvent.Failed(eventSource, message))
+        } catch (_: LinkageError) {
+            complete(session, AudioEvent.Failed(eventSource, "The bundled FFmpeg decoder could not be loaded"))
+        } finally {
+            pending?.close()
+            current?.close()
+            session.close()
+        }
+    }
+
+    private fun awaitPlaying(session: Session, updateOutput: (Boolean) -> Unit): Boolean = synchronized(monitor) {
+        while (active === session) {
+            val playing = mutableState.value.playing
+            updateOutput(playing)
+            if (playing) return@synchronized true
+            monitor.wait()
+        }
+        false
+    }
+
+    private fun showPosition(session: Session, durationMs: Long, positionMs: Long) = synchronized(monitor) {
+        if (active === session) {
+            mutableState.value = mutableState.value.copy(
+                positionMs = positionMs.coerceAtMost(durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE),
+                durationMs = durationMs,
+            )
+        }
+    }
+
+    private fun transition(session: Session, next: Next, from: String, track: Track, hasOverlap: Boolean): Boolean =
+        synchronized(monitor) {
+            if (active !== session || (!hasOverlap && session.next !== next)) return@synchronized false
+            if (session.next === next) session.next = null
+            // Buffered audio may still be playing the previous track for at most one device buffer.
+            mutableState.value = mutableState.value.copy(source = track.source, positionMs = 0, durationMs = track.durationMs)
+            eventChannel.trySend(AudioEvent.Transitioned(from, track.source))
+            true
+        }
+
+    private fun complete(session: Session, event: AudioEvent, endPosition: Long? = null) = synchronized(monitor) {
+        if (active === session) {
+            active = null
+            val last = mutableState.value
+            val duration = last.durationMs.takeIf { it > 0 } ?: endPosition ?: 0
+            mutableState.value = last.copy(
+                playing = false,
+                durationMs = duration,
+                positionMs = endPosition?.coerceAtMost(duration) ?: last.positionMs,
+            )
+            eventChannel.trySend(event)
+        }
+    }
+
+    private class Next(val source: String)
+
+    private class Session(@Volatile var next: Next?) : AutoCloseable {
+        @Volatile var cancelled = false
+            private set
+        private val decodes = mutableSetOf<DecodeResources>()
+
+        @Synchronized
+        fun resources(): DecodeResources {
+            if (cancelled) throw InterruptedException()
+            return DecodeResources().also(decodes::add)
+        }
+
+        @Synchronized
+        fun release(resources: DecodeResources) {
+            resources.close()
+            decodes.remove(resources)
+        }
+
+        @Synchronized
+        override fun close() {
+            cancelled = true
+            decodes.forEach(DecodeResources::close)
+            decodes.clear()
+        }
+    }
+
+    private inner class Track(private val session: Session, val source: String, val offsetMs: Long) : AutoCloseable {
+        private val resources = session.resources()
+        private val pcm = PcmBuffer()
+        @Volatile var durationMs = 0L
+            private set
+        var frames = 0L
+            private set
+        val ready: Boolean get() = pcm.ready
+        private val task: Future<*> = decoders.submit { decode() }
+
+        private fun decode() {
+            try {
+                decoder.open(source, offsetMs, resources).use { stream ->
+                    durationMs = stream.durationMs
+                    val block = ByteArray(PCM_CHUNK_BYTES * 4)
+                    var decoded = false
+                    while (true) {
+                        val count = stream.read(block, block.size)
+                        if (count == 0) break
+                        decoded = true
+                        pcm.write(block, count)
+                    }
+                    if (!decoded && (durationMs <= 0 || offsetMs < durationMs - 20)) {
+                        throw IOException("Audio contains no playable samples")
+                    }
+                    pcm.finish()
+                }
+            } catch (error: Throwable) {
+                pcm.finish(error)
+            } finally {
+                session.release(resources)
+            }
+        }
+
+        fun awaitReady(keepWaiting: () -> Boolean): Boolean {
+            while (!ready && keepWaiting()) pcm.waitForData(PcmBuffer.STARTUP_BYTES)
+            return ready && keepWaiting()
+        }
+
+        fun waitForData(required: Int) = pcm.waitForData(required)
+
+        fun read(buffer: ByteArray, limit: Int): Int {
+            val count = pcm.read(buffer, limit)
+            if (count > 0) frames += count / PCM_FRAME_BYTES
+            return count
+        }
+
+        override fun close() {
+            pcm.finish()
+            session.release(resources)
+            task.cancel(true)
+        }
+    }
+
+    private data class Fade(val track: Track, val totalFrames: Long, var framesMixed: Long = 0)
+
+    private companion object {
+        fun daemonThread(name: String) = ThreadFactory { work -> Thread(work, name).apply { isDaemon = true } }
+    }
+}

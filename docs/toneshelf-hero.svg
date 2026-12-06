@@ -1,0 +1,104 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="850" height="335" viewBox="0 0 850 335" role="img" aria-labelledby="toneShelfTitle">
+  <title id="toneShelfTitle">ToneShelf</title>
+  <defs>
+    <path id="sticker" d="M56 133C62 101 82 92 110 91C131 43 171 23 213 25C251 24 281 40 310 66C373 59 446 69 501 58C560 46 614 53 671 64C712 72 746 70 782 84C816 97 825 121 828 151L829 224C828 255 810 277 776 283C739 290 717 286 684 287C637 287 600 305 557 307C506 309 455 290 410 294C361 299 337 312 282 308C232 306 198 295 155 297C119 298 103 296 75 292C40 287 22 266 22 234C21 205 39 186 45 169Z"/>
+    <path id="tone-strokes" d="M0 5C16 1 36 2 54 3M27 8L24 88
+      M92 39C77 39 65 51 65 69C65 86 77 94 91 94C109 94 122 83 121 64C121 49 109 39 92 39Z
+      M141 92L142 41M142 61C148 46 158 40 170 40C184 40 192 48 191 63L189 93
+      M214 67L259 67C259 50 250 40 234 40C216 40 206 54 207 70C208 89 226 97 242 94C250 92 256 89 261 86"/>
+    <path id="shelf-strokes" d="M326 13C316 7 284 2 281 23C278 39 294 42 310 48C326 54 332 63 326 76C318 93 295 96 278 84
+      M350 89L347 6M351 58C357 45 367 40 380 41C394 42 401 51 401 65L400 90
+      M423 67L467 67C467 50 458 40 443 40C426 40 416 53 416 69C417 88 434 95 450 94C458 92 464 89 470 85
+      M488 89L486 6
+      M512 89L514 27C515 12 525 5 542 9M503 45L538 45"/>
+  </defs>
+
+  <use xlink:href="#sticker" transform="translate(1 5)" fill="#171022" opacity=".31"/>
+  <use xlink:href="#sticker" fill="#332549" stroke="#21182F" stroke-width="14" stroke-linejoin="round"/>
+  <use xlink:href="#sticker" fill="none" stroke="#FCEAD7" stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- Pressed vinyl grooves curve through the left side of the sticker. -->
+  <path d="M79 148C95 89 155 45 222 44C264 44 302 64 327 96
+           M69 173C71 143 84 119 103 100
+           M117 86C145 64 181 52 217 53C247 51 272 61 291 73"
+        fill="none" stroke="#AA89D0" stroke-opacity=".53" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M677 263C727 250 762 258 786 232M693 272C724 266 743 270 764 261"
+        fill="none" stroke="#B997DF" stroke-opacity=".38" stroke-width="2" stroke-linecap="round"/>
+  <path d="M62 210L67 199L72 210L83 215L72 220L67 231L62 220L52 215Z"
+        fill="#EBCAFF" stroke="#21182F" stroke-width="2"/>
+  <path d="M757 123C769 116 774 106 777 97C779 109 783 117 793 122C783 125 779 132 777 143C773 134 768 127 757 123Z"
+        transform="translate(-84 -17) translate(231 34) scale(.7)" fill="#FFC895"/>
+
+  <g transform="translate(195 152) rotate(10)">
+    <circle r="104" fill="#241933" stroke="#251931" stroke-width="15"/>
+    <circle r="105" fill="#332545" stroke="#BE9DE7" stroke-width="6"/>
+    <path d="M0-94A94 94 0 0 1 92 18M-77-49A91 91 0 0 1-30-86
+             M33 81A87 87 0 0 1 2 87M18-74A76 76 0 0 1 76 0M18-62A65 65 0 0 1 64 8"
+          fill="none" stroke="#9170BC" stroke-width="2.9" stroke-linecap="round"/>
+    <path d="M7-89A89 89 0 0 1 67-57M28 66A72 72 0 0 1-18 71M38-34A51 51 0 0 1 51 8"
+          fill="none" stroke="#E6BEE8" stroke-width="2.2" stroke-opacity=".72" stroke-linecap="round"/>
+    <circle r="34" fill="#CAABE9" stroke="#292039" stroke-width="6"/>
+    <circle r="5" fill="#FFD4AC"/>
+  </g>
+
+  <g transform="rotate(-10 150 178)" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M72 108C73 100 79 96 88 97L228 109C236 110 242 118 241 126L228 260
+             C228 269 223 274 213 274L74 275C66 275 60 269 61 261Z"
+          fill="#271C38" stroke="#271C38" stroke-width="9"/>
+    <path d="M76 102C77 94 83 90 91 91L220 105C229 106 234 111 233 120L222 247
+             C221 255 215 260 207 260L74 261C66 261 61 255 62 247Z"
+          fill="#C6B5FF" stroke="#271C38" stroke-width="6"/>
+    <path d="M205 104L220 105C229 106 234 111 233 120L222 247C221 255 215 260 207 260
+             L74 261C66 261 61 255 62 247L64 222C93 239 124 246 158 235C194 223 218 175 205 104Z"
+          fill="#AE97EA"/>
+    <path d="M84 109L218 123M77 240L205 240" fill="none" stroke="#7256A0" stroke-width="2" opacity=".48"/>
+    <path d="M91 111L116 114M82 220L84 196" fill="none" stroke="#F7E5FF" stroke-width="3"/>
+    <circle cx="148" cy="178" r="48" fill="#422F63"/>
+    <path d="M112 175A37 37 0 0 1 176 153M125 204A36 36 0 0 0 173 204" fill="none"
+          stroke="#AA8ACA" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M138 159C138 155 142 154 145 156L173 173C176 175 176 180 173 182L145 199
+             C142 201 138 199 138 195Z" fill="#FFCD9C"/>
+  </g>
+
+  <!-- The contrasting shelf carries the wordmark's underline. -->
+  <path d="M47 265C85 272 108 254 143 253C182 252 224 266 264 265
+           C318 265 351 258 395 259C444 260 466 264 498 263
+           C527 261 547 257 573 257C580 257 585 254 587 251
+           C594 242 600 249 596 256C590 268 576 273 552 275
+           C512 280 484 284 449 279C408 274 373 275 333 279
+           C279 283 242 281 195 278C146 269 119 271 86 279C69 284 51 285 40 280
+           C34 277 36 268 47 265Z" fill="#241937" stroke="#241937" stroke-width="8"/>
+  <path d="M47 265C85 272 108 254 143 253C182 252 224 266 264 265
+           C318 265 351 258 395 259C444 260 466 264 498 263
+           C527 261 545 257 573 257C582 256 589 252 592 248
+           C596 245 602 250 597 256C590 267 576 271 552 273
+           C512 278 483 281 449 276C407 271 373 272 333 276
+           C280 280 242 279 195 275C146 266 119 268 86 276C68 281 51 282 42 278
+           C37 275 40 267 47 265Z" fill="#FFC388"/>
+  <path d="M52 269C73 274 95 269 121 262M307 268C335 267 355 263 383 263"
+        fill="none" stroke="#FFF0D2" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Each letter is outlined from original vector strokes. -->
+  <g transform="translate(297 124) rotate(-2.2) scale(.91 1.105)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(2 5)" stroke="#161022" stroke-width="32">
+      <use xlink:href="#tone-strokes"/>
+      <use xlink:href="#shelf-strokes"/>
+    </g>
+    <g stroke="#594170" stroke-width="25">
+      <use xlink:href="#tone-strokes"/>
+      <use xlink:href="#shelf-strokes"/>
+    </g>
+    <use xlink:href="#tone-strokes" stroke="#DED0FF" stroke-width="18"/>
+    <use xlink:href="#shelf-strokes" stroke="#FFD2A4" stroke-width="18"/>
+    <path d="M1 1C13-1 20-1 27-1M69 62C71 53 76 48 83 45M154 45C160 41 167 41 173 43
+             M217 56C222 48 228 45 234 45M284 20C285 13 291 10 298 10
+             M352 11L353 30M428 55C431 49 438 45 444 45M490 9L490 30M519 24C521 15 527 13 533 13"
+          stroke="#FFF1E1" stroke-width="2.6" opacity=".68"/>
+  </g>
+  <path d="M308 104C331 86 363 87 383 88M362 95C375 92 386 92 398 93"
+        fill="none" stroke="#DAA5E8" stroke-width="2.1" stroke-linecap="round" opacity=".75"/>
+  <path d="M628 258C647 257 660 247 669 238M650 262C663 258 677 249 683 242" fill="none"
+        stroke="#E8B6EA" stroke-width="2.4" stroke-linecap="round" opacity=".68"/>
+  <path d="M611 258C611 261 608 264 605 264C601 264 599 262 599 259C599 256 602 253 605 253C608 253 611 255 611 258Z" fill="#F9C697"/>
+</svg>

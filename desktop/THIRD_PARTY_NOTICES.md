@@ -1,0 +1,21 @@
+# ToneShelf third-party notices
+
+ToneShelf is a Windows fork of PixelPlayerOSS under the [GPL-3.0-or-later license](../LICENSE). PixelPlayerOSS copyright © 2026 Theo Vilardo. The original PixelPlayerOSS logo is by Aureal. ToneShelf uses its own app icon and includes code and interface elements adapted from PixelPlayerOSS. The original [PixelPlayerOSS notices](https://github.com/PixelPlayerHQ/PixelPlayerOSS/blob/1664e8e636b57655a4f47dc9f3325b081cb02fc9/THIRD_PARTY_NOTICES.md) record the upstream sources.
+
+The [SIL Open Font License text](src/main/resources/META-INF/pixelplayer-desktop/OFL-1.1.txt) accompanies the fonts in this branch and in the Windows packages.
+
+| Component | License and source |
+|---|---|
+| Google Sans Flex | SIL Open Font License 1.1. Copyright 2015 Google LLC. [Font source](https://github.com/googlefonts/googlesans-flex) |
+| Roboto Flex | SIL Open Font License 1.1. Copyright 2017 The Roboto Flex Project Authors. [Font source](https://github.com/googlefonts/roboto-flex) |
+| Kotlin 2.4.10, Coroutines, Serialization | Apache-2.0. [Kotlin](https://github.com/JetBrains/kotlin), [Coroutines](https://github.com/Kotlin/kotlinx.coroutines), [Serialization](https://github.com/Kotlin/kotlinx.serialization) |
+| Compose Multiplatform 1.12.2 and Material 3 | Apache-2.0. [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform/tree/v1.12.2), [Material 3 sources](https://github.com/JetBrains/compose-multiplatform-core/tree/jb-main/compose/material3) |
+| Skiko and Skia | Apache-2.0 and BSD-3-Clause. [Skiko](https://github.com/JetBrains/skiko), [Skia](https://skia.org/docs/user/license/) |
+| FFmpeg 8.1.2 native binaries | LGPL-3.0-or-later for this shared Windows build. [FFmpeg source](https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz), [JavaCPP Presets tag and build scripts](https://github.com/bytedeco/javacpp-presets/tree/1.5.14/ffmpeg) |
+| JavaCPP 1.5.14 | Apache-2.0 or GPL-2.0 with Classpath Exception. [Source](https://github.com/bytedeco/javacpp/tree/1.5.14) |
+| jaudiotagger 3.0.1 | LGPL-2.1-or-later. [Source at Maven Central](https://repo.maven.apache.org/maven2/net/jthink/jaudiotagger/3.0.1/jaudiotagger-3.0.1-sources.jar) |
+| SQLite JDBC 3.54.1.0 and SQLite | Apache-2.0 and public domain, respectively. [Driver source](https://github.com/xerial/sqlite-jdbc), [SQLite source](https://sqlite.org/src) |
+| Java Native Access 5.18.1 | Apache-2.0 or LGPL-2.1-or-later. [Source](https://github.com/java-native-access/jna/tree/5.18.1) |
+| OpenJDK runtime | GPL-2.0 with Classpath Exception. The runtime image includes its vendor's legal notices. [OpenJDK 21](https://github.com/openjdk/jdk21u) |
+
+Dependency artifacts retain their notices. Publish the exact fork source used for a release alongside the binaries, with the matching native dependency source and build scripts. Keep the FFmpeg component replaceable independently of the player.
