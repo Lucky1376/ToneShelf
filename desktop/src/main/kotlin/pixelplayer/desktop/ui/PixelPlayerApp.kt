@@ -37,6 +37,8 @@ import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.PlayerAlignment
+import pixelplayer.desktop.SettingsSection
+import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.groupLibrary
@@ -57,14 +59,18 @@ private data class PageEntry(
 )
 
 @Composable
-fun PixelPlayerApp(
+internal fun PixelPlayerApp(
     model: PlayerModel,
+    updates: UpdateController,
+    onInstallerStarted: () -> Unit,
     fullscreen: Boolean = false,
+    showUpdateNotice: Boolean = true,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
 ) {
     val state by model.state.collectAsState()
+    val updateNotice by updates.notice.collectAsState()
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
@@ -79,6 +85,7 @@ fun PixelPlayerApp(
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
+    var settingsStart by remember { mutableStateOf<SettingsSection?>(null) }
     val searchFocus = remember { FocusRequester() }
     fun push(entry: PageEntry) {
         forwardStack.forEach { pageState.removeState(it.key) }
@@ -89,7 +96,10 @@ fun PixelPlayerApp(
         backStack = retained
     }
     fun selectPage(destination: Page) {
-        if (destination == Page.Settings) settingsReset++
+        if (destination == Page.Settings) {
+            settingsStart = null
+            settingsReset++
+        }
         val sameTopLevel = page.page == destination && (destination != Page.Library ||
             page.library is LibraryDestination.Section)
         if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
@@ -228,7 +238,8 @@ fun PixelPlayerApp(
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
-                                            Page.Settings -> SettingsPage(state, model, resetKey = settingsReset)
+                                            Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
+                                                resetKey = settingsReset, initialSection = settingsStart)
                                         }
                                     }
                                 }
@@ -264,6 +275,24 @@ fun PixelPlayerApp(
             }
         }
             editTrack?.let { track -> TrackEditor(track, model) { editTrack = null } }
+            updateNotice?.takeIf { showUpdateNotice && state.notifyUpdatesAtStartup }?.let { release ->
+                AlertDialog(
+                    onDismissRequest = updates::dismissNotice,
+                    icon = { PixelIcon(Glyph.Download, null) },
+                    title = { Text(tr("Доступна версия {0}", release.version)) },
+                    text = { Text(tr("Открой обновления, чтобы посмотреть изменения и скачать установщик.")) },
+                    confirmButton = {
+                        FilledTonalButton(onClick = {
+                            updates.dismissNotice()
+                            selectPage(Page.Settings)
+                            settingsStart = SettingsSection.ABOUT
+                        }) { Text(tr("Открыть обновления")) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = updates::dismissNotice) { Text(tr("Позже")) }
+                    },
+                )
+            }
         }
     }
 }

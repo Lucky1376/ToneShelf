@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +63,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
+import pixelplayer.desktop.update.GithubUpdateSource
+import pixelplayer.desktop.update.UpdateController
 
 fun main(args: Array<String>) {
     val profileOverride = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
@@ -88,6 +91,15 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     val saved = geometryStore.load()
     application(exitProcessOnExit = false) {
     val model = remember { PlayerModel(absoluteProfile, initialInput) }
+    val updateScope = rememberCoroutineScope()
+    val updates = remember(model, updateScope) {
+        UpdateController(updateScope, GithubUpdateSource(absoluteProfile.resolve("updates")), BuildInfo.version)
+    }
+    LaunchedEffect(updates) {
+        model.startupReady.first { it }
+        delay(1_200)
+        if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
+    }
     val placement = remember { runCatching { WindowPlacement.valueOf(saved.placement) }.getOrDefault(WindowPlacement.Floating) }
     val windowState = rememberWindowState(
         placement = placement,
@@ -272,7 +284,13 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (modelReady && coversReady && splashEntranceDone) {
                     Box(Modifier.fillMaxSize().onGloballyPositioned { contentLaidOut = true }) {
-                        PixelPlayerApp(model, fullscreen = fullscreen, onExitFullscreen = { setFullscreen(false) }, logo = icon,
+                        PixelPlayerApp(model, updates,
+                            onInstallerStarted = {
+                                runCatching { geometryStore.save(geometry.get()) }
+                                exitApplication()
+                            },
+                            fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
+                            onExitFullscreen = { setFullscreen(false) }, logo = icon,
                             navigationEvents = navigationEvents)
                     }
                 }

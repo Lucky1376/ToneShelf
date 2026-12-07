@@ -13,12 +13,13 @@ val playerVersion = "0.1.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.
-val localProductCode = "75B2693A-266B-42C7-B7F4-48A5EB44533E"
+val localProductCode = "15661779-EAD9-423E-A6C9-8F1050B493C3"
 val previousPreviewProductCodes = listOf(
     "C3B85B81-CBEF-351E-8F39-14FB17C6636F",
     "3ECCAD52-1087-4B84-9D48-918128D15B9C",
     "2ACCCF9A-3126-4832-B43A-3A33AC54809B",
     "8F6B379D-F35B-4B4F-AA38-996A7C45D82D",
+    "75B2693A-266B-42C7-B7F4-48A5EB44533E",
 )
 val replacePublishedPreview = playerVersion == "0.1.0"
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
@@ -121,7 +122,9 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
             }
             val upgradeEnd = "    </Upgrade>"
             val uninstallSequence = """      <RemoveExistingProducts Before="CostInitialize"/>"""
-            check(template.countOccurrences(upgradeEnd) == 1 && template.countOccurrences(uninstallSequence) == 1) {
+            val media = """    <Media Id="1""""
+            val files = """      <ComponentGroupRef Id="Files"/>"""
+            check(listOf(upgradeEnd, uninstallSequence, media, files).all { template.countOccurrences(it) == 1 }) {
                 "The JDK installer template changed. Review the ToneShelf Windows packaging rules."
             }
             var merged = template.replace(upgradeEnd, """
@@ -132,29 +135,38 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
                       IncludeMinimum="yes" IncludeMaximum="yes" OnlyDetect="no" />
     </Upgrade>""".trimStart('\n')).replace(uninstallSequence,
                 """      <RemoveExistingProducts After="InstallInitialize"/>""")
+            val previousPaths = previousPreviewProductCodes.mapIndexed { index, code ->
+                """
+      <RegistrySearch Id="PreviousPreviewInstallLocation$index" Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$code}"
+                      Name="InstallLocation" Type="raw" Win64="yes"/>
+                """.trimEnd()
+            }.joinToString("")
+            merged = merged.replace(media, """
+    <Property Id="INSTALLDIR" Secure="yes">
+      <RegistrySearch Id="ToneShelfInstallLocation" Root="HKLM" Key="SOFTWARE\ToneShelf"
+                      Name="InstallLocation" Type="raw" Win64="yes"/>$previousPaths
+    </Property>
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="ToneShelfInstallLocation" Guid="49CF9D2F-7B7D-4C5F-8D39-EB2631B56BED" Win64="yes">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\ToneShelf" Name="InstallLocation"
+                       Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+
+$media""".trimStart('\n')).replace(files, """
+$files
+      <ComponentRef Id="ToneShelfInstallLocation"/>""".trimStart('\n'))
             if (replacePublishedPreview) {
                 val productId = "Id=\"\$(var.JpProductCode)\""
                 val includeEqualUpgrade = "IncludeMaximum=\"\$(var.JpUpgradeVersionOnlyDetectUpgrade)\""
                 val includeEqualDowngrade = "IncludeMinimum=\"\$(var.JpUpgradeVersionOnlyDetectDowngrade)\""
-                val media = "    <Media Id=\"1\""
-                check(listOf(productId, includeEqualUpgrade, includeEqualDowngrade, media).all { merged.countOccurrences(it) == 1 }) {
+                check(listOf(productId, includeEqualUpgrade, includeEqualDowngrade).all { merged.countOccurrences(it) == 1 }) {
                     "The JDK installer template changed. Review the same-version upgrade rules."
                 }
-                val previousPaths = previousPreviewProductCodes.mapIndexed { index, code ->
-                    """
-      <RegistrySearch Id="PreviousPreviewInstallLocation$index" Root="HKLM"
-                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$code}"
-                      Name="InstallLocation" Type="raw" Win64="yes"/>
-                    """.trimEnd()
-                }.joinToString("")
                 merged = merged.replace(productId, "Id=\"$localProductCode\"")
                     .replace(includeEqualUpgrade, "IncludeMaximum=\"yes\"")
                     .replace(includeEqualDowngrade, "IncludeMinimum=\"no\"")
-                    .replace(media, """
-    <Property Id="INSTALLDIR" Secure="yes">$previousPaths
-    </Property>
-
-$media""".trimStart('\n'))
             }
             val output = resources.get().file("main.wxs").asFile
             output.parentFile.mkdirs()

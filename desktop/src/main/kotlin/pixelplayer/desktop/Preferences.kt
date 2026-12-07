@@ -36,6 +36,7 @@ internal data class Preferences(
     val outputDeviceId: String? = null,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
+    val notifyUpdatesAtStartup: Boolean = true,
 )
 
 internal class PreferencesStore(private val path: Path) {

@@ -524,3 +524,45 @@ ToneShelf уже открыт.	ToneShelf is already open.	ToneShelf 已打开。
 Свернуть фото в аватар	Return photo to avatar	将照片缩回头像
 Развернуть фото на фон	Use photo as background	将照片展开为背景
 Трек	Single	单曲
+Версия, обновления и лицензия	Version, updates and license	版本、更新和许可证
+обновления	updates	更新
+Доступна версия {0}	Version {0} is available	版本 {0} 已发布
+Открой обновления, чтобы посмотреть изменения и скачать установщик.	Open updates to see what’s new and download the installer.	打开更新页面查看改动并下载安装程序。
+Открыть обновления	Open updates	打开更新
+Позже	Later	稍后
+Музыкальный плеер для локальной медиатеки	Music player for your local library	本地曲库音乐播放器
+Проверка ещё не выполнялась	Updates haven’t been checked yet	尚未检查更新
+Обновления публикуются в GitHub Releases.	Updates are published on GitHub Releases.	更新发布在 GitHub Releases。
+Проверяем обновления…	Checking for updates…	正在检查更新…
+Установлена актуальная версия	You’re up to date	已安装最新版本
+Файлы релиза доступны на GitHub.	Release files are available on GitHub.	可在 GitHub 获取此版本的文件。
+Размер установщика · {0} МиБ	Installer size · {0} MiB	安装包大小 · {0} MiB
+Скачиваем версию {0}	Downloading version {0}	正在下载版本 {0}
+Версия {0} готова к установке	Version {0} is ready to install	版本 {0} 已准备好安装
+Установщик проверен. При запуске установки ToneShelf закроется.	The installer is verified. ToneShelf will close when installation starts.	安装包已通过校验。开始安装时，ToneShelf 将关闭。
+Запускаем установщик…	Starting the installer…	正在启动安装程序…
+Не удалось проверить обновления	Couldn’t check for updates	无法检查更新
+Проверь подключение к интернету и попробуй снова.	Check your internet connection and try again.	请检查网络连接，然后重试。
+Не удалось скачать установщик	Couldn’t download the installer	无法下载安装包
+Попробуй скачать установщик ещё раз.	Try downloading the installer again.	请重新下载安装包。
+Не удалось проверить установщик	Couldn’t verify the installer	无法校验安装包
+Скачай новую копию установщика.	Download a fresh copy of the installer.	请重新下载安装包。
+Не удалось запустить установщик	Couldn’t start the installer	无法启动安装程序
+Попробуй запустить установку ещё раз.	Try starting the installation again.	请重新尝试安装。
+Обновления	Updates	更新
+Проверить обновления	Check for updates	检查更新
+Скачать обновление	Download update	下载更新
+Открыть релиз	Open release	打开发布页面
+Установить обновление	Install update	安装更新
+Повторить проверку	Check again	重新检查
+Запустить установщик	Start installer	启动安装程序
+Скачать ещё раз	Download again	重新下载
+{0} из {1} МиБ	{0} of {1} MiB	{0} / {1} MiB
+Загружено · {0} МиБ	Downloaded · {0} MiB	已下载 · {0} MiB
+Предварительная версия	Preview release	预览版本
+Что нового	What’s new	更新内容
+Скрыть описание	Hide release notes	收起更新说明
+Показать полностью	Show full release notes	展开更新说明
+Релиз на GitHub	Release on GitHub	GitHub 发布页面
+Сообщать о новой версии при запуске	Notify me about updates on startup	启动时提醒更新
+ToneShelf проверит GitHub при запуске.	ToneShelf will check GitHub for updates on startup.	ToneShelf 启动时会在 GitHub 检查更新。

@@ -495,6 +495,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     fun setLyricsOnline(enabled: Boolean) = mutable.update { it.copy(lyricsOnline = enabled) }
     fun setArtistArtworkOnline(enabled: Boolean) = mutable.update { it.copy(artistArtworkOnline = enabled) }
+    fun setNotifyUpdatesAtStartup(enabled: Boolean) = mutable.update { it.copy(notifyUpdatesAtStartup = enabled) }
 
     internal fun setArtistHeroView(artistKey: String, view: ArtistHeroView) {
         mutable.update { state ->
@@ -745,6 +746,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 libraryBrowsing = prefs.libraryBrowsing,
                 language = prefs.language,
                 artistHeroViews = prefs.artistHeroViews,
+                notifyUpdatesAtStartup = prefs.notifyUpdatesAtStartup,
                 lyricsOffsetMs = track?.let { lyricsOffsets[lyricsSource(it).path] } ?: 0L, fileInfo = null,
             )
         }
@@ -784,6 +786,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             outputDeviceId = audioOutputs.value.preferredId,
             language = state.language,
             artistHeroViews = state.artistHeroViews,
+            notifyUpdatesAtStartup = state.notifyUpdatesAtStartup,
         )
     }
 

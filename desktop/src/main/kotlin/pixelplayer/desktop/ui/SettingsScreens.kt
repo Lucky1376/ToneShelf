@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,10 +68,18 @@ import pixelplayer.desktop.online.MusicBrainz
 import pixelplayer.desktop.online.MusicBrainzMatch
 import pixelplayer.desktop.online.MusicBrainzUnavailable
 import pixelplayer.desktop.online.ServerKind
+import pixelplayer.desktop.update.UpdateController
 
 @Composable
-internal fun SettingsPage(state: PlayerState, model: PlayerModel, resetKey: Int = 0) {
-    var section by remember(resetKey) { mutableStateOf<SettingsSection?>(null) }
+internal fun SettingsPage(
+    state: PlayerState,
+    model: PlayerModel,
+    updates: UpdateController,
+    onInstallerStarted: () -> Unit,
+    resetKey: Int = 0,
+    initialSection: SettingsSection? = null,
+) {
+    var section by remember(resetKey) { mutableStateOf(initialSection) }
     var search by remember(resetKey) { mutableStateOf("") }
     var serverDialog by remember { mutableStateOf(false) }
     var folderToRemove by remember { mutableStateOf<String?>(null) }
@@ -216,7 +223,16 @@ internal fun SettingsPage(state: PlayerState, model: PlayerModel, resetKey: Int 
                             }
                         }
                     }
-                    if (selected == SettingsSection.ABOUT) item { AboutOptions() }
+                    if (selected == SettingsSection.ABOUT) item {
+                        val update by updates.state.collectAsState()
+                        AboutPage(
+                            update, state.notifyUpdatesAtStartup, model::setNotifyUpdatesAtStartup,
+                            onCheck = { updates.check() },
+                            onDownload = updates::download,
+                            onCancel = updates::cancelDownload,
+                            onInstall = { updates.install(onInstallerStarted) },
+                        )
+                    }
                 }
             }
         }
@@ -592,16 +608,6 @@ private fun LyricsOptionSlider(label: String, value: Float, range: ClosedFloatin
         valueRange = range,
         modifier = Modifier.semantics { contentDescription = label },
     )
-}
-
-@Composable
-private fun AboutOptions() {
-    val uriHandler = LocalUriHandler.current
-    SettingsCard(BuildInfo.NAME) {
-        Text(tr("Версия {0} для Windows", BuildInfo.version), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(tr("GPL-3.0 или более поздняя версия"), style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { uriHandler.openUri(BuildInfo.REPOSITORY) }) { Text(tr("Открыть {0} на GitHub", BuildInfo.NAME)) }
-    }
 }
 
 @Composable

@@ -113,7 +113,7 @@ internal enum class SettingsSection(private val sourceTitle: String, private val
     EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "бас", "громкость", "стерео", "рок", "джаз"),
     LYRICS("Тексты песен", "Размер текста, автопрокрутка и LRCLIB", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие"),
     BACKUP("Резервная копия", "Сохранение и восстановление данных", "импорт", "экспорт", "zip"),
-    ABOUT("О приложении", "Исходный код и лицензия", BuildInfo.NAME, "GitHub", "версия");
+    ABOUT("О приложении", "Версия, обновления и лицензия", BuildInfo.NAME, "GitHub", "версия", "обновления");
 
     val title: String get() = tr(sourceTitle)
     val description: String get() = tr(sourceDescription)

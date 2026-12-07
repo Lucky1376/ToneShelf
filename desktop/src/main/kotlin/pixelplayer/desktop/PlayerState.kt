@@ -51,6 +51,7 @@ data class PlayerState(
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
     val language: AppLanguage = AppLanguage.SYSTEM,
     val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
+    val notifyUpdatesAtStartup: Boolean = true,
 )
 
 data class SongFileInfo(
