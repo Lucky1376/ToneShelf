@@ -1,5 +1,7 @@
 package pixelplayer.desktop.online
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.net.URI
 import java.nio.file.Files
@@ -23,7 +25,7 @@ object DeezerArtistArt {
 
         val url = appendUrl(api, "/search/artist", mapOf("q" to artist.trim(), "limit" to "10"))
         val result = json(Endpoint(url), notFoundIsEmpty = true)
-        if (result.objectAt("error") != null) throw IOException("Deezer не смог выполнить поиск исполнителя")
+        if (result.objectAt("error") != null) throw IOException(tr("Deezer не смог выполнить поиск исполнителя"))
         val art = result.arrayAt("data").asSequence().filterIsInstance<JsonObject>()
             .filter { normalizeArtist(it.stringAt("name").orEmpty()) == name }
             .flatMap { item -> listOf("picture_xl", "picture_big", "picture_medium").mapNotNull(item::stringAt) }

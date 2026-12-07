@@ -1,0 +1,512 @@
+# Russian source	English	Simplified Chinese
+ дБ	 dB	 分贝
+%.1f кГц	%.1f kHz	%.1f kHz
+%.2f МБ	%.2f MB	%.2f MB
++{0} мс	+{0} ms	+{0} 毫秒
+0 мин	0 min	0分钟
+1 кГц	1 kHz	1kHz
+1 час	1 hour	1小时
+125 Гц	125 Hz	125赫兹
+15 мин	15 min	15分钟
+16 кГц	16 kHz	16kHz
+2 кГц	2 kHz	2kHz
+250 Гц	250 Hz	250赫兹
+30 мин	30 min	30分钟
+31 Гц	31 Hz	31赫兹
+4 кГц	4 kHz	4kHz
+500 Гц	500 Hz	500赫兹
+62 Гц	62 Hz	62赫兹
+8 кГц	8 kHz	8kHz
+90 дней	90 days	90天
+Deezer не смог выполнить поиск исполнителя	Deezer couldn't search for artist	Deezer 无法搜索艺术家
+FFmpeg не смог декодировать аудио.	FFmpeg could not decode the audio	FFmpeg 无法解码音频。
+GPL-3.0 или более поздняя версия	GPL-3.0 or later	GPL-3.0 或更高版本
+LRCLIB вернул ошибку HTTP {0}.	LRCLIB returned HTTP error {0}.	LRCLIB 返回 HTTP 错误 {0}。
+LRCLIB ограничил число запросов. Попробуй чуть позже.	LRCLIB has limited the number of requests. Try again later.	LRCLIB 限制了请求的数量。稍后再试。
+MusicBrainz временно ограничил запросы.	MusicBrainz has temporarily limited requests.	MusicBrainz 暂时限制了请求。
+MusicBrainz ответил с ошибкой HTTP {0}.	MusicBrainz responded with HTTP error {0}.	MusicBrainz 响应 HTTP 错误 {0}。
+Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / Subsonic 和 Jellyfin
+{0} бит	{0} bit	{0}位
+{0} кГц	{0} kHz	{0} kHz
+{0} кбит/с	{0} kbit/s	{0} kbit/s
+{0} мин	{0} min	{0} 分钟
+{0} мс	{0} ms	{0} 毫秒
+{0} с	{0} s	{0} 秒
+{0} сек	{0} sec	{0}秒
+{0} ч {1} мин	{0} h {1} min	{0} 小时 {1} 分钟
+Автопрокрутка	Auto-scroll	自动滚动
+Адрес сервера	Server address	服务器地址
+Альбом	Album	专辑
+Альбом не найден	Album not found	未找到专辑
+Альбомы	Albums	专辑
+Альбомы из медиатеки	Albums from your library	曲库中的专辑
+Анимация	Animation	动画
+Анимация строк	Line animation	歌词行切换动画
+Анимировать переходы, кнопки и шкалу воспроизведения.	Animate transitions, buttons, and playbars.	对过渡、按钮和播放栏进行动画处理。
+Аудиоустройство перестало принимать звук.	Audio output stopped accepting samples	音频设备已停止接收声音。
+Аудиофайл больше не существует.	Audio file no longer exists	音频文件已不存在。
+Аудиофайлы	Audio files	音频文件
+Бас	Bass	低音
+Без альбома	No album	没有专辑
+Без жанра	No genre	无流派
+Без наложения треков	Crossfade off	交叉淡化已关闭
+В аудиофайле	In audio file	保存到音频文件
+В избранное	Add to favorites	添加到收藏夹
+В избранном	In favorites	在收藏夹中
+В плеере	In player	保存到播放器
+В плейлист «{0}»	Add to “{0}”	添加到“{0}”
+В плейлисте нет доступных аудиофайлов.	No available audio files were found in this playlist	播放列表中没有可用的音频文件。
+В резервной копии отсутствуют настройки или библиотека.	The backup is missing settings or library.	备份缺少设置或库。
+В файле нет звука для воспроизведения.	Audio contains no playable samples	文件中没有可播放的音频。
+В этой папке нет установленной копии ToneShelf. Переносную версию можно удалить вместе с её папкой.	There is no copy of ToneShelf installed in this folder. The portable version can be deleted along with its folder.	此文件夹中没有安装 ToneShelf 的副本。便携式版本可以连同其文件夹一起删除。
+Введи название композиции	Enter the name of the song	输入歌曲名称
+Введи название композиции, альбома или исполнителя.	Enter the name of the song, album or artist.	输入歌曲、专辑或艺术家的名称。
+Вверх	Up	向上
+Версия {0} для Windows	Version {0} for Windows	Windows 版 {0}
+Взять время плеера	Use playback position	使用当前播放位置
+Вид текста	Lyrics display	歌词显示
+Включи поиск текстов через LRCLIB в настройках.	Enable LRCLIB lyrics search in Settings.	请在设置中启用 LRCLIB 歌词搜索。
+Вниз	Down	向下
+Возрастание	Ascending	升序
+Вокал	Vocals	人声
+Волнистая шкала	Wavy seek bar	波浪进度条
+Воспроизведение	Playback	播放
+Воспроизвести	Play	播放
+Воспроизводится	Playing now	正在播放
+Восстановить	Restore	还原
+Восстановить данные из копии?	Restore data from a copy?	从副本恢复数据？
+Время отдельных строк	Line timestamps	逐行时间戳
+Время с музыкой	Listening time	收听时长
+Время строки	Line timestamp	当前行时间戳
+Все	All	全部
+Всё время	All time	全部时间
+Выбери изображение размером до 10 МБ.	Select an image up to 10 MB in size.	选择大小不超过 10 MB 的图像。
+Выбери обложку в формате JPEG или PNG.	Choose a JPEG or PNG cover	请选择 JPEG 或 PNG 封面。
+Выбери папку с музыкой	Select the music folder	选择音乐文件夹
+Выбери папку с музыкой вне профиля приложения.	Select a music folder outside the app profile	请选择应用数据文件夹之外的音乐文件夹。
+Выбери плейлист M3U или M3U8.	Choose an M3U or M3U8 playlist	请选择 M3U 或 M3U8 播放列表。
+Выбери трек из медиатеки	Select a track from your library	从您的音乐库中选择一首曲目
+Выбери экспортированную копию медиатеки.	Choose an exported library backup	请选择已导出的曲库备份。
+Выбрать исполнителя	Select artist	选择艺术家
+Выбрать обложку	Select cover	选择封面
+Выбрать фото…	Select photo...	选择照片...
+Выйти из полноэкранного режима	Exit full screen mode	退出全屏模式
+Выравнивание строк	Lyrics alignment	歌词对齐
+Высокие	Treble	高音
+Высота бокового плеера	Side player height	侧边播放器高度
+Высота нижней панели	Bottom player height	底部播放器高度
+Геометрия плеера	Player layout	播放器外观
+Главная	Home	首页
+Год	Year	年份
+Готовые пресеты	Presets	预设
+Громкость	Volume	音量
+Далее · {0}	Up next · {0}	接下来 · {0}
+Движение текста	Lyrics motion	歌词动画
+Действия с очередью	Actions with the queue	队列操作
+Действия с плейлистом	Playlist actions	播放列表操作
+Действия с текстом	Lyrics actions	歌词操作
+Действия с треком	Track actions	追踪行动
+Демонстрационная шкала	Sample seek bar	预览进度条
+Десять полос	10-band equalizer	十段均衡器
+Джаз	Jazz	爵士乐
+Диск	Disc number	碟片编号
+Диск {0}	Disc {0}	第 {0} 碟
+Длительность плавного перехода	Crossfade duration	交叉淡化时长
+Для всей медиатеки и плеера. «Минимум» уменьшает изображения, «Оригинал» сохраняет больше деталей.	For the entire media library and player. “Minimum” makes images smaller, “Original” preserves more details.	对于整个媒体库和播放器。 “最小”使图像更小，“原始”保留更多细节。
+Для изменения отдельных строк нужен текст LRC с временными метками.	To change individual lines, you need LRC text with timestamps.	要更改单独的行，您需要带有时间戳的 LRC 文本。
+Дней с музыкой: {0}   ·   Прослушиваний: {1}	Days with music: {0} · Plays: {1}	收听天数：{0} · 播放次数：{1}
+Добавить	Add	添加
+Добавить в очередь	Add to queue	添加到队列
+Добавить папку	Add folder	添加文件夹
+Добавить текст	Add lyrics	添加歌词
+Добавляй песни через меню рядом с треком.	Add songs through the menu next to the track.	通过曲目旁边的菜单添加歌曲。
+Добавь LRC, введи текст вручную или найди его в LRCLIB.	Add LRC, enter text manually, or search for it in LRCLIB.	添加LRC，手动输入文本，或在LRCLIB中搜索。
+Добавь папку с музыкой или открой файл.	Add a music folder or open a file.	添加音乐文件夹或打开文件。
+Добавь папку с музыкой.	Add a folder with music.	添加一个包含音乐的文件夹。
+Добавь треки из медиатеки.	Add tracks from your library.	从您的库中添加曲目。
+Дорожка	Track number	曲目编号
+Если у трека есть встроенный текст или файл .lrc, плеер читает его с диска.	If a track has embedded lyrics or an .lrc file, the player reads it from the disk.	如果曲目嵌入了歌词或 .lrc 文件，播放器将从磁盘中读取它。
+Жанр	Genre	流派
+Жанры	Genres	流派
+За этот период ещё нет прослушиваний.	No plays in this period yet.	所选时段内暂无播放记录。
+Загружает фото для исполнителей без локальной обложки.	Fetch photos for artists without a local image.	为没有本地照片的艺人获取图片。
+Закрыть	Close	关闭
+Заменить файл «{0}»?	Replace “{0}”?	替换“{0}”？
+Запоминать позицию	Remember position	记住位置
+Запрос отправляется, когда ты запускаешь поиск в окне текста.	Sends a request when you start a lyrics search.	仅在你发起歌词搜索时发送请求。
+Звезда	Star	星形
+Звуковые эффекты	Sound effects	音效
+Здесь будут плейлисты	Playlists will be here	播放列表将在这里
+Здесь пока пусто	It's empty here yet	这里还空着
+Играть	Play	播放
+Играть {0}	Play {0}	播放 {0}
+Играть следующим	Play next	接下来播放
+Идентификаторы MusicBrainz сохранены	MusicBrainz IDs saved	MusicBrainz ID 已保存
+Из медиатеки	From the media library	来自媒体库
+Избранное	Favorites	收藏夹
+Изменить теги	Edit tags	编辑标签
+Изображение обложки	Cover image	封面图片
+Изображения	Images	图片
+Импорт M3U	Import M3U	导入M3U
+Импорт плейлиста	Import playlist	导入播放列表
+Импорт файла	Import a file	导入文件
+Импортировано: {0} · пропущено: {1}	Imported: {0} · Skipped: {1}	已导入：{0} · 已跳过：{1}
+Имя плейлиста	Playlist name	播放列表名称
+Имя пользователя	Username	用户名
+Инструментал	Instrumental	器乐
+Инструментальная композиция	Instrumental track	纯音乐曲目
+Информация о файле	File information	文件信息
+Исключить папку	Exclude folder	排除文件夹
+Исполнители	Artists	艺人
+Исполнитель	Artist	艺人
+Исполнитель альбома	Album artist	专辑艺人
+Исполнитель не найден	Artist not found	未找到艺人
+Использовать цвета обложки в интерфейсе.	Use cover colors in the interface.	在界面中使用封面颜色。
+Источники текста	Lyrics sources	歌词来源
+Исходный код и лицензия	Source code and license	源代码和许可证
+Ищи в медиатеке	Search in the media library	在媒体库中搜索
+К списку настроек	To the list of settings	到设置列表
+Каналы · {0}	Channels · {0}	声道 · {0}
+Капсула	Capsule	胶囊
+Качество обложек	Cover quality	封面质量
+Квадрат	Square	方形
+Классика	Classical	古典
+Клевер	Clover	三叶草
+Комментарий	Comment	备注
+Композитор	Composer	作曲家
+Круг	Circle	圆形
+Лепестки цветка	Flower petals	花瓣
+Локальная медиатека	Local library	本地音乐库
+Лучи звезды	Star rays	星光
+Медиатека	Library	音乐库
+Медиатека · {0} треков	Library · {0} tracks	音乐库 · {0} 首曲目
+Медиатека пуста	Your library is empty	音乐库为空
+Месяц	month	月
+Минимум	Minimum	最低
+Минуты, секунды и миллисекунды — 01:23.450	Minutes, seconds and milliseconds - 01:23.450	分钟、秒和毫秒 - 01:23.450
+Может понравиться	You might like	猜你喜欢
+Можно повторить через {0} с	Try again in {0} s	{0} 秒后可重试
+Музыка на компьютере	Music on the computer	电脑上的音乐
+Нажми сердечко возле любимого трека.	Click the heart next to your favorite track.	单击您最喜欢的曲目旁边的心形。
+Назад	Back	返回
+Название	Title	标题
+Название плейлиста должно содержать от 1 до 200 символов.	Playlist name must contain 1–200 characters	播放列表名称必须包含 1 至 200 个字符。
+Название трека	Track name	曲目名称
+Название, исполнитель, альбом	Title, artist, album	标题、艺术家、专辑
+Найти	Find	查找
+Найти текст в LRCLIB	Find lyrics in LRCLIB	在 LRCLIB 中查找歌词
+Наложение · {0} с	Crossfade · {0} s	交叉淡化 · {0} 秒
+Настроить синхронизацию	Set up synchronization	设置同步
+Настройки	Settings	设置
+Не удалось воспроизвести «{0}». {1}	Couldn't play “{0}”. {1}	无法播放“{0}”。{1}
+Не удалось выполнить операцию с библиотекой.	The library operation failed.	库操作失败。
+Не удалось выполнить поиск в MusicBrainz.	Search failed in MusicBrainz.	在 MusicBrainz 中搜索失败。
+Не удалось выполнить поиск.	Search failed.	搜索失败。
+Не удалось открыть выбранное изображение.	The selected image could not be opened.	无法打开所选图像。
+Не удалось открыть мастер удаления. Удалите ToneShelf через список приложений Windows.	The Uninstall Wizard could not be opened. Uninstall ToneShelf through the Windows application list.	无法打开卸载向导。通过 Windows 应用程序列表卸载 ToneShelf。
+Не удалось открыть медиатеку.	Failed to open media library.	无法打开媒体库。
+Не удалось подключиться к серверу.	Failed to connect to the server.	无法连接到服务器。
+Не удалось прочитать аудио.	Audio cannot be read	无法读取音频。
+Не удалось прочитать данные входа Jellyfin	Failed to read Jellyfin login details	无法读取 Jellyfin 登录详细信息
+Не удалось прочитать ответ MusicBrainz.	Failed to read MusicBrainz response.	无法读取 MusicBrainz 响应。
+Не удалось прочитать ответ Subsonic	Couldn't read the Subsonic response	无法读取 Subsonic 的响应
+Не удалось прочитать ответ сервера	Failed to read server response	无法读取服务器响应
+Не удалось прочитать результаты LRCLIB.	Failed to read LRCLIB results.	无法读取 LRCLIB 结果。
+Не удалось связаться с сервером	Failed to contact server	无法联系服务器
+Не удалось скачать композицию (HTTP {0})	Failed to download the song (HTTP {0})	下载歌曲失败 (HTTP {0})
+Не удалось сохранить тайминги.	Failed to save timings.	无法保存计时。
+Не удалось сохранить текст.	Couldn't save the lyrics.	无法保存歌词。
+Неверный путь к аудиофайлу.	Invalid audio file path	音频文件路径无效。
+Неверный формат резервной копии {0}.	Invalid backup format {0}.	备份格式 {0} 无效。
+Недавно слушали	Recently played	最近播放
+Недействительная база медиатеки.	Invalid music library database	曲库数据库无效。
+Недействительный идентификатор MusicBrainz.	Invalid MusicBrainz identifier	MusicBrainz 标识符无效。
+Неделя	Week	周
+Неизвестная папка	Unknown folder	未知文件夹
+Неизвестный исполнитель	Unknown artist	未知艺人
+Неподдерживаемая версия базы медиатеки: {0}.	Unsupported library database version: {0}	不支持的曲库数据库版本：{0}。
+Неподдерживаемый аудиофайл: {0}.	Unsupported audio file: {0}	不支持的音频文件：{0}。
+Нет треков	No tracks	没有曲目
+Ни одна папка не добавлена	No folders have been added	尚未添加文件夹
+Ничего не найдено	Nothing found	没有找到任何内容
+Новый плейлист	New playlist	新播放列表
+О приложении	About	关于
+Обложка альбома вместо фото	Use album art as a fallback	使用专辑封面作为替代
+Обложки и фото	Artwork and photos	封面和照片
+Обнови медиатеку сервера в настройках.	Refresh the server library from Settings.	请在设置中刷新服务器曲库。
+Обновить	Update	更新
+Обычный	Plain	纯文本
+Оригинал	Original	原创
+Ответ LRCLIB слишком большой.	LRCLIB response is too large.	LRCLIB 响应太大。
+Ответ MusicBrainz слишком большой.	MusicBrainz response is too large.	MusicBrainz 响应过大。
+Отключить	Disable	禁用
+Отключить таймер	Disable timer	禁用计时器
+Открой аудиофайл	Open audio file	打开音频文件
+Открыть {0} на GitHub	Open {0} on GitHub	在 GitHub 上打开 {0}
+Открыть альбом	Open album	打开专辑
+Открыть аудиофайл	Open audio file	打开音频文件
+Открыть исполнителя	Open artist	打开艺人页面
+Открыть плеер	Open player	打开播放器
+Открыть резервную копию	Open backup	打开备份
+Открыть текст	Open lyrics	打开歌词
+Открыть файл	Open file	打开文件
+Отмена	Cancel	取消
+Оформление	Appearance	外观
+Очередь	Queue	队列
+Очередь пуста	The queue is empty	队列为空
+Очистить	Clear	清除
+Очистить поиск	Clear search	清除搜索
+Очистить фильтр	Clear filter	清除过滤器
+Ошибка Subsonic (код {0})	Subsonic error (code {0})	Subsonic 错误（代码 {0}）
+Папка с музыкой	Music folder	音乐文件夹
+Папки	Folders	文件夹
+Папки и источники	Folders and sources	文件夹和来源
+Папки с музыкой	Music folders	音乐文件夹
+Папки с музыкой, серверы и обложки	Music folders, servers and covers	音乐文件夹、服务器和封面
+Пароль	Password	密码
+Пауза	Pause	暂停
+Переименовать	Rename	重命名
+Перейти к строке	Seek to this line	跳转到此行歌词
+Перемешать	Shuffle	随机播放
+Перемешивание	Shuffle	随机播放
+Пересканировать	Rescan	重新扫描
+Перетащить в очереди	Drag in queue	拖入队列
+Переход между треками	Transition between tracks	曲目之间的过渡
+Переходы между треками, перемотка и таймер сна	Transitions between tracks, rewind and sleep timer	曲目之间的转换、倒带和睡眠定时器
+Плавная прокрутка и выделение текущей строки.	Smooth scrolling and highlighting of the current line.	平滑滚动并突出显示当前行。
+Плейлист больше не существует.	Playlist no longer exists	播放列表已不存在。
+Плейлист не найден	Playlist not found	未找到播放列表
+Плейлист сохранён	Playlist saved	播放列表已保存
+Плейлисты	Playlists	播放列表
+Плейлисты M3U	M3U playlists	M3U 播放列表
+Плейлисты, избранное, настройки и история прослушиваний.	Playlists, favorites, settings and listening history.	播放列表、收藏夹、设置和收听历史记录。
+Плитки	Grid	网格
+По году	By year	按年份
+По длительности	By duration	按持续时间
+По исполнителю	By artist	按艺术家
+По названию	By title	按标题
+По порядку	In order	按顺序
+По центру	Centered	居中
+По числу треков	By number of tracks	按曲目数量
+Повтор выключен	Repeat is turned off	重复已关闭
+Повтор очереди	Queue repeat	队列重复
+Повтор трека	Repeat track	重复曲目
+Подключение закрыто	Connection closed	连接已关闭
+Подключение к серверу	Connecting to the server	连接到服务器
+Подключи свою серверную медиатеку	Connect your server library	连接你的服务器曲库
+Подключить	Connect	连接
+Позиция воспроизведения	Playback position	播放位置
+Поиск	Search	搜索
+Поиск в MusicBrainz	Search in MusicBrainz	在 MusicBrainz 中搜索
+Поиск в MusicBrainz…	Searching MusicBrainz…	正在搜索 MusicBrainz…
+Поиск по настройкам	Search settings	搜索设置
+Поиск текста в LRCLIB	Search LRCLIB for lyrics	在 LRCLIB 中搜索歌词
+Поиск текстов через LRCLIB	LRCLIB lyrics search	通过 LRCLIB 搜索歌词
+Пока тишина	There's silence for now	暂时一片寂静
+Показывать обложку альбома, если у исполнителя нет своего фото.	Use album artwork when an artist has no photo.	没有艺人照片时显示专辑封面。
+Показывать формат файла или источник трека.	Show file format or track source.	显示文件格式或曲目源。
+Положительный сдвиг показывает строки позже.	A positive offset delays the lyrics.	正偏移会让歌词晚一些显示。
+Поп	Pop	流行音乐
+Попробуй другой запрос.	Try another request.	尝试另一个请求。
+Попробуй изменить фильтр.	Try changing the filter.	尝试更换过滤器。
+Порядок сортировки · {0}	Sort order · {0}	排序顺序·{0}
+После редактирования изменилась длительность файла.	Edited file changed duration	编辑后的文件时长发生了变化。
+Предпросмотр	Preview	预览
+Предыдущий трек	Previous track	上一曲
+Пресеты, частоты и звуковые эффекты	Presets, frequencies and sound effects	预设、频率和声音效果
+Применить к строке	Apply to line	应用到此行
+Продолжить	Resume	继续
+Продолжить прослушивание	Resume listening	继续播放
+Прокрутить влево	Scroll left	向左滚动
+Прокрутить вправо	Scroll right	向右滚动
+Прокручивать текст к текущей строке.	Scroll text to the current line.	将文本滚动到当前行。
+Радиус углов	Corner radius	圆角半径
+Развернуть	Maximize	最大化
+Развернуть плеер	Expand player	展开播放器
+Размер плейлиста превышает 5 МБ.	Playlist exceeds the 5 MiB limit	播放列表大小超过 5 MB。
+Размер текста	Lyrics font size	歌词字号
+Размер текста песни превышает 1 МБ.	Lyrics exceed the 1 MiB limit	歌词大小超过 1 MB。
+Размер текста, автопрокрутка и LRCLIB	Text size, autoscroll and LRCLIB	文本大小、自动滚动和 LRCLIB
+Размытие соседних строк	Blur nearby lines	模糊相邻歌词
+Расположение активной строки	Active line position	当前歌词位置
+Расположение плеера	Player position	播放器位置
+Расширение стерео	Stereo expansion	立体声扩展
+Редактировать можно только локальные файлы.	Only local files can be edited	只能编辑本地文件。
+Редактировать текст	Edit lyrics	编辑歌词
+Режим открытия	Opening mode	开启方式
+Резервная копия	Backup	备份
+Резервная копия {0}	Backup {0}	备份{0}
+Резервная копия библиотеки повреждена.	The library backup is corrupted.	库备份已损坏。
+Резервная копия восстановлена	Backup restored	备份已恢复
+Резервная копия медиатеки неполная.	The library backup is incomplete	曲库备份不完整。
+Резервная копия сохранена	Backup saved	备份已保存
+Релизы	Releases	发布
+Ровный	Flat	平直
+Рок	Rock	摇滚
+Ромб	Diamond	菱形
+Сбросить	Reset	重置
+Сбросить оформление	Reset design	重置设计
+Свернуть	Minimize	最小化
+Свернуть плеер	Collapse player	收起播放器
+Сверху	Top	顶部
+Светлая	Light	浅色
+Свои настройки	Your settings	您的设置
+Сдвиг для этого трека	Offset for this track	此曲目的歌词偏移
+Сегодня	Today	今天
+Сейчас играет	Now playing	正在播放
+Сервер	Server	服务器
+Сервер не ответил вовремя	The server did not respond on time	服务器没有及时响应
+Сервер не указал формат аудиофайла	The server did not specify the audio file format	服务器未指定音频文件格式
+Сервер ответил с ошибкой HTTP {0}	The server responded with HTTP error {0}	服务器响应 HTTP 错误 {0}
+Сервер прислал неполный файл	The server sent an incomplete file	服务器发送了不完整的文件
+Серверная медиатека	Server library	服务器曲库
+Серверная медиатека подключена	Server library connected	已连接服务器曲库
+Сила размытия	Blur strength	模糊强度
+Синхронизация текста	Lyrics timing	歌词同步
+Синхронно	Synced	同步
+Синхронный	Synced	同步
+Системная	System	系统
+Скачать для офлайн	Download for offline	离线下载
+Скруглённая	Rounded square	圆角方形
+Слева	Left	左
+Следующий трек	Next track	下一曲
+Слишком большой ответ сервера	Server response too large	服务器响应太大
+Снизу	Bottom	底部
+Совпадений в MusicBrainz нет	There are no matches in MusicBrainz	MusicBrainz 中没有匹配项
+Совпадений нет	No matches	没有匹配项
+Совпадений нет. Попробуй изменить название или исполнителя.	There are no matches. Try changing the title or artist.	没有匹配项。尝试更改标题或艺术家。
+Совпадения · {0}	Matches {0}	匹配{0}
+Создать плейлист	Create a playlist	创建播放列表
+Сохранение и восстановление данных	Saving and restoring data	保存和恢复数据
+Сохранить	Save	保存
+Сохранить копию	Save a copy	保存副本
+Сохранить плейлист	Save playlist	保存播放列表
+Сохранить резервную копию	Save backup	保存备份
+Сохранить тайминги	Save timing	保存时间戳
+Сохранять текущий трек и позицию для следующего запуска.	Save the current track and position for the next launch.	保存当前轨迹和位置以供下次启动。
+Сохранённые в копии настройки, плейлисты и история заменят текущие.	The settings, playlists and history saved in the copy will replace the current ones.	副本中保存的设置、播放列表和历史记录将替换当前的设置、播放列表和历史记录。
+Список	List	列表
+Справа	Right	右
+Среднее	Average	平均
+Статистика	Statistics	统计
+Стерео	Stereo	立体声
+Суперэллипс	Superellipse	超椭圆
+Таймер включён	Timer enabled	定时器已启用
+Таймер сна	Sleep timer	睡眠定时器
+Твоя музыка	Your music	你的音乐
+Теги трека	Track tags	曲目标签
+Текст	Lyrics	歌词
+Текст записан в аудиофайл	Lyrics written to the audio file	歌词已写入音频文件
+Текст недоступен	Lyrics unavailable	歌词不可用
+Текст песни	Lyrics	歌词
+Текст песни или LRC с временными метками	Lyrics or LRC with timestamps	带时间戳的歌词或 LRC
+Текст сохранён в плеере	Lyrics saved in the player	歌词已保存到播放器
+Текста пока нет	No lyrics yet	暂无歌词
+Тексты	Lyrics	歌词
+Тексты песен	Lyrics	歌词
+Текущий трек	Current track	当前曲目
+Тема	Theme	主题
+Тема, форма обложки и анимация	Theme, cover form and animation	主题、封面形式和动画
+Толщина шкалы перемотки	Seek bar thickness	进度条粗细
+Трек добавлен в локальную библиотеку	Track added to local library	曲目已添加到本地库
+Треки	Tracks	曲目
+Треки появятся здесь после добавления.	Tracks will appear here after adding.	添加后曲目将出现在此处。
+Треков · {0}	Tracks · {0}	曲目 · {0}
+Треков · {0}  •  Релизов · {1}	Tracks · {0} • Releases · {1}	曲目 · {0} · 发行作品 · {1}
+Треков в папке: {0}	Tracks in folder: {0}	文件夹中的曲目：{0}
+Треков в папке: {0} · замечаний: {1}	Tracks in folder: {0} · Warnings: {1}	文件夹中的曲目：{0} · 警告：{1}
+Треков: {0}	Tracks: {0}	曲目：{0}
+Тёмная	Dark	深色
+Убрать	Remove	删除
+Убрать из избранного	Remove from favorites	从收藏夹中删除
+Убрать из плейлиста	Remove from playlist	从播放列表中删除
+Убрать обложку	Remove cover art	移除封面
+Убрать папку из медиатеки?	Remove a folder from your media library?	从媒体库中删除文件夹？
+Убрать своё фото	Remove your photo	删除你的照片
+Убывание	Descending	降序
+Удалить плейлист	Delete playlist	删除播放列表
+Укажи адрес сервера с http:// или https://	Specify the server address with http:// or https://	使用 http:// 或 https:// 指定服务器地址
+Укажи адрес сервера с http:// или https://, без логина и параметров	Specify the server address with http:// or https://, without login and parameters	使用http://或https://指定服务器地址，无需登录名和参数
+Укажи имя пользователя	Enter your username	输入您的用户名
+Управление	Controls	控制
+Усиление	Gain	增益
+Усиление баса	Bass Boost	低音增强
+Усиление громкости	Volume Boost	音量增强
+Фильтр списка	List filter	列表过滤器
+Форма обложки	Cover shape	封面形状
+Форма шкалы перемотки в большом плеере.	The shape of the rewind scale in a large player.	大型播放器中倒带刻度的形状。
+Формат {0}	Format {0}	格式 {0}
+Фото исполнителей из Deezer	Artist images from Deezer	从 Deezer 获取艺人照片
+Фото исполнителя	Photo of the artist	艺术家的照片
+Хип-хоп	Hip-hop	嘻哈
+Цвета альбома	Album colors	相册颜色
+Цветок	Flower	花
+Чаще всего	Most often	最常见的是
+Шаг перемотки с клавиатуры	Keyboard seek step	键盘跳转步长
+Эквалайзер	Equalizer	均衡器
+Экспорт M3U8	Export M3U8	导出M3U8
+Электроника	Electronic	电子音乐
+Элемент больше не доступен в медиатеке.	The item is no longer available in your media library.	您的媒体库中不再提供该项目。
+Эта композиция относится к другому подключению	This composition belongs to another connection	该作品属于另一个连接
+Этот формат не поддерживает запись текста в файл.	This file format cannot store edited lyrics	此文件格式不支持保存歌词。
+Этот формат файла не поддерживает редактирование тегов.	This file format cannot be edited	此文件格式不支持编辑标签。
+Язык	Language	语言
+Язык интерфейса	Interface language	界面语言
+Язык интерфейса и диалогов	Interface and dialog language	界面和对话框语言
+Язык системы	System default	跟随系统
+анимация	animation	动画
+бас	bass	低音
+версия	version	版本
+волнистая шкала	wavy seek bar	波浪进度条
+восстановить позицию	restore position	恢复位置
+выравнивание	alignment	对齐
+громкость	volume	音量
+джаз	jazz	爵士乐
+импорт	import	导入
+информация о файле	file information	文件信息
+кроссфейд	crossfade	交叉淡入淡出
+лепестки	petals	花瓣
+не указан	not specified	未指定
+нижняя панель	bottom player	底部播放器
+обложка альбома вместо фото	album cover instead of photo	专辑封面代替照片
+обновить	update	更新
+позиция трека	track position	轨道位置
+поиск текстов	lyrics search	歌词搜索
+положение плеера	player position	播放器位置
+радиус углов	corner radius	拐角半径
+размытие	blur	模糊
+рок	rock	摇滚
+синхронизация	synchronization	同步
+сканирование	scanning	扫描
+слова	lyrics	歌词
+стерео	stereo	立体声
+толщина шкалы	seek bar thickness	进度条粗细
+фото исполнителей	photos of performers	表演者照片
+цвета альбома	album colors	专辑颜色
+экспорт	export	导出
+Введите цвет в формате #RRGGBB	Enter a color in #RRGGBB format	请输入 #RRGGBB 格式的颜色
+Воспроизвести {0}	Play {0}	播放 {0}
+Выбранный выход недоступен. Используется системное устройство.	The selected output is unavailable. Using the system output.	所选输出设备不可用。正在使用系统输出设备。
+Выход	Quit	退出
+Качество обложек в медиатеке. В большом плеере и блоке «Сейчас играет» используются оригиналы.	Library cover quality. The full player and Now Playing card use original-quality artwork.	媒体库封面画质。完整播放器和「正在播放」卡片使用原始画质。
+Лавандовый	Lavender	薰衣草紫
+Мятный	Mint	薄荷绿
+Открыть	Open	打开
+Персиковый	Peach	蜜桃色
+Розовый	Pink	粉色
+Синий	Blue	蓝色
+Системное устройство	System default	系统默认设备
+Устройство вывода	Output device	音频输出设备
+Цвет HEX	Hex color	十六进制颜色
+Янтарный	Amber	琥珀色
+акцент	accent	强调色
+панель задач	taskbar	任务栏
+свой цвет	custom color	自定义颜色
+сворачивание окна	minimize window	最小化窗口
+трей	system tray	系统托盘
+Акцент	Accent color	强调色
+В трей	To the system tray	隐藏到系统托盘
+Из обложки	From artwork	从封面取色
+На панель задач	To the taskbar	最小化到任务栏
+Свой цвет	Custom color	自定义颜色
+Сворачивание окна	Minimize window	窗口最小化

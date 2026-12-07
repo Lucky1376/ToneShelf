@@ -8,6 +8,7 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackStats
 import pixelplayer.desktop.library.ListeningDay
 import pixelplayer.desktop.online.MusicBrainzMatch
+import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
     val tracks: List<Track> = emptyList(),
@@ -48,6 +49,7 @@ data class PlayerState(
     val statsPeriodDays: Int = 30,
     val customArtistArtworkKeys: Set<String> = emptySet(),
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
+    val language: AppLanguage = AppLanguage.SYSTEM,
 )
 
 data class SongFileInfo(

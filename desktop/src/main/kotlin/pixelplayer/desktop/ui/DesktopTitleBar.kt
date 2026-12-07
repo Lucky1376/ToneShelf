@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,10 +38,10 @@ internal fun DesktopTitleBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.weight(1f))
-        TitleButton("Свернуть", TitleIcon.Minimize, onClick = onMinimize)
-        TitleButton(if (maximized) "Восстановить" else "Развернуть",
+        TitleButton(tr("Свернуть"), TitleIcon.Minimize, onClick = onMinimize)
+        TitleButton(if (maximized) tr("Восстановить") else tr("Развернуть"),
             if (maximized) TitleIcon.Restore else TitleIcon.Maximize, maximizeHovered, onMaximize)
-        TitleButton("Закрыть", TitleIcon.Close, onClick = onClose)
+        TitleButton(tr("Закрыть"), TitleIcon.Close, onClick = onClose)
     }
 }
 

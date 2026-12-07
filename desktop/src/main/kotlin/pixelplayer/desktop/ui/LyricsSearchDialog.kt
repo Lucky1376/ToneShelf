@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,7 +86,7 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Не удалось выполнить поиск."
+                error = e.message ?: tr("Не удалось выполнить поиск.")
             } finally {
                 searching = false
             }
@@ -93,7 +95,7 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Поиск текста в LRCLIB") },
+        title = { Text(tr("Поиск текста в LRCLIB")) },
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -112,7 +114,7 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                         value = title,
                         onValueChange = { title = it },
                         modifier = Modifier.weight(1f),
-                        label = { Text("Название") },
+                        label = { Text(tr("Название")) },
                         singleLine = true,
                         enabled = !searching && !saving,
                         shape = RoundedCornerShape(18.dp),
@@ -121,22 +123,22 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                         value = artist,
                         onValueChange = { artist = it },
                         modifier = Modifier.weight(1f),
-                        label = { Text("Исполнитель") },
+                        label = { Text(tr("Исполнитель")) },
                         singleLine = true,
                         enabled = !searching && !saving,
                         shape = RoundedCornerShape(18.dp),
                     )
                 }
                 OutlinedButton(onClick = ::search, enabled = title.isNotBlank() && !searching && !saving) {
-                    Text("Найти")
+                    Text(tr("Найти"))
                 }
                 if (searching || saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 results?.let { matches ->
                     if (matches.isEmpty()) {
-                        Text("Совпадений нет. Попробуй изменить название или исполнителя.")
+                        Text(tr("Совпадений нет. Попробуй изменить название или исполнителя."))
                     } else {
-                        Text("Совпадения · ${matches.size}", style = MaterialTheme.typography.labelLarge)
+                        Text(tr("Совпадения · {0}", matches.size), style = MaterialTheme.typography.labelLarge)
                         LyricsMatches(matches, selected, !saving, ::select)
                     }
                 }
@@ -146,19 +148,19 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                             selected = synced,
                             enabled = result.synced != null && !saving,
                             onClick = { synced = true },
-                            label = { Text("Синхронный") },
+                            label = { Text(tr("Синхронный")) },
                             shape = CircleShape,
                         )
                         FilterChip(
                             selected = !synced && result.plain != null,
                             enabled = result.plain != null && !saving,
                             onClick = { synced = false },
-                            label = { Text("Обычный") },
+                            label = { Text(tr("Обычный")) },
                             shape = CircleShape,
                         )
                     }
                     key(result.id, synced) {
-                        val preview = text ?: if (result.instrumental) "Инструментальная композиция" else "Текст недоступен"
+                        val preview = text ?: if (result.instrumental) tr("Инструментальная композиция") else tr("Текст недоступен")
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -178,14 +180,14 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                                 selected = !embed,
                                 onClick = { embed = false },
                                 enabled = !saving,
-                                label = { Text("В плеере") },
+                                label = { Text(tr("В плеере")) },
                                 shape = CircleShape,
                             )
                             FilterChip(
                                 selected = embed,
                                 onClick = { embed = true },
                                 enabled = !saving && canEmbed,
-                                label = { Text("В аудиофайле") },
+                                label = { Text(tr("В аудиофайле")) },
                                 shape = CircleShape,
                             )
                         }
@@ -205,14 +207,14 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        error = e.message ?: "Не удалось сохранить текст."
+                        error = e.message ?: tr("Не удалось сохранить текст.")
                     } finally {
                         saving = false
                     }
                 }
-            }) { Text("Сохранить") }
+            }) { Text(tr("Сохранить")) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(tr("Отмена")) } },
     )
 }
 
@@ -234,9 +236,9 @@ private fun LyricsMatches(
                         "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
                     },
                     when {
-                        result.synced != null -> "Синхронный"
-                        result.plain != null -> "Обычный"
-                        result.instrumental -> "Инструментал"
+                        result.synced != null -> tr("Синхронный")
+                        result.plain != null -> tr("Обычный")
+                        result.instrumental -> tr("Инструментал")
                         else -> null
                     },
                 ).joinToString(" · ")

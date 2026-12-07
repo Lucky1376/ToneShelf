@@ -1,5 +1,7 @@
 package pixelplayer.desktop.library
 
+import pixelplayer.desktop.i18n.tr
+
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -12,9 +14,9 @@ private const val MAX_PLAYLIST_BYTES = 5 * 1024 * 1024
 private val driveRelativePath = Regex("""^[A-Za-z]:[^\\/]""")
 
 internal fun playlistEntries(file: Path): List<String> {
-    require(file.extension.lowercase(Locale.ROOT) in setOf("m3u", "m3u8")) { "Choose an M3U or M3U8 playlist" }
+    require(file.extension.lowercase(Locale.ROOT) in setOf("m3u", "m3u8")) { tr("Выбери плейлист M3U или M3U8.") }
     val bytes = Files.newInputStream(file).use { it.readNBytes(MAX_PLAYLIST_BYTES + 1) }
-    require(bytes.size <= MAX_PLAYLIST_BYTES) { "Playlist exceeds the 5 MiB limit" }
+    require(bytes.size <= MAX_PLAYLIST_BYTES) { tr("Размер плейлиста превышает 5 МБ.") }
     return bytes.decodeText().lineSequence().map(String::trim).filter { it.isNotEmpty() && !it.startsWith('#') }.toList()
 }
 

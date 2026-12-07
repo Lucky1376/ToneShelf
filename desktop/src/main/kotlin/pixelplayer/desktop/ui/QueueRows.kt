@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -158,7 +160,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                 ) {
                     Row(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Воспроизвести " + track.displayTitle()) {
+                            .clickable(role = Role.Button, onClickLabel = tr("Воспроизвести {0}", track.displayTitle())) {
                                 model.playFromQueue(entry.id)
                             },
                         verticalAlignment = Alignment.CenterVertically,
@@ -176,7 +178,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                             .pointerHoverIcon(PointerIcon.Hand),
                         contentAlignment = Alignment.Center,
                     ) {
-                        PixelIcon(Glyph.Reorder, "Перетащить в очереди", Modifier.size(19.dp), tint = colors.onSurfaceVariant)
+                        PixelIcon(Glyph.Reorder, tr("Перетащить в очереди"), Modifier.size(19.dp), tint = colors.onSurfaceVariant)
                     }
                     QueueRowMenu(
                         up = entries.getOrNull(index - 1)?.let { { model.moveInQueue(entry.id, it.id) } },
@@ -193,11 +195,11 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
 private fun QueueRowMenu(up: (() -> Unit)?, down: (() -> Unit)?, remove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        ToolIcon(Glyph.More, "Действия с очередью", Modifier.size(menuWidth)) { menu = true }
+        ToolIcon(Glyph.More, tr("Действия с очередью"), Modifier.size(menuWidth)) { menu = true }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text("Вверх") }, enabled = up != null, onClick = { menu = false; up?.invoke() })
-            DropdownMenuItem(text = { Text("Вниз") }, enabled = down != null, onClick = { menu = false; down?.invoke() })
-            DropdownMenuItem(text = { Text("Убрать") }, onClick = { menu = false; remove() })
+            DropdownMenuItem(text = { Text(tr("Вверх")) }, enabled = up != null, onClick = { menu = false; up?.invoke() })
+            DropdownMenuItem(text = { Text(tr("Вниз")) }, enabled = down != null, onClick = { menu = false; down?.invoke() })
+            DropdownMenuItem(text = { Text(tr("Убрать")) }, onClick = { menu = false; remove() })
         }
     }
 }

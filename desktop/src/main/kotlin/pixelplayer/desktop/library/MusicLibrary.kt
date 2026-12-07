@@ -1,5 +1,7 @@
 package pixelplayer.desktop.library
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -33,9 +35,9 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
             execute("PRAGMA trusted_schema = OFF")
             execute("PRAGMA busy_timeout = 5000")
             val version = scalar("PRAGMA user_version")
-            require(version in 0..SCHEMA_VERSION) { "Unsupported library database version: $version" }
+            require(version in 0..SCHEMA_VERSION) { tr("Неподдерживаемая версия базы медиатеки: {0}.", version) }
             if (version == 0) transaction { schema.forEach { execute(it) } }
-            require(scalar("PRAGMA application_id") == APPLICATION_ID) { "Invalid music library database" }
+            require(scalar("PRAGMA application_id") == APPLICATION_ID) { tr("Недействительная база медиатеки.") }
             if (version in 1 until SCHEMA_VERSION) transaction {
                 if (version == 1) execute(musicBrainzSchema)
                 execute(artistArtworkSchema)
@@ -60,7 +62,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     @Synchronized
     fun scan(folder: Path): ScanResult {
         val root = folder.toRealPath()
-        require(Files.isDirectory(root) && root != profile) { "Select a music folder outside the app profile" }
+        require(Files.isDirectory(root) && root != profile) { tr("Выбери папку с музыкой вне профиля приложения.") }
         val known = query("SELECT * FROM tracks") {
             CachedTrack(it.track(), it.getLong("size"), it.getLong("modified"))
         }.associateBy { it.track.path }
@@ -146,7 +148,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     fun readTrack(file: Path): Track {
         val path = file.toRealPath()
         require(Files.isRegularFile(path) && path.extension.lowercase(Locale.ROOT) in audioExtensions) {
-            "Unsupported audio file: $file"
+            tr("Неподдерживаемый аудиофайл: {0}.", file)
         }
         return readLocalTags(path)
     }
@@ -170,7 +172,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
         if (text.isNullOrBlank()) {
             execute("DELETE FROM lyrics WHERE path = ?", track.path)
         } else {
-            require(text.toByteArray(Charsets.UTF_8).size <= MAX_LYRICS_BYTES) { "Lyrics exceed the 1 MiB limit" }
+            require(text.toByteArray(Charsets.UTF_8).size <= MAX_LYRICS_BYTES) { tr("Размер текста песни превышает 1 МБ.") }
             execute("INSERT OR REPLACE INTO lyrics(path, text) VALUES (?, ?)", track.path, text)
         }
     }
@@ -179,14 +181,14 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
 
     @Synchronized
     fun embedLyrics(track: Track, text: String) {
-        require(canEmbedLyrics(track)) { "This file format cannot store edited lyrics" }
-        require(text.toByteArray(Charsets.UTF_8).size <= MAX_LYRICS_BYTES) { "Lyrics exceed the 1 MiB limit" }
+        require(canEmbedLyrics(track)) { tr("Этот формат не поддерживает запись текста в файл.") }
+        require(text.toByteArray(Charsets.UTF_8).size <= MAX_LYRICS_BYTES) { tr("Размер текста песни превышает 1 МБ.") }
         updateTags(track, TrackEdits(lyrics = text))
     }
 
     @Synchronized
     fun updateTags(track: Track, changes: TrackEdits): Track {
-        val file = requireNotNull(localPath(track)) { "Only local files can be edited" }.toRealPath()
+        val file = requireNotNull(localPath(track)) { tr("Редактировать можно только локальные файлы.") }.toRealPath()
         val backupDir = tagBackupFolder(track)
         writeLocalTags(file, changes, backupDir)
         val updated = readLocalTags(file)
@@ -291,7 +293,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
                 val attrs = Files.readAttributes(path, BasicFileAttributes::class.java)
                 CachedTrack(readLocalTags(path), attrs.size(), attrs.lastModifiedTime().toMillis())
             }.toList()
-        require(selected.isNotEmpty()) { "No available audio files were found in this playlist" }
+        require(selected.isNotEmpty()) { tr("В плейлисте нет доступных аудиофайлов.") }
         var id = 0L
         transaction {
             persistTracks(selected)
@@ -303,7 +305,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
 
     @Synchronized
     fun exportPlaylist(id: Long, file: Path) {
-        require(scalar("SELECT COUNT(*) FROM playlists WHERE id = ?", id) == 1) { "Playlist no longer exists" }
+        require(scalar("SELECT COUNT(*) FROM playlists WHERE id = ?", id) == 1) { tr("Плейлист больше не существует.") }
         writePlaylistFile(file, playlistTracks(id))
     }
 
@@ -391,7 +393,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     @Synchronized
     fun restore(file: Path) {
         val source = file.toRealPath()
-        require(!Files.isSameFile(source, database)) { "Choose an exported library backup" }
+        require(!Files.isSameFile(source, database)) { tr("Выбери экспортированную копию медиатеки.") }
         execute("ATTACH DATABASE ? AS backup", source.toUri().toASCIIString() + "?mode=ro")
         try {
             val version = scalar("PRAGMA backup.user_version")
@@ -407,7 +409,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
                 2 -> backupColumns - "artist_artwork"
                 else -> backupColumns
             }
-            require(actualTables.containsAll(columnsToRestore.keys)) { "The library backup is incomplete" }
+            require(actualTables.containsAll(columnsToRestore.keys)) { tr("Резервная копия медиатеки неполная.") }
             transaction {
                 backupColumns.keys.reversed().forEach { execute("DELETE FROM main.$it") }
                 columnsToRestore.forEach { (table, columns) ->
@@ -490,14 +492,14 @@ private fun ResultSet.track() = Track(getString("path"), tagText("title"), tagTe
 private fun ResultSet.tagText(column: String): String = getString(column).trimTagText()
 
 private fun playlistName(name: String): String = name.trim().also {
-    require(it.isNotBlank() && it.length <= 200) { "Playlist name must contain 1–200 characters" }
+    require(it.isNotBlank() && it.length <= 200) { tr("Название плейлиста должно содержать от 1 до 200 символов.") }
 }
 
 private fun fallbackTrack(path: String) = Track(path, runCatching { Path.of(path).nameWithoutExtension }.getOrDefault(path))
 private fun localPath(track: Track) = runCatching { Path.of(track.path) }.getOrNull()?.takeIf { it.isAbsolute }
 
 private fun musicBrainzUuid(value: String): String = UUID.fromString(value).toString().also {
-    require(it.equals(value, ignoreCase = true)) { "Invalid MusicBrainz identifier" }
+    require(it.equals(value, ignoreCase = true)) { tr("Недействительный идентификатор MusicBrainz.") }
 }
 
 private const val APPLICATION_ID = 0x50504c59

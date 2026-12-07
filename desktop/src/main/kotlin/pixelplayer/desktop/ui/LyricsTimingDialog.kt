@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,7 +60,7 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Синхронизация текста") },
+        title = { Text(tr("Синхронизация текста")) },
         text = {
             Column(
                 Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState()),
@@ -67,11 +69,11 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
                 LyricsTimingPreview(model, track, draft)
                 if (rows.isEmpty()) {
                     Text(
-                        "Для изменения отдельных строк нужен текст LRC с временными метками.",
+                        tr("Для изменения отдельных строк нужен текст LRC с временными метками."),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text("Время отдельных строк", style = MaterialTheme.typography.titleSmall)
+                    Text(tr("Время отдельных строк"), style = MaterialTheme.typography.titleSmall)
                     EditableLrcRows(rows, selected, !saving) { index ->
                         selected = index
                         time = formatLrcEditorTime(rows[index].timeMs)
@@ -81,8 +83,8 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
                             value = time,
                             onValueChange = { time = it.take(15) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Время строки") },
-                            supportingText = { Text("Минуты, секунды и миллисекунды — 01:23.450") },
+                            label = { Text(tr("Время строки")) },
+                            supportingText = { Text(tr("Минуты, секунды и миллисекунды — 01:23.450")) },
                             singleLine = true,
                             isError = time.isNotBlank() && inputMs == null,
                             enabled = !saving,
@@ -94,7 +96,7 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
                                     val playback = model.state.value
                                     time = formatLrcEditorTime((playback.audio.positionMs - playback.lyricsOffsetMs).coerceAtLeast(0))
                                 },
-                            ) { Text("Взять время плеера") }
+                            ) { Text(tr("Взять время плеера")) }
                             TextButton(
                                 enabled = !saving && inputMs != null,
                                 onClick = {
@@ -106,7 +108,7 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
                                         .minByOrNull { kotlin.math.abs(after[it].timeMs - mark) }
                                     selected?.let { time = formatLrcEditorTime(after[it].timeMs) }
                                 },
-                            ) { Text("Применить к строке") }
+                            ) { Text(tr("Применить к строке")) }
                         }
                     }
                 }
@@ -124,14 +126,14 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        error = e.message ?: "Не удалось сохранить тайминги."
+                        error = e.message ?: tr("Не удалось сохранить тайминги.")
                     } finally {
                         saving = false
                     }
                 }
-            }) { Text("Сохранить тайминги") }
+            }) { Text(tr("Сохранить тайминги")) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Закрыть") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(tr("Закрыть")) } },
     )
 }
 
@@ -158,7 +160,7 @@ private fun LyricsTimingPreview(model: PlayerModel, track: Track, lyrics: String
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(formatLrcEditorTime(time), Modifier.weight(1f), fontFamily = FontFamily.Monospace)
                 TextButton(enabled = current, onClick = model::togglePlayback) {
-                    Text(if (current && state.audio.playing) "Пауза" else "Играть")
+                    Text(if (current && state.audio.playing) tr("Пауза") else tr("Играть"))
                 }
             }
             Text(
@@ -173,18 +175,18 @@ private fun LyricsTimingPreview(model: PlayerModel, track: Track, lyrics: String
             }
         }
     }
-    Text("Сдвиг для этого трека", style = MaterialTheme.typography.titleSmall)
+    Text(tr("Сдвиг для этого трека"), style = MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(enabled = current, onClick = { model.setLyricsOffset(track, offset - 500) }) { Text("−500") }
         TextButton(enabled = current, onClick = { model.setLyricsOffset(track, offset - 100) }) { Text("−100") }
-        val offsetLabel = if (offset > 0) "+$offset мс" else "$offset мс"
+        val offsetLabel = if (offset > 0) tr("+{0} мс", offset) else tr("{0} мс", offset)
         Text(offsetLabel, Modifier.weight(1f), fontFamily = FontFamily.Monospace, maxLines = 1)
         TextButton(enabled = current, onClick = { model.setLyricsOffset(track, offset + 100) }) { Text("+100") }
         TextButton(enabled = current, onClick = { model.setLyricsOffset(track, offset + 500) }) { Text("+500") }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Положительный сдвиг показывает строки позже.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        TextButton(enabled = current && offset != 0L, onClick = { model.setLyricsOffset(track, 0) }) { Text("Сбросить") }
+        Text(tr("Положительный сдвиг показывает строки позже."), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(enabled = current && offset != 0L, onClick = { model.setLyricsOffset(track, 0) }) { Text(tr("Сбросить")) }
     }
 }
 
@@ -202,7 +204,7 @@ private fun EditableLrcRows(rows: List<LrcTimingRow>, selected: Int?, enabled: B
                 ) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(formatLrcEditorTime(row.timeMs), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                        Text(row.text.ifBlank { "Пауза" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Text(row.text.ifBlank { tr("Пауза") }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

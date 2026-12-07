@@ -1,5 +1,7 @@
 package pixelplayer.desktop.online
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.net.URI
 import kotlinx.serialization.json.Json
@@ -25,7 +27,7 @@ object OnlineLyrics {
         search(title, artist, URI.create("https://lrclib.net"))
 
     internal fun search(title: String, artist: String, base: URI): List<LyricsSearchResult> {
-        require(title.isNotBlank()) { "Введи название композиции" }
+        require(title.isNotBlank()) { tr("Введи название композиции") }
         val params = buildMap {
             put("track_name", title.trim())
             if (artist.isNotBlank()) put("artist_name", artist.trim())
@@ -34,16 +36,16 @@ object OnlineLyrics {
         val records = response.body().use { body ->
             when (val status = response.statusCode()) {
                 200 -> Unit
-                429 -> throw IOException("LRCLIB ограничил число запросов. Попробуй чуть позже.")
-                else -> throw IOException("LRCLIB вернул ошибку HTTP $status.")
+                429 -> throw IOException(tr("LRCLIB ограничил число запросов. Попробуй чуть позже."))
+                else -> throw IOException(tr("LRCLIB вернул ошибку HTTP {0}.", status))
             }
             val bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1)
-            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException("Ответ LRCLIB слишком большой.")
+            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException(tr("Ответ LRCLIB слишком большой."))
             try {
                 Json.parseToJsonElement(bytes.decodeToString()) as? JsonArray
-                    ?: throw IOException("Не удалось прочитать результаты LRCLIB.")
+                    ?: throw IOException(tr("Не удалось прочитать результаты LRCLIB."))
             } catch (_: IllegalArgumentException) {
-                throw IOException("Не удалось прочитать результаты LRCLIB.")
+                throw IOException(tr("Не удалось прочитать результаты LRCLIB."))
             }
         }
         return records.mapNotNull { raw ->

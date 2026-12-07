@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -29,14 +31,14 @@ internal fun AudioOutputPicker(model: PlayerModel, compact: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
     val requested = outputs.devices.firstOrNull { it.id == outputs.preferredId }
     val defaultDevice = outputs.devices.firstOrNull { it.id == outputs.defaultId }
-    val defaultLabel = "Системное устройство"
+    val defaultLabel = tr("Системное устройство")
     val fallback = outputs.preferredId != null &&
         (requested == null || outputs.activeId?.let { it != requested.id } == true)
     val name = requested?.name ?: defaultLabel
     Column {
         Box {
             if (compact) {
-                ToolIcon(Glyph.Volume, "Устройство вывода", Modifier.size(34.dp)) { expanded = true }
+                ToolIcon(Glyph.Volume, tr("Устройство вывода"), Modifier.size(34.dp)) { expanded = true }
             } else {
                 FilledTonalButton(onClick = { expanded = true }) {
                     PixelIcon(Glyph.Volume, null, Modifier.size(19.dp))
@@ -67,13 +69,13 @@ internal fun AudioOutputPicker(model: PlayerModel, compact: Boolean = false) {
                     )
                 }
                 if (compact && fallback) {
-                    Text("Выбранный выход недоступен. Используется системное устройство.",
+                    Text(tr("Выбранный выход недоступен. Используется системное устройство."),
                         Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         if (!compact && fallback) {
-            Text("Выбранный выход недоступен. Используется системное устройство.",
+            Text(tr("Выбранный выход недоступен. Используется системное устройство."),
                 Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

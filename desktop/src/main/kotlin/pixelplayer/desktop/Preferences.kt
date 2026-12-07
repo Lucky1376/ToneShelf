@@ -7,6 +7,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import pixelplayer.desktop.i18n.AppLanguage
 
 @Serializable
 internal data class Preferences(
@@ -33,6 +34,7 @@ internal data class Preferences(
     val lyricsOffsets: Map<String, Long> = emptyMap(),
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
     val outputDeviceId: String? = null,
+    val language: AppLanguage = AppLanguage.SYSTEM,
 )
 
 internal class PreferencesStore(private val path: Path) {

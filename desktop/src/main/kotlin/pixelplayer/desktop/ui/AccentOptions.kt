@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,13 +30,13 @@ import androidx.compose.ui.unit.dp
 
 private const val DefaultAccentRgb = 0xD6AE3E
 private val hexAccent = Regex("[0-9a-fA-F]{6}")
-private val accentPresets = listOf(
-    DefaultAccentRgb to "Янтарный",
-    0xA38AF4 to "Лавандовый",
-    0xE88268 to "Персиковый",
-    0xBD639B to "Розовый",
-    0x489F82 to "Мятный",
-    0x458ECA to "Синий",
+private val accentPresets get() = listOf(
+    DefaultAccentRgb to tr("Янтарный"),
+    0xA38AF4 to tr("Лавандовый"),
+    0xE88268 to tr("Персиковый"),
+    0xBD639B to tr("Розовый"),
+    0x489F82 to tr("Мятный"),
+    0x458ECA to tr("Синий"),
 )
 
 internal fun parseAccentHex(input: String): Int? =
@@ -77,9 +79,9 @@ internal fun AccentPalette(selectedRgb: Int?, onSelect: (Int) -> Unit) {
             parseAccentHex(value)?.let(onSelect)
         },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("Цвет HEX") },
+        label = { Text(tr("Цвет HEX")) },
         placeholder = { Text("#A38AF4") },
-        supportingText = if (inputRgb == null) ({ Text("Введите цвет в формате #RRGGBB") }) else null,
+        supportingText = if (inputRgb == null) ({ Text(tr("Введите цвет в формате #RRGGBB")) }) else null,
         singleLine = true,
         isError = input.isNotEmpty() && inputRgb == null,
         shape = SoftCorner,

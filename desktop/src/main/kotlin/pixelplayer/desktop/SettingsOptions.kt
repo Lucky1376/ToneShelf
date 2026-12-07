@@ -1,6 +1,7 @@
 package pixelplayer.desktop
 
 import kotlinx.serialization.Serializable
+import pixelplayer.desktop.i18n.tr
 
 @Serializable
 data class AppearanceSettings(
@@ -98,7 +99,8 @@ enum class LyricsTextAlignment { LEFT, CENTER, RIGHT }
 @Serializable
 enum class LyricsView { SYNCED, PLAIN }
 
-internal enum class SettingsSection(val title: String, val description: String, private vararg val keywords: String) {
+internal enum class SettingsSection(private val sourceTitle: String, private val sourceDescription: String, private vararg val keywords: String) {
+    LANGUAGE("Язык", "Язык интерфейса и диалогов", "English", "Русский", "简体中文"),
     LIBRARY("Медиатека", "Папки с музыкой, серверы и обложки", "обновить", "сканирование", "Jellyfin", "Navidrome", "Subsonic", "Deezer", "фото исполнителей", "обложка альбома вместо фото"),
     APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "акцент", "свой цвет", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
     PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
@@ -107,8 +109,12 @@ internal enum class SettingsSection(val title: String, val description: String, 
     BACKUP("Резервная копия", "Сохранение и восстановление данных", "импорт", "экспорт", "zip"),
     ABOUT("О приложении", "Исходный код и лицензия", BuildInfo.NAME, "GitHub", "версия");
 
+    val title: String get() = tr(sourceTitle)
+    val description: String get() = tr(sourceDescription)
+
     fun matches(query: String): Boolean {
-        val index = (listOf(title, description) + keywords).joinToString(" ").lowercase().replace('ё', 'е')
+        val index = (listOf(title, description, sourceTitle, sourceDescription) + keywords + keywords.map { tr(it) })
+            .joinToString(" ").lowercase().replace('ё', 'е')
         return query.lowercase().replace('ё', 'е').split(Regex("\\s+")).all(index::contains)
     }
 }

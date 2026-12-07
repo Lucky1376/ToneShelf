@@ -1,5 +1,7 @@
 package pixelplayer.desktop.audio
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -311,7 +313,7 @@ class AudioEngine internal constructor(
             }
             val message = when (error) {
                 is LineUnavailableException -> "Audio output is unavailable"
-                is IOException -> error.message ?: "Audio cannot be read"
+                is IOException -> error.message ?: tr("Не удалось прочитать аудио.")
                 else -> "Audio could not be played"
             }
             complete(session, AudioEvent.Failed(eventSource, message))
@@ -421,7 +423,7 @@ class AudioEngine internal constructor(
                         pcm.write(block, count)
                     }
                     if (!decoded && (durationMs <= 0 || offsetMs < durationMs - 20)) {
-                        throw IOException("Audio contains no playable samples")
+                        throw IOException(tr("В файле нет звука для воспроизведения."))
                     }
                     pcm.finish()
                 }

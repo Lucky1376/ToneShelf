@@ -1,5 +1,7 @@
 package pixelplayer.desktop
 
+import pixelplayer.desktop.i18n.tr
+
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -46,12 +48,12 @@ internal object BackupArchive {
         val db = Files.createTempFile("pixelplayer-restore-", ".db")
         try {
             ZipFile(path.toFile()).use { zip ->
-                require(zip.size() == 2) { "Неверный формат резервной копии ${BuildInfo.NAME}." }
+                require(zip.size() == 2) { tr("Неверный формат резервной копии {0}.", BuildInfo.NAME) }
                 val settings = zip.getEntry(SETTINGS)
                 val library = zip.getEntry(LIBRARY)
                 require(settings != null && settings.size in 1..MAX_SETTINGS.toLong() &&
                     library != null && library.size in 1..MAX_LIBRARY) {
-                    "В резервной копии отсутствуют настройки или библиотека."
+                    tr("В резервной копии отсутствуют настройки или библиотека.")
                 }
                 val prefs = zip.getInputStream(settings).use {
                     val bytes = it.readNBytes(MAX_SETTINGS + 1)
@@ -69,7 +71,7 @@ internal object BackupArchive {
                             require(length <= MAX_LIBRARY)
                             output.write(buffer, 0, n)
                         }
-                        require(length == library.size) { "Резервная копия библиотеки повреждена." }
+                        require(length == library.size) { tr("Резервная копия библиотеки повреждена.") }
                     }
                 }
                 importLibrary(db)

@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
@@ -62,10 +64,10 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
         }) {
             val width = maxWidth
             val height = maxHeight
-            ToolIcon(Glyph.Close, "Выйти из полноэкранного режима", Modifier.align(Alignment.TopEnd).padding(18.dp), onClick = exit)
+            ToolIcon(Glyph.Close, tr("Выйти из полноэкранного режима"), Modifier.align(Alignment.TopEnd).padding(18.dp), onClick = exit)
             if (state.current == null) {
-                Hint("Пока тишина", "Открой аудиофайл", modifier = Modifier.fillMaxSize().padding(top = 60.dp)) {
-                    androidx.compose.material3.FilledTonalButton(onClick = { selectAudio()?.let(model::openFile) }) { Text("Открыть файл") }
+                Hint(tr("Пока тишина"), tr("Открой аудиофайл"), modifier = Modifier.fillMaxSize().padding(top = 60.dp)) {
+                    androidx.compose.material3.FilledTonalButton(onClick = { selectAudio()?.let(model::openFile) }) { Text(tr("Открыть файл")) }
                 }
                 return@BoxWithConstraints
             }

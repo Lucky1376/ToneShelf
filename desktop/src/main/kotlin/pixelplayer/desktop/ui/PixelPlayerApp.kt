@@ -1,6 +1,8 @@
 ﻿package pixelplayer.desktop.ui
 
 import androidx.compose.animation.*
+import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.i18n.currentLocale
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,9 +41,11 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.groupLibrary
 
-private enum class Page(val label: String, val glyph: Glyph) {
+private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
-    Stats("Статистика", Glyph.Stats), Settings("Настройки", Glyph.Settings),
+    Stats("Статистика", Glyph.Stats), Settings("Настройки", Glyph.Settings);
+
+    val label: String get() = tr(sourceLabel)
 }
 internal enum class Stage { Now, Lyrics, Queue }
 
@@ -256,7 +260,7 @@ fun PixelPlayerApp(
                             TextButton(
                                 onClick = model::dismissError,
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
-                            ) { Text("Закрыть") }
+                            ) { Text(tr("Закрыть")) }
                         },
                     ) { Text(error) }
                 }
@@ -332,7 +336,7 @@ private fun Header(
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
-                if (playerOnly) "Свернуть плеер" else "Развернуть плеер",
+                if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),
                 onClick = openPlayer,
             )
         }
@@ -407,10 +411,10 @@ internal fun Hint(
     }
 }
 
-internal fun selectFolder(): Path? = choosePath("Папка с музыкой", JFileChooser.DIRECTORIES_ONLY)
+internal fun selectFolder(): Path? = choosePath(tr("Папка с музыкой"), JFileChooser.DIRECTORIES_ONLY)
 internal fun selectAudio(): Path? =
-    choosePath("Открыть аудиофайл", JFileChooser.FILES_ONLY, filter = FileNameExtensionFilter(
-        "Аудиофайлы", "mp3", "flac", "m4a", "aac", "ogg", "wav", "opus", "aiff", "alac", "wma", "ape", "wv", "mp4", "mka"
+    choosePath(tr("Открыть аудиофайл"), JFileChooser.FILES_ONLY, filter = FileNameExtensionFilter(
+        tr("Аудиофайлы"), "mp3", "flac", "m4a", "aac", "ogg", "wav", "opus", "aiff", "alac", "wma", "ape", "wv", "mp4", "mka"
     ))
 
 internal fun choosePath(
@@ -418,6 +422,7 @@ internal fun choosePath(
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
 ): Path? {
     val chooser = JFileChooser().apply {
+        locale = currentLocale
         dialogTitle = title
         fileSelectionMode = mode
         filter?.let { fileFilter = it }
@@ -428,7 +433,7 @@ internal fun choosePath(
     if (result != JFileChooser.APPROVE_OPTION) return null
     val selected = chooser.selectedFile
     if (save && selected.exists() &&
-        javax.swing.JOptionPane.showConfirmDialog(parent, "Заменить файл «" + selected.name + "»?", title, javax.swing.JOptionPane.YES_NO_OPTION)
+        javax.swing.JOptionPane.showConfirmDialog(parent, tr("Заменить файл «{0}»?", selected.name), title, javax.swing.JOptionPane.YES_NO_OPTION)
         != javax.swing.JOptionPane.YES_OPTION
     ) return null
     return selected.toPath()

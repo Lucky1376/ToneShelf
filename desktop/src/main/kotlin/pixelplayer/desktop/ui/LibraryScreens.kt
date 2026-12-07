@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -85,36 +87,36 @@ internal fun HomePage(
         }
         item("home-shortcuts") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Медиатека", false, Glyph.Library, onClick = showLibrary)
-                Pill("Открыть файл", false, Glyph.Music) { selectAudio()?.let(model::openFile) }
-                Pill("Папки и источники", false, Glyph.Folder, onClick = showSettings)
+                Pill(tr("Медиатека"), false, Glyph.Library, onClick = showLibrary)
+                Pill(tr("Открыть файл"), false, Glyph.Music) { selectAudio()?.let(model::openFile) }
+                Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
             }
         }
-        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRail("Недавно слушали", recent, model) }
-        if (suggestions.isNotEmpty()) item("home-suggestions") { HomeTrackRail("Может понравиться", suggestions, model) }
+        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRail(tr("Недавно слушали"), recent, model) }
+        if (suggestions.isNotEmpty()) item("home-suggestions") { HomeTrackRail(tr("Может понравиться"), suggestions, model) }
         if (albums.isNotEmpty()) item("home-albums") {
-            BrowseRail("Альбомы из медиатеки", albums.size, key = { albums[it].key }) { index ->
+            BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
                 val album = albums[index]
                 AlbumTile(album, model, Modifier.width(157.dp)) { openLibrary(LibraryDestination.Album(album.key)) }
             }
         }
         if (artists.isNotEmpty()) item("home-artists") {
-            BrowseRail("Исполнители", artists.size, key = { artists[it].key }) { index ->
+            BrowseRail(tr("Исполнители"), artists.size, key = { artists[it].key }) { index ->
                 val artist = artists[index]
                 val art = rememberArtistPortrait(artist, state, model, ArtworkSize.CARD)
-                BrowseTile(artist.name, "Треков · " + artist.tracks.size, Modifier.width(135.dp),
+                BrowseTile(artist.name, tr("Треков · {0}", artist.tracks.size), Modifier.width(135.dp),
                     open = { openLibrary(LibraryDestination.Artist(artist.key)) }) {
                     ArtistPicture(art, it.padding(5.dp))
                 }
             }
         }
         if (favorites.isNotEmpty()) {
-            item("home-favorites") { Text("Избранное", style = MaterialTheme.typography.titleLarge) }
+            item("home-favorites") { Text(tr("Избранное"), style = MaterialTheme.typography.titleLarge) }
             itemsIndexed(favorites, key = { _, track -> track.path }) { index, track ->
                 TrackRow(track, state, model, { model.play(track, favorites) }, edit, leading = index + 1)
             }
         } else if (albums.isEmpty() && tracks.isNotEmpty()) item("home-tracks") {
-            HomeTrackRail("Из медиатеки", tracks.take(12), model)
+            HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model)
         }
     }
 }
@@ -138,10 +140,10 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
                 PixelIcon(if (current != null) Glyph.Music else Glyph.Library, null, Modifier.size(18.dp), colors.onPrimaryContainer)
                 Text(
                     when {
-                        current == null && populated -> "Медиатека · ${state.tracks.size} треков"
-                        current == null -> "Локальная медиатека"
-                        playing -> "Сейчас играет"
-                        else -> "Продолжить прослушивание"
+                        current == null && populated -> tr("Медиатека · {0} треков", state.tracks.size)
+                        current == null -> tr("Локальная медиатека")
+                        playing -> tr("Сейчас играет")
+                        else -> tr("Продолжить прослушивание")
                     },
                     style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer,
                 )
@@ -149,12 +151,12 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (wide) 17.dp else 7.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        current?.displayTitle() ?: if (populated) "Твоя музыка" else "Музыка на компьютере",
+                        current?.displayTitle() ?: if (populated) tr("Твоя музыка") else tr("Музыка на компьютере"),
                         style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
                         color = colors.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                     val subtitle = current?.displayArtist()
-                        ?: if (populated) artTrack?.album?.takeIf(String::isNotBlank) else "Выбери папку с музыкой"
+                        ?: if (populated) artTrack?.album?.takeIf(String::isNotBlank) else tr("Выбери папку с музыкой")
                     if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (current != null && state.audio.durationMs > 0) {
@@ -173,9 +175,9 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
                 }
             }
             val action = when {
-                current != null -> if (playing) "Пауза" else "Продолжить"
-                populated -> "Перемешать"
-                else -> "Добавить папку"
+                current != null -> if (playing) tr("Пауза") else tr("Продолжить")
+                populated -> tr("Перемешать")
+                else -> tr("Добавить папку")
             }
             Button(onClick = {
                 when {
@@ -210,9 +212,11 @@ private fun HomeTrackRail(title: String, tracks: List<Track>, model: PlayerModel
 }
 
 
-internal enum class LibraryTab(val label: String) {
+internal enum class LibraryTab(private val sourceLabel: String) {
     Songs("Треки"), Albums("Альбомы"), Artists("Исполнители"), Playlists("Плейлисты"),
-    Favorites("Избранное"), Genres("Жанры"), Folders("Папки"), Server("Сервер"),
+    Favorites("Избранное"), Genres("Жанры"), Folders("Папки"), Server("Сервер");
+
+    val label: String get() = tr(sourceLabel)
 }
 
 internal sealed interface LibraryDestination {
@@ -223,9 +227,11 @@ internal sealed interface LibraryDestination {
     data class Group(val tab: LibraryTab, val key: String) : LibraryDestination
 }
 
-private enum class LibrarySort(val label: String) {
+private enum class LibrarySort(private val sourceLabel: String) {
     Original("По порядку"), Title("По названию"), Artist("По исполнителю"), Date("По году"),
-    Count("По числу треков"), Duration("По длительности"),
+    Count("По числу треков"), Duration("По длительности");
+
+    val label: String get() = tr(sourceLabel)
 }
 
 @Composable
@@ -243,7 +249,7 @@ internal fun LibraryPage(
     val library = state.tracks
     val tabs = if (state.serverLabel == null) LibraryTab.entries.filterNot { it == LibraryTab.Server } else LibraryTab.entries
     val colors = MaterialTheme.colorScheme
-    val playlistFilter = remember { FileNameExtensionFilter("Плейлисты M3U", "m3u8", "m3u") }
+    val playlistFilter = remember { FileNameExtensionFilter(tr("Плейлисты M3U"), "m3u8", "m3u") }
 
     val catalog = remember(library) { groupLibrary(library) }
     val sectionState = rememberSaveableStateHolder()
@@ -253,13 +259,13 @@ internal fun LibraryPage(
             is LibraryDestination.Album -> {
                 val album = catalog.albums.firstOrNull { it.key == destination.key }
                 if (album != null) AlbumDetail(album, state, model, edit, onBack)
-                else MissingLibraryGroup("Альбом не найден", onBack)
+                else MissingLibraryGroup(tr("Альбом не найден"), onBack)
             }
             is LibraryDestination.Artist -> {
                 val artist = catalog.artists.firstOrNull { it.key == destination.key }
                 if (artist != null) ArtistDetail(artist, catalog.albums, state, model, edit,
                     openAlbum = { onOpen(LibraryDestination.Album(it)) }, back = onBack)
-                else MissingLibraryGroup("Исполнитель не найден", onBack)
+                else MissingLibraryGroup(tr("Исполнитель не найден"), onBack)
             }
             is LibraryDestination.Group -> {
                 val tracks = remember(library, destination) {
@@ -272,7 +278,7 @@ internal fun LibraryPage(
                 LaunchedEffect(destination.id) {
                     if (state.selectedPlaylist != destination.id) model.selectPlaylist(destination.id)
                 }
-                if (playlist == null) MissingLibraryGroup("Плейлист не найден", onBack)
+                if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
                 else {
                     val tracks = state.playlistTracks.takeIf { state.selectedPlaylist == destination.id }.orEmpty()
                     TrackGroup(playlist.name, tracks, state, model, edit, onBack,
@@ -280,22 +286,22 @@ internal fun LibraryPage(
                     ) {
                         var showActions by remember { mutableStateOf(false) }
                         Box {
-                            ToolIcon(Glyph.More, "Действия с плейлистом") { showActions = true }
+                            ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
                             DropdownMenu(showActions, { showActions = false }) {
-                                DropdownMenuItem(text = { Text("Переименовать") }, onClick = {
+                                DropdownMenuItem(text = { Text(tr("Переименовать")) }, onClick = {
                                     showActions = false
                                     renameId = playlist.id
                                     name = playlist.name
                                     showName = true
                                 })
-                                DropdownMenuItem(text = { Text("Экспорт M3U8") }, onClick = {
+                                DropdownMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = {
                                     showActions = false
-                                    choosePath("Сохранить плейлист", save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
+                                    choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
                                         val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
                                         model.exportPlaylist(playlist.id, path)
                                     }
                                 })
-                                DropdownMenuItem(text = { Text("Удалить плейлист") }, onClick = {
+                                DropdownMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = {
                                     showActions = false
                                     model.deletePlaylist(playlist.id)
                                     onBack()
@@ -323,8 +329,8 @@ internal fun LibraryPage(
         gridScroll?.requestScrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Медиатека", if (library.isEmpty()) null else "Треков · " + library.size) {
-            FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) { PixelIcon(Glyph.FolderAdd, "Добавить папку") }
+        ScreenTitle(tr("Медиатека"), if (library.isEmpty()) null else tr("Треков · {0}", library.size)) {
+            FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) { PixelIcon(Glyph.FolderAdd, tr("Добавить папку")) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tabs.forEach { option ->
@@ -351,8 +357,8 @@ internal fun LibraryPage(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Pill("Плитки", albumGrid, compact = true) { model.setAlbumGrid(true) }
-                Pill("Список", !albumGrid, compact = true) { model.setAlbumGrid(false) }
+                Pill(tr("Плитки"), albumGrid, compact = true) { model.setAlbumGrid(true) }
+                Pill(tr("Список"), !albumGrid, compact = true) { model.setAlbumGrid(false) }
             }
         }
         when (tab) {
@@ -361,21 +367,21 @@ internal fun LibraryPage(
                     FilledTonalButton(onClick = { renameId = null; name = ""; showName = true }) {
                         PixelIcon(Glyph.PlaylistAdd, null, Modifier.size(19.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Создать плейлист")
+                        Text(tr("Создать плейлист"))
                     }
                     TextButton(onClick = {
-                        choosePath("Импорт плейлиста", filter = playlistFilter)?.let(model::importPlaylist)
-                    }) { Text("Импорт M3U") }
+                        choosePath(tr("Импорт плейлиста"), filter = playlistFilter)?.let(model::importPlaylist)
+                    }) { Text(tr("Импорт M3U")) }
                 }
                 val entries = remember(state.playlists, matcher, sort, descending) {
                     state.playlists.filter { matcher.matches(it.name) }.sortedForDisplay(
                         sort, descending, title = { it.name }, count = { it.trackCount },
                     )
                 }
-                if (entries.isEmpty()) EmptyLibraryList(matcher.active, "Здесь будут плейлисты", "Добавляй песни через меню рядом с треком.", Glyph.Playlist)
+                if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
                 else LazyColumn(state = scroll, contentPadding = PaddingValues(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(entries, key = { _, list -> list.id }) { _, list ->
-                        GroupRow(list.name, "Треков · " + list.trackCount, null, Glyph.Playlist) {
+                        GroupRow(list.name, tr("Треков · {0}", list.trackCount), null, Glyph.Playlist) {
                             onOpen(LibraryDestination.Playlist(list.id))
                         }
                     }
@@ -450,7 +456,7 @@ internal fun LibraryPage(
                     itemsIndexed(entries, key = { _, pair -> pair.key }) { _, (title, tracks) ->
                         val folder = tab == LibraryTab.Folders
                         val art = if (folder) null else rememberArtwork(model, tracks.first())
-                        GroupRow(title, "Треков · " + tracks.size, art,
+                        GroupRow(title, tr("Треков · {0}", tracks.size), art,
                             if (folder) Glyph.Folder else Glyph.Music) { onOpen(LibraryDestination.Group(tab, title)) }
                     }
                 }
@@ -471,17 +477,17 @@ internal fun LibraryPage(
                     ) {
                         PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp))
-                        Text("Перемешать")
+                        Text(tr("Перемешать"))
                     }
                     Spacer(Modifier.height(6.dp))
                     TrackList(tracks, state, model, edit, modifier = Modifier.weight(1f), remote = tab == LibraryTab.Server, scroll = scroll)
                 } else {
                     val message = when (tab) {
-                        LibraryTab.Favorites -> "Нажми сердечко возле любимого трека."
-                        LibraryTab.Server -> "Обнови медиатеку сервера в настройках."
-                        else -> "Добавь папку с музыкой или открой файл."
+                        LibraryTab.Favorites -> tr("Нажми сердечко возле любимого трека.")
+                        LibraryTab.Server -> tr("Обнови медиатеку сервера в настройках.")
+                        else -> tr("Добавь папку с музыкой или открой файл.")
                     }
-                    EmptyLibraryList(matcher.active, "Здесь пока пусто", message, Glyph.Library)
+                    EmptyLibraryList(matcher.active, tr("Здесь пока пусто"), message, Glyph.Library)
                 }
             }
         }
@@ -492,26 +498,26 @@ internal fun LibraryPage(
     if (showName) {
         AlertDialog(
             onDismissRequest = { showName = false },
-            title = { Text(if (renameId == null) "Новый плейлист" else "Имя плейлиста") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Название") }) },
+            title = { Text(if (renameId == null) tr("Новый плейлист") else tr("Имя плейлиста")) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Название")) }) },
             confirmButton = {
                 Button(enabled = name.isNotBlank(), onClick = {
                     val id = renameId
                     if (id == null) model.createPlaylist(name.trim()) else model.renamePlaylist(id, name.trim())
                     showName = false
-                }) { Text("Сохранить") }
+                }) { Text(tr("Сохранить")) }
             },
-            dismissButton = { TextButton(onClick = { showName = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { showName = false }) { Text(tr("Отмена")) } },
         )
     }
 }
 
-private fun AlbumGroup.subtitle(): String = listOfNotNull(artist.takeIf(String::isNotBlank), "Треков · " + tracks.size)
+private fun AlbumGroup.subtitle(): String = listOfNotNull(artist.takeIf(String::isNotBlank), tr("Треков · {0}", tracks.size))
     .joinToString("  •  ")
 
 private fun Track.sectionGroup(tab: LibraryTab): String = when (tab) {
-    LibraryTab.Genres -> genre.ifBlank { "Без жанра" }
-    else -> runCatching { Path.of(path).parent?.toString() }.getOrNull().orEmpty().ifBlank { "Неизвестная папка" }
+    LibraryTab.Genres -> genre.ifBlank { tr("Без жанра") }
+    else -> runCatching { Path.of(path).parent?.toString() }.getOrNull().orEmpty().ifBlank { tr("Неизвестная папка") }
 }
 
 private fun <T> List<T>.sortedForDisplay(
@@ -551,9 +557,9 @@ private fun LibraryListControls(
         verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             query, updateQuery, Modifier.weight(1f), singleLine = true, shape = CircleShape,
-            placeholder = { Text("Фильтр списка", maxLines = 1) },
+            placeholder = { Text(tr("Фильтр списка"), maxLines = 1) },
             leadingIcon = { PixelIcon(Glyph.Search, null) },
-            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, "Очистить фильтр") { updateQuery("") } } },
+            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, tr("Очистить фильтр")) { updateQuery("") } } },
         )
         Box {
             FilledTonalButton(onClick = { menu = true }) { Text(sort.label, maxLines = 1) }
@@ -569,13 +575,13 @@ private fun LibraryListControls(
                 }
             }
         }
-        val direction = if (descending) "Убывание" else "Возрастание"
+        val direction = if (descending) tr("Убывание") else tr("Возрастание")
         FilledTonalIconButton(
             onClick = {
                 resetScroll()
                 reverse()
             },
-            modifier = Modifier.semantics { contentDescription = "Порядок сортировки · $direction" },
+            modifier = Modifier.semantics { contentDescription = tr("Порядок сортировки · {0}", direction) },
         ) {
             Text(if (descending) "↓" else "↑", style = MaterialTheme.typography.titleMedium)
         }
@@ -584,17 +590,17 @@ private fun LibraryListControls(
 
 @Composable
 private fun EmptyLibraryList(
-    filtered: Boolean, title: String = "Медиатека пуста", message: String = "Добавь папку с музыкой.", icon: Glyph = Glyph.Folder,
+    filtered: Boolean, title: String = tr("Медиатека пуста"), message: String = tr("Добавь папку с музыкой."), icon: Glyph = Glyph.Folder,
 ) {
-    if (filtered) Hint("Совпадений нет", "Попробуй изменить фильтр.", Glyph.Search, Modifier.fillMaxSize())
+    if (filtered) Hint(tr("Совпадений нет"), tr("Попробуй изменить фильтр."), Glyph.Search, Modifier.fillMaxSize())
     else Hint(title, message, icon, Modifier.fillMaxSize())
 }
 
 @Composable
 private fun MissingLibraryGroup(title: String, back: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        ToolIcon(Glyph.Back, "Назад", onClick = back)
-        Hint(title, "Элемент больше не доступен в медиатеке.", Glyph.Library, Modifier.fillMaxSize())
+        ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
+        Hint(title, tr("Элемент больше не доступен в медиатеке."), Glyph.Library, Modifier.fillMaxSize())
     }
 }
 
@@ -608,7 +614,7 @@ private fun AlbumRow(album: AlbumGroup, model: PlayerModel, open: () -> Unit) {
 private fun AlbumTile(album: AlbumGroup, model: PlayerModel, modifier: Modifier = Modifier, open: () -> Unit) {
     val track = album.tracks.firstOrNull()
     val art = rememberArtwork(model, track, size = ArtworkSize.CARD)
-    BrowseTile(album.title, album.artist.ifBlank { "Треков · " + album.tracks.size }, modifier, open) {
+    BrowseTile(album.title, album.artist.ifBlank { tr("Треков · {0}", album.tracks.size) }, modifier, open) {
         Cover(art, it, RoundedCornerShape(18.dp), track)
     }
 }
@@ -621,7 +627,7 @@ private fun rememberArtistPortrait(artist: ArtistGroup, state: PlayerState, mode
 @Composable
 private fun ArtistRow(artist: ArtistGroup, state: PlayerState, model: PlayerModel, open: () -> Unit) {
     val art = rememberArtistPortrait(artist, state, model, ArtworkSize.THUMBNAIL)
-    GroupRow(artist.name, "Треков · " + artist.tracks.size, art, Glyph.Music, CircleShape, artistPicture = true, open = open)
+    GroupRow(artist.name, tr("Треков · {0}", artist.tracks.size), art, Glyph.Music, CircleShape, artistPicture = true, open = open)
 }
 
 @Composable
@@ -638,14 +644,14 @@ private fun TrackGroup(
     val entries = remember(tracks, matcher, sort, descending) { tracks.filter(matcher::matches).sortedTracks(sort, descending) }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ToolIcon(Glyph.Back, "Назад", onClick = back)
+            ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
         }
         LibraryListControls(query, { query = it }, sort, { sortName = it.name }, descending, { descending = !descending },
             listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
             resetScroll = { scroll.requestScrollToItem(0) })
-        if (entries.isEmpty()) EmptyLibraryList(matcher.active, "Нет треков", "Треки появятся здесь после добавления.")
+        if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
         else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove)
     }
 }
@@ -683,10 +689,10 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
                 listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
                 resetScroll = { scroll.requestScrollToItem(0) })
         }
-        if (entries.isEmpty()) item("album-empty") { SearchResultHeading("Совпадений нет") }
+        if (entries.isEmpty()) item("album-empty") { SearchResultHeading(tr("Совпадений нет")) }
         discGroups.forEach { (disc, tracks) ->
             if (discGroups.size > 1) item("disc-$disc") {
-                Text("Диск $disc", Modifier.padding(start = 11.dp, top = 14.dp, bottom = 5.dp),
+                Text(tr("Диск {0}", disc), Modifier.padding(start = 11.dp, top = 14.dp, bottom = 5.dp),
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             itemsIndexed(tracks, key = { _, track -> track.path }) { index, track ->
@@ -726,7 +732,7 @@ private fun ArtistDetail(
         item("artist-header") {
             DetailHeader(
                 title = artist.name,
-                subtitle = "Треков · ${artist.tracks.size}  •  Релизов · $releaseCount",
+                subtitle = tr("Треков · {0}  •  Релизов · {1}", artist.tracks.size, releaseCount),
                 art = art,
                 track = hero,
                 shape = Blossom,
@@ -745,16 +751,16 @@ private fun ArtistDetail(
         }
         if (albums.isNotEmpty()) item("artist-releases") {
             Box(Modifier.padding(vertical = 10.dp)) {
-                BrowseRail("Релизы", albums.size, key = { albums[it].key }) { index ->
+                BrowseRail(tr("Релизы"), albums.size, key = { albums[it].key }) { index ->
                     val album = albums[index]
                     AlbumTile(album, model, Modifier.width(145.dp)) { openAlbum(album.key) }
                 }
             }
         }
         item("artist-tracks") {
-            Text("Треки", Modifier.padding(start = 8.dp, top = 6.dp, bottom = 5.dp), style = MaterialTheme.typography.titleLarge)
+            Text(tr("Треки"), Modifier.padding(start = 8.dp, top = 6.dp, bottom = 5.dp), style = MaterialTheme.typography.titleLarge)
         }
-        if (entries.isEmpty()) item("artist-empty") { SearchResultHeading("Совпадений нет") }
+        if (entries.isEmpty()) item("artist-empty") { SearchResultHeading(tr("Совпадений нет")) }
         itemsIndexed(entries, key = { _, track -> track.path }) { index, track ->
             TrackRow(track, state, model, { model.play(track, entries) }, edit, leading = index + 1)
         }
@@ -775,7 +781,7 @@ private fun DetailHeader(
         Box(Modifier.matchParentSize().background(backdrop))
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, "Назад") }
+                FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
                 Spacer(Modifier.weight(1f))
                 actions()
             }
@@ -788,10 +794,10 @@ private fun DetailHeader(
                         Button(onClick = { tracks.firstOrNull()?.let { model.play(it, tracks) } }) {
                             PixelIcon(Glyph.Play, null, Modifier.size(19.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Играть")
+                            Text(tr("Играть"))
                         }
                         FilledTonalIconButton(onClick = { tracks.shuffled().let { it.firstOrNull()?.let { song -> model.play(song, it) } } }) {
-                            PixelIcon(Glyph.Shuffle, "Перемешать")
+                            PixelIcon(Glyph.Shuffle, tr("Перемешать"))
                         }
                     }
                 }
@@ -816,16 +822,16 @@ private fun DetailHeader(
 @Composable
 private fun ArtistPhotoMenu(artist: ArtistGroup, state: PlayerState, model: PlayerModel) {
     var open by remember { mutableStateOf(false) }
-    val filter = remember { FileNameExtensionFilter("Изображения", "png", "jpg", "jpeg", "webp") }
+    val filter = remember { FileNameExtensionFilter(tr("Изображения"), "png", "jpg", "jpeg", "webp") }
     Box {
-        FilledTonalIconButton(onClick = { open = true }) { PixelIcon(Glyph.Edit, "Фото исполнителя") }
+        FilledTonalIconButton(onClick = { open = true }) { PixelIcon(Glyph.Edit, tr("Фото исполнителя")) }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text("Выбрать фото…") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Выбрать фото…")) }, onClick = {
                 open = false
-                choosePath("Фото исполнителя", filter = filter)?.let { path -> model.setArtistArtwork(artist.key, path) }
+                choosePath(tr("Фото исполнителя"), filter = filter)?.let { path -> model.setArtistArtwork(artist.key, path) }
             })
             if (artist.key in state.customArtistArtworkKeys) {
-                DropdownMenuItem(text = { Text("Убрать своё фото") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Убрать своё фото")) }, onClick = {
                     open = false
                     model.setArtistArtwork(artist.key, null)
                 })
@@ -858,11 +864,11 @@ internal fun SearchPage(
     val albums = results.albums.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
     val artists = results.artists.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Поиск")
+        ScreenTitle(tr("Поиск"))
         OutlinedTextField(
             query, updateQuery, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
-            placeholder = { Text("Название, исполнитель, альбом") }, leadingIcon = { PixelIcon(Glyph.Search, null) },
-            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, "Очистить") { updateQuery("") } } },
+            placeholder = { Text(tr("Название, исполнитель, альбом")) }, leadingIcon = { PixelIcon(Glyph.Search, null) },
+            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, tr("Очистить")) { updateQuery("") } } },
         )
         if (query.isNotBlank()) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
@@ -878,19 +884,19 @@ internal fun SearchPage(
             }
         }
         if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
-            val text = if (query.isBlank()) "Ищи в медиатеке" else "Совпадений нет"
-            val detail = if (query.isBlank()) "Введи название композиции, альбома или исполнителя." else "Попробуй другой запрос."
+            val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
+            val detail = if (query.isBlank()) tr("Введи название композиции, альбома или исполнителя.") else tr("Попробуй другой запрос.")
             Hint(text, detail, Glyph.Search, Modifier.fillMaxWidth().weight(1f))
         } else LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading("Альбомы") }
+            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы")) }
             itemsIndexed(albums, key = { _, album -> album.key }) { _, album ->
                 AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) }
             }
-            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading("Исполнители") }
+            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading(tr("Исполнители")) }
             itemsIndexed(artists, key = { _, artist -> "artist:" + artist.key }) { _, artist ->
                 ArtistRow(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) }
             }
-            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading("Треки") }
+            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading(tr("Треки")) }
             itemsIndexed(tracks, key = { _, track -> "track:" + track.path }) { index, track ->
                 TrackRow(track, state, model, { model.play(track, tracks) }, edit,
                     leading = index + 1, remote = track.path in remotePaths)
@@ -899,8 +905,10 @@ internal fun SearchPage(
     }
 }
 
-private enum class SearchResultTab(val label: String) {
-    All("Все"), Tracks("Треки"), Albums("Альбомы"), Artists("Исполнители"),
+private enum class SearchResultTab(private val sourceLabel: String) {
+    All("Все"), Tracks("Треки"), Albums("Альбомы"), Artists("Исполнители");
+
+    val label: String get() = tr(sourceLabel)
 }
 
 @Composable
@@ -917,7 +925,7 @@ internal fun TrackList(
     remove: ((Track) -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) {
-        Hint("Нет треков", "Треки появятся здесь после добавления.")
+        Hint(tr("Нет треков"), tr("Треки появятся здесь после добавления."))
         return
     }
     val remotePaths = remember(state.serverTracks) { state.serverTracks.mapTo(hashSetOf(), Track::path) }
@@ -945,12 +953,12 @@ internal fun TrackRow(
     Row(
         Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(18.dp))
             .background(if (current) colors.primaryContainer else colors.surfaceContainerLow)
-            .clickable(onClickLabel = "Играть " + track.displayTitle(), onClick = play).padding(horizontal = 10.dp),
+            .clickable(onClickLabel = tr("Играть {0}", track.displayTitle()), onClick = play).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         if (leading != null) {
             Box(Modifier.width(25.dp), contentAlignment = Alignment.Center) {
-                if (current && state.audio.playing) PixelIcon(Glyph.Stats, "Воспроизводится", Modifier.size(18.dp), colors.onPrimaryContainer)
+                if (current && state.audio.playing) PixelIcon(Glyph.Stats, tr("Воспроизводится"), Modifier.size(18.dp), colors.onPrimaryContainer)
                 else Text("$leading", style = MaterialTheme.typography.labelSmall, color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant)
             }
         }
@@ -963,25 +971,25 @@ internal fun TrackRow(
         }
         if (track.durationMs > 0) Text(formatClock(track.durationMs), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         val favorite = track.path in state.favorites
-        if (favorite) PixelIcon(Glyph.Favorite, "В избранном", Modifier.size(17.dp), colors.primary)
+        if (favorite) PixelIcon(Glyph.Favorite, tr("В избранном"), Modifier.size(17.dp), colors.primary)
         Box {
-            ToolIcon(Glyph.More, "Действия с треком", Modifier.size(40.dp)) { menu = true }
+            ToolIcon(Glyph.More, tr("Действия с треком"), Modifier.size(40.dp)) { menu = true }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("Играть следующим") }, onClick = { menu = false; model.queueNext(track) })
-                DropdownMenuItem(text = { Text("Добавить в очередь") }, onClick = { menu = false; model.enqueue(track) })
-                DropdownMenuItem(text = { Text(if (favorite) "Убрать из избранного" else "В избранное") }, onClick = {
+                DropdownMenuItem(text = { Text(tr("Играть следующим")) }, onClick = { menu = false; model.queueNext(track) })
+                DropdownMenuItem(text = { Text(tr("Добавить в очередь")) }, onClick = { menu = false; model.enqueue(track) })
+                DropdownMenuItem(text = { Text(if (favorite) tr("Убрать из избранного") else tr("В избранное")) }, onClick = {
                     menu = false
                     model.toggleFavorite(track)
                 })
-                if (!remote) DropdownMenuItem(text = { Text("Изменить теги") }, onClick = { menu = false; edit(track) })
-                if (remote) DropdownMenuItem(text = { Text("Скачать для офлайн") }, onClick = { menu = false; model.download(track) })
+                if (!remote) DropdownMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
+                if (remote) DropdownMenuItem(text = { Text(tr("Скачать для офлайн")) }, onClick = { menu = false; model.download(track) })
                 remove?.let { action ->
-                    DropdownMenuItem(text = { Text("Убрать из плейлиста") }, onClick = { menu = false; action() })
+                    DropdownMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }
                 if (state.playlists.isNotEmpty()) {
                     HorizontalDivider()
                     state.playlists.forEach { list ->
-                        DropdownMenuItem(text = { Text("В плейлист «" + list.name + "»") }, onClick = {
+                        DropdownMenuItem(text = { Text(tr("В плейлист «{0}»", list.name)) }, onClick = {
                             menu = false
                             model.addToPlaylist(list.id, track)
                         })

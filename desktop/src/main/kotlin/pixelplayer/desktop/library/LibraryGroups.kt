@@ -1,11 +1,17 @@
 package pixelplayer.desktop.library
 
+import pixelplayer.desktop.i18n.tr
+
 import java.nio.file.Path
 import java.util.Locale
 
 internal data class AlbumKey(val title: String, val credit: String)
-internal data class AlbumGroup(val key: AlbumKey, val title: String, val artist: String, val tracks: List<Track>)
-internal data class ArtistGroup(val key: String, val name: String, val tracks: List<Track>, val releaseKeys: List<AlbumKey>)
+internal data class AlbumGroup(val key: AlbumKey, private val taggedTitle: String, val artist: String, val tracks: List<Track>) {
+    val title: String get() = taggedTitle.ifEmpty { tr("Без альбома") }
+}
+internal data class ArtistGroup(val key: String, private val creditedName: String, val tracks: List<Track>, val releaseKeys: List<AlbumKey>) {
+    val name: String get() = creditedName.ifEmpty { tr("Неизвестный исполнитель") }
+}
 internal data class LibraryGroups(
     val albums: List<AlbumGroup>,
     val artists: List<ArtistGroup>,
@@ -37,7 +43,7 @@ internal fun Track.artistCredits(): List<String> =
     (splitArtistCredits(artist) + featured.findAll(title).flatMap { splitArtistCredits(it.groupValues[1]) }).distinctBy(::identity)
 
 internal fun Track.displayTitle(): String = featured.replace(title, "").trim().ifBlank { title }
-internal fun Track.displayArtist(): String = artistCredits().joinToString(", ").ifBlank { "Неизвестный исполнитель" }
+internal fun Track.displayArtist(): String = artistCredits().joinToString(", ").ifBlank { tr("Неизвестный исполнитель") }
 
 internal fun Track.albumKey(): AlbumKey {
     val title = album.knownTag()
@@ -90,7 +96,7 @@ internal fun groupLibrary(tracks: List<Track>): LibraryGroups {
             compareBy<Track> { it.disc.coerceAtLeast(1) }.thenBy { it.number.takeIf { number -> number > 0 } ?: Int.MAX_VALUE }
                 .thenBy { identity(it.title) },
         )
-        val title = orderedTracks.first().album.knownTag().ifEmpty { "Без альбома" }
+        val title = orderedTracks.first().album.knownTag()
         val credit = orderedTracks.firstNotNullOfOrNull { it.albumArtist.knownTag().takeIf(String::isNotEmpty) }
             ?.let { splitArtistCredits(it).joinToString(", ") }
             ?: orderedTracks.first().artistCredits().firstOrNull()
@@ -100,9 +106,9 @@ internal fun groupLibrary(tracks: List<Track>): LibraryGroups {
     val contributions = linkedMapOf<String, Pair<String, MutableList<Track>>>()
     for (track in ordered) {
         val credits = (track.artistCredits() + splitArtistCredits(track.albumArtist))
-            .distinctBy(::identity).ifEmpty { listOf("Неизвестный исполнитель") }
+            .distinctBy(::identity).ifEmpty { listOf("") }
         for (credit in credits) {
-            contributions.getOrPut(identity(credit)) { credit to mutableListOf() }.second.add(track)
+            contributions.getOrPut(identity(credit).ifEmpty { "неизвестный исполнитель" }) { credit to mutableListOf() }.second.add(track)
         }
     }
     val artists = contributions.map { (key, value) ->

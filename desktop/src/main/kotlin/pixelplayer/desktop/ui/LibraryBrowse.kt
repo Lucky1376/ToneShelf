@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.LocalScrollbarStyle
@@ -55,12 +57,12 @@ internal fun BrowseRail(
                     enabled = scroll.canScrollBackward,
                     onClick = { scope.launch { scroll.animateScrollBy(-buttonStep) } },
                     modifier = Modifier.size(36.dp),
-                ) { PixelIcon(Glyph.Back, "Прокрутить влево", Modifier.size(17.dp)) }
+                ) { PixelIcon(Glyph.Back, tr("Прокрутить влево"), Modifier.size(17.dp)) }
                 FilledTonalIconButton(
                     enabled = scroll.canScrollForward,
                     onClick = { scope.launch { scroll.animateScrollBy(buttonStep) } },
                     modifier = Modifier.size(36.dp),
-                ) { PixelIcon(Glyph.Forward, "Прокрутить вправо", Modifier.size(17.dp)) }
+                ) { PixelIcon(Glyph.Forward, tr("Прокрутить вправо"), Modifier.size(17.dp)) }
             }
         }
         LazyRow(

@@ -1,5 +1,7 @@
 package pixelplayer.desktop.audio
 
+import pixelplayer.desktop.i18n.tr
+
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.SourceDataLine
@@ -42,7 +44,7 @@ internal class JavaSoundOutput : PcmOutput {
         var offset = 0
         while (offset < count) {
             val written = line.write(buffer, offset, count - offset)
-            check(written > 0) { "Audio output stopped accepting samples" }
+            check(written > 0) { tr("Аудиоустройство перестало принимать звук.") }
             offset += written
             submittedFrames += written / PCM_FRAME_BYTES
         }

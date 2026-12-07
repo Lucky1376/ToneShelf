@@ -1,5 +1,7 @@
 package pixelplayer.desktop.platform
 
+import pixelplayer.desktop.i18n.tr
+
 import java.awt.EventQueue
 import java.awt.Image
 import java.awt.MenuItem
@@ -32,8 +34,8 @@ internal class WindowsTray(
         return runCatching {
             val systemTray = SystemTray.getSystemTray()
             val menu = PopupMenu().apply {
-                add(MenuItem("Открыть").apply { addActionListener { restore() } })
-                add(MenuItem("Выход").apply { addActionListener { exit() } })
+                add(MenuItem(tr("Открыть")).apply { addActionListener { restore() } })
+                add(MenuItem(tr("Выход")).apply { addActionListener { exit() } })
             }
             val item = TrayIcon(artwork, title, menu).apply {
                 isImageAutoSize = true

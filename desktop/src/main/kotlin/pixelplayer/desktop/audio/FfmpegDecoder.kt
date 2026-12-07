@@ -1,5 +1,7 @@
 package pixelplayer.desktop.audio
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,10 +60,10 @@ internal class FfmpegDecoder : DecoderFactory {
         val isNetwork = source.startsWith("https://", true) || source.startsWith("http://", true)
         val input = if (isNetwork) source else try {
             Path.of(source).toAbsolutePath().normalize().also {
-                if (!Files.isRegularFile(it)) throw IOException("Audio file no longer exists")
+                if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
             }.toString()
         } catch (_: IllegalArgumentException) {
-            throw IOException("Invalid audio file path")
+            throw IOException(tr("Неверный путь к аудиофайлу."))
         }
         val inputOptions = if (isNetwork) {
             listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000") +
@@ -108,7 +110,7 @@ internal class FfmpegDecoder : DecoderFactory {
             val count = stream.readNBytes(buffer, 0, limit)
             if (count == 0) {
                 if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) {
-                    throw IOException("FFmpeg could not decode the audio")
+                    throw IOException(tr("FFmpeg не смог декодировать аудио."))
                 }
             }
             return count - count % PCM_FRAME_BYTES

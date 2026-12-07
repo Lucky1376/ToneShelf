@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -88,7 +90,7 @@ internal fun MorphingTransportGlyph(playing: Boolean, tint: Color, size: Dp, mod
     val progress = animateFloatAsState(
         if (playing) 1f else 0f, spatialMotion(LocalPixelMotion.current), label = "Play to pause icon",
     )
-    val label = if (playing) "Пауза" else "Воспроизвести"
+    val label = if (playing) tr("Пауза") else tr("Воспроизвести")
     Canvas(modifier.size(size).semantics { contentDescription = label }) {
         val fraction = progress.value.coerceIn(0f, 1f)
         val path = Path()

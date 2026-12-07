@@ -1,5 +1,9 @@
 package pixelplayer.desktop.platform
 
+import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.i18n.AppLanguage
+import pixelplayer.desktop.i18n.useAppLanguage
+
 import com.sun.jna.Function
 import com.sun.jna.Native
 import com.sun.jna.NativeLibrary
@@ -8,7 +12,6 @@ import com.sun.jna.WString
 import com.sun.jna.ptr.IntByReference
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Locale
 import javax.swing.JOptionPane
 
 internal data class RegisteredInstall(val productCode: String, val location: Path)
@@ -26,7 +29,7 @@ internal fun productAt(directory: Path, installs: List<RegisteredInstall>): Stri
 
 fun main() {
     if (!Platform.isWindows()) return
-    val russian = Locale.getDefault().language == "ru"
+    useAppLanguage(AppLanguage.SYSTEM)
     try {
         val directory = ProcessHandle.current().info().command().orElse(null)?.let { Path.of(it).parent }
         val upgradeCode = object {}.javaClass.getResourceAsStream("/branding/windows-upgrade-code.txt")
@@ -36,8 +39,7 @@ fun main() {
         if (product == null) {
             JOptionPane.showMessageDialog(
                 null,
-                if (russian) "В этой папке нет установленной копии ToneShelf. Переносную версию можно удалить вместе с её папкой."
-                else "This folder does not contain an installed copy of ToneShelf. To remove the portable version, delete its folder.",
+                tr("В этой папке нет установленной копии ToneShelf. Переносную версию можно удалить вместе с её папкой."),
                 "ToneShelf",
                 JOptionPane.INFORMATION_MESSAGE,
             )
@@ -54,8 +56,7 @@ fun main() {
     } catch (failure: Exception) {
         JOptionPane.showMessageDialog(
             null,
-            if (russian) "Не удалось открыть мастер удаления. Удалите ToneShelf через список приложений Windows."
-            else "Could not start the uninstaller. You can remove ToneShelf from Windows Installed apps.",
+            tr("Не удалось открыть мастер удаления. Удалите ToneShelf через список приложений Windows."),
             "ToneShelf",
             JOptionPane.ERROR_MESSAGE,
         )

@@ -1,5 +1,7 @@
 package pixelplayer.desktop.online
 
+import pixelplayer.desktop.i18n.tr
+
 import java.io.IOException
 import java.net.URI
 import java.time.Duration
@@ -34,7 +36,7 @@ object MusicBrainz {
 }
 
 internal class MusicBrainzUnavailable(val retryAt: Instant) :
-    IOException("MusicBrainz временно ограничил запросы.")
+    IOException(tr("MusicBrainz временно ограничил запросы."))
 
 internal class MusicBrainzClient(private val base: URI) {
     private val lock = ReentrantLock()
@@ -72,15 +74,15 @@ internal class MusicBrainzClient(private val base: URI) {
                     retryAt = nextRequest
                     throw MusicBrainzUnavailable(nextRequest)
                 }
-                else -> throw IOException("MusicBrainz ответил с ошибкой HTTP $status.")
+                else -> throw IOException(tr("MusicBrainz ответил с ошибкой HTTP {0}.", status))
             }
             val bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1)
-            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException("Ответ MusicBrainz слишком большой.")
+            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException(tr("Ответ MusicBrainz слишком большой."))
             try {
                 Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
-                    ?: throw IOException("Не удалось прочитать ответ MusicBrainz.")
+                    ?: throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
             } catch (_: IllegalArgumentException) {
-                throw IOException("Не удалось прочитать ответ MusicBrainz.")
+                throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
             }
         }
     }

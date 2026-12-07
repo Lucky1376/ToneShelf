@@ -1,5 +1,8 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.i18n.currentLocale
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,9 +25,8 @@ import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.library.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-private val chartDate = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
+private val chartDate get() = DateTimeFormatter.ofPattern("d MMM", currentLocale)
 
 @Composable
 internal fun ListeningInsightsPage(
@@ -53,9 +55,9 @@ internal fun ListeningInsightsPage(
     ) {
         item("stats-title") {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Статистика", style = MaterialTheme.typography.displaySmall)
+                Text(tr("Статистика"), style = MaterialTheme.typography.displaySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    for ((days, label) in listOf(1 to "Сегодня", 7 to "Неделя", 30 to "Месяц", 90 to "90 дней", 0 to "Всё время")) {
+                    for ((days, label) in listOf(1 to tr("Сегодня"), 7 to tr("Неделя"), 30 to tr("Месяц"), 90 to tr("90 дней"), 0 to tr("Всё время"))) {
                         Pill(label, period == days, compact = true) { model.reloadStats(days) }
                     }
                 }
@@ -65,15 +67,15 @@ internal fun ListeningInsightsPage(
             Column(Modifier.fillMaxWidth().clip(LargeCorner).background(
                 Brush.verticalGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow))
             ).padding(20.dp)) {
-                Text("Время с музыкой", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Время с музыкой"), style = MaterialTheme.typography.labelLarge)
                 Text(listenedTime(total), style = MaterialTheme.typography.displayMedium,
                     fontFamily = PixelMetricFont, fontWeight = PixelMetricWeight)
                 Spacer(Modifier.height(6.dp))
-                Text("Дней с музыкой: ${listening.size}   ·   Прослушиваний: ${listening.sumOf(ListeningDay::plays)}",
+                Text(tr("Дней с музыкой: {0}   ·   Прослушиваний: {1}", listening.size, listening.sumOf(ListeningDay::plays)),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 if (listening.isEmpty()) {
-                    Text("За этот период ещё нет прослушиваний.", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("За этот период ещё нет прослушиваний."), style = MaterialTheme.typography.bodyMedium)
                 } else {
                     ListeningChart(period, listening)
                 }
@@ -81,10 +83,10 @@ internal fun ListeningInsightsPage(
         }
         if (state.stats.isNotEmpty()) item("stats-top") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Чаще всего", style = MaterialTheme.typography.headlineSmall)
+                Text(tr("Чаще всего"), style = MaterialTheme.typography.headlineSmall)
                 var category by remember { mutableIntStateOf(0) }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Треки", "Исполнители", "Альбомы").forEachIndexed { index, title ->
+                    listOf(tr("Треки"), tr("Исполнители"), tr("Альбомы")).forEachIndexed { index, title ->
                         Pill(title, category == index, compact = true) { category = index }
                     }
                 }
@@ -96,7 +98,7 @@ internal fun ListeningInsightsPage(
                             }
                         }
                         1 -> topArtists.forEach { (entry, time) ->
-                            InsightRow(entry.name, "Треков: ${entry.tracks.size}", time) {
+                            InsightRow(entry.name, tr("Треков: {0}", entry.tracks.size), time) {
                                 openLibrary(LibraryDestination.Artist(entry.key))
                             }
                         }
@@ -178,9 +180,9 @@ private fun InsightRow(title: String, subtitle: String, time: Long, onClick: () 
 private fun listenedTime(milliseconds: Long): String {
     val minutes = milliseconds / 60_000
     return when {
-        milliseconds == 0L -> "0 мин"
-        minutes == 0L -> "${milliseconds / 1000} сек"
-        minutes < 60 -> "$minutes мин"
-        else -> "${minutes / 60} ч ${minutes % 60} мин"
+        milliseconds == 0L -> tr("0 мин")
+        minutes == 0L -> tr("{0} сек", milliseconds / 1000)
+        minutes < 60 -> tr("{0} мин", minutes)
+        else -> tr("{0} ч {1} мин", minutes / 60, minutes % 60)
     }
 }

@@ -1,5 +1,7 @@
 package pixelplayer.desktop.online
 
+import pixelplayer.desktop.i18n.tr
+
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
@@ -92,7 +94,7 @@ class MusicServer private constructor(
         checkOpen()
         val ownRoute = routeKeys[track.id to false]
         require(ownRoute != null && track.streamUrl == loopbackUrl(ownRoute)) {
-            "Эта композиция относится к другому подключению"
+            tr("Эта композиция относится к другому подключению")
         }
         Files.createDirectories(directory)
         val extension = audioExtension(track.format.substringBefore(','))
@@ -116,13 +118,13 @@ class MusicServer private constructor(
                 }
             response.body().use { body ->
                 if (response.statusCode() != 200 || !isMediaType(response, artwork = false)) {
-                    throw IOException("Не удалось скачать композицию (HTTP ${response.statusCode()})")
+                    throw IOException(tr("Не удалось скачать композицию (HTTP {0})", response.statusCode()))
                 }
-                if (fileExtension == null) throw IOException("Сервер не указал формат аудиофайла")
+                if (fileExtension == null) throw IOException(tr("Сервер не указал формат аудиофайла"))
                 val count = Files.newOutputStream(partial).use { body.transferTo(it) }
                 val declaredLength = response.headers().firstValueAsLong("Content-Length").orElse(-1)
                 if (count == 0L || declaredLength >= 0 && count != declaredLength) {
-                    throw IOException("Сервер прислал неполный файл")
+                    throw IOException(tr("Сервер прислал неполный файл"))
                 }
             }
             val destination = directory.resolve("$identity.$fileExtension")
@@ -191,7 +193,7 @@ class MusicServer private constructor(
         }
     }
 
-    private fun checkOpen() = check(!closed.get()) { "Подключение закрыто" }
+    private fun checkOpen() = check(!closed.get()) { tr("Подключение закрыто") }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -203,7 +205,7 @@ class MusicServer private constructor(
 
     companion object {
         fun connect(kind: ServerKind, baseUrl: String, username: String, password: String): MusicServer {
-            require(username.isNotBlank()) { "Укажи имя пользователя" }
+            require(username.isNotBlank()) { tr("Укажи имя пользователя") }
             val origin = serverBase(baseUrl)
             val backend = when (kind) {
                 ServerKind.SUBSONIC -> SubsonicBackend.connect(origin, username, password)
@@ -270,7 +272,7 @@ private class SubsonicBackend(
 
     private fun api(name: String, params: Map<String, String> = emptyMap()): JsonObject {
         val response = json(endpoint(name, params + ("f" to "json"))).objectAt("subsonic-response")
-            ?: throw IOException("Не удалось прочитать ответ Subsonic")
+            ?: throw IOException(tr("Не удалось прочитать ответ Subsonic"))
         if (response.stringAt("status") != "ok") {
             throw SubsonicFailure(response.objectAt("error")?.longAt("code"))
         }
@@ -337,7 +339,7 @@ private class SubsonicBackend(
     }
 }
 
-private class SubsonicFailure(val code: Long?) : IOException("Ошибка Subsonic (код ${code ?: "не указан"})")
+private class SubsonicFailure(val code: Long?) : IOException(tr("Ошибка Subsonic (код {0})", code ?: tr("не указан")))
 
 private class JellyfinBackend(
     private val origin: URI,
@@ -402,7 +404,7 @@ private class JellyfinBackend(
             val response = json(Endpoint(appendUrl(origin, "/Users/AuthenticateByName"), auth), body.toString())
             val token = response.stringAt("AccessToken")?.takeIf { TOKEN.matches(it) }
             val userId = response.objectAt("User")?.stringAt("Id")
-            if (token == null || userId == null) throw IOException("Не удалось прочитать данные входа Jellyfin")
+            if (token == null || userId == null) throw IOException(tr("Не удалось прочитать данные входа Jellyfin"))
             return JellyfinBackend(origin, userId, "$auth, Token=\"$token\"")
         }
 
@@ -422,13 +424,13 @@ internal fun json(endpoint: Endpoint, post: String? = null, notFoundIsEmpty: Boo
     val response = send(endpoint, if (post == null) "GET" else "POST", post = post, accept = "application/json")
     response.body().use { body ->
         if (notFoundIsEmpty && response.statusCode() == 404) return JsonObject(emptyMap())
-        if (response.statusCode() != 200) throw IOException("Сервер ответил с ошибкой HTTP ${response.statusCode()}")
+        if (response.statusCode() != 200) throw IOException(tr("Сервер ответил с ошибкой HTTP {0}", response.statusCode()))
         val bytes = body.readNBytes(MAX_JSON_BYTES + 1)
-        if (bytes.size > MAX_JSON_BYTES) throw IOException("Слишком большой ответ сервера")
+        if (bytes.size > MAX_JSON_BYTES) throw IOException(tr("Слишком большой ответ сервера"))
         return try {
-            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject ?: throw IOException("Не удалось прочитать ответ сервера")
+            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject ?: throw IOException(tr("Не удалось прочитать ответ сервера"))
         } catch (_: IllegalArgumentException) {
-            throw IOException("Не удалось прочитать ответ сервера")
+            throw IOException(tr("Не удалось прочитать ответ сервера"))
         }
     }
 }
@@ -454,7 +456,7 @@ internal fun send(
         onlineClient.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
     } catch (e: IOException) {
         // The network exception can refer to the full URI, including Subsonic authentication.
-        throw IOException(if (e is java.net.http.HttpTimeoutException) "Сервер не ответил вовремя" else "Не удалось связаться с сервером")
+        throw IOException(if (e is java.net.http.HttpTimeoutException) tr("Сервер не ответил вовремя") else tr("Не удалось связаться с сервером"))
     }
 }
 
@@ -462,11 +464,11 @@ private fun serverBase(input: String): URI {
     val value = try {
         URI.create(input.trim().trimEnd('/')).normalize()
     } catch (_: IllegalArgumentException) {
-        throw IllegalArgumentException("Укажи адрес сервера с http:// или https://")
+        throw IllegalArgumentException(tr("Укажи адрес сервера с http:// или https://"))
     }
     require(value.scheme in setOf("http", "https") && value.host != null && value.userInfo == null &&
         value.rawQuery == null && value.rawFragment == null) {
-        "Укажи адрес сервера с http:// или https://, без логина и параметров"
+        tr("Укажи адрес сервера с http:// или https://, без логина и параметров")
     }
     return value
 }

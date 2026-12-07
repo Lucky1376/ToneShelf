@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pixelplayer.desktop.i18n.useAppLanguage
 
 fun main(args: Array<String>) {
     val profile = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
@@ -54,6 +55,7 @@ fun main(args: Array<String>) {
     val absoluteProfile = profile.toAbsolutePath().normalize()
     val initialInput = args.firstOrNull { !it.startsWith("--") }?.let(::Path)
     val startup = PreferencesStore(absoluteProfile.resolve("preferences.json")).read()
+    useAppLanguage(startup.language)
     val geometryStore = WindowGeometryStore(absoluteProfile.resolve("window.json"))
     val saved = geometryStore.load()
     application {

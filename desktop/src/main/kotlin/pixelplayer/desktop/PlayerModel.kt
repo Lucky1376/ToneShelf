@@ -1,5 +1,10 @@
 package pixelplayer.desktop
 
+import pixelplayer.desktop.i18n.tr
+
+import pixelplayer.desktop.i18n.AppLanguage
+import pixelplayer.desktop.i18n.useAppLanguage
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +90,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 when (event) {
                     is AudioEvent.Ended -> if (ui.current?.path == event.source) nextTrack(true)
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
-                        error("Не удалось воспроизвести «" + ui.current?.title + "». " + event.message)
+                        error(tr("Не удалось воспроизвести «{0}». {1}", ui.current?.title, event.message))
                         mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
                     }
                     is AudioEvent.Transitioned -> if (ui.current?.path == event.source) {
@@ -120,7 +125,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error(e.message ?: "Не удалось открыть медиатеку.")
+                error(e.message ?: tr("Не удалось открыть медиатеку."))
             } finally {
                 startupComplete.value = true
             }
@@ -300,7 +305,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun addFolder(path: Path) = libraryAction {
         val result = withContext(disk) { library.scan(path) }
         refreshLibrary()
-        notify("Треков в папке: " + result.trackCount + if (result.warnings.isEmpty()) "" else " · замечаний: " + result.warnings.size)
+        notify(if (result.warnings.isEmpty()) tr("Треков в папке: {0}", result.trackCount)
+            else tr("Треков в папке: {0} · замечаний: {1}", result.trackCount, result.warnings.size))
     }
 
     fun rescan() = libraryAction {
@@ -361,12 +367,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val result = withContext(disk) { library.importPlaylist(path) }
         mutable.update { it.copy(selectedPlaylist = result.id) }
         refreshLibrary()
-        notify("Импортировано: " + result.imported + " · пропущено: " + result.skipped)
+        notify(tr("Импортировано: {0} · пропущено: {1}", result.imported, result.skipped))
     }
 
     fun exportPlaylist(id: Long, path: Path) = libraryAction {
         withContext(disk) { library.exportPlaylist(id, path) }
-        notify("Плейлист сохранён")
+        notify(tr("Плейлист сохранён"))
     }
 
     suspend fun artwork(track: Track): ByteArray? {
@@ -401,9 +407,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun setArtistArtwork(key: String, image: Path?) = libraryAction {
         val keys = withContext(disk) {
             val bytes = image?.let { path ->
-                require(Files.size(path) in 1..MAX_ARTWORK_BYTES.toLong()) { "Выбери изображение размером до 10 МБ." }
+                require(Files.size(path) in 1..MAX_ARTWORK_BYTES.toLong()) { tr("Выбери изображение размером до 10 МБ.") }
                 prepareArtistImage(Files.readAllBytes(path))
-                    ?: throw IllegalArgumentException("Не удалось открыть выбранное изображение.")
+                    ?: throw IllegalArgumentException(tr("Не удалось открыть выбранное изображение."))
             }
             library.setArtistArtwork(key, bytes)
             library.artistArtworkKeys()
@@ -449,7 +455,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun applyMetadataMatch(track: Track, match: MusicBrainzMatch) = libraryAction {
         withContext(disk) { library.saveMusicBrainz(track.path, match.recordingId, match.releaseId, match.artistIds) }
         dismissMetadataMatches()
-        notify("Идентификаторы MusicBrainz сохранены")
+        notify(tr("Идентификаторы MusicBrainz сохранены"))
     }
 
     fun dismissMetadataMatches() {
@@ -460,6 +466,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun setTheme(dark: Boolean?) = mutable.update { it.copy(dark = dark) }
 
     fun setAppearance(value: AppearanceSettings) = mutable.update { it.copy(appearance = value.normalized()) }
+    fun setLanguage(value: AppLanguage) {
+        useAppLanguage(value)
+        mutable.update { it.copy(language = value, error = null, notice = null) }
+        persistAsync()
+    }
 
     fun setPlayback(value: PlaybackSettings) = mutable.update { it.copy(playback = value.normalized()) }
     internal fun updateLibrarySection(id: String, edit: (LibrarySectionSettings) -> LibrarySectionSettings) {
@@ -491,7 +502,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     suspend fun searchLyrics(title: String, artist: String): List<LyricsSearchResult> {
-        check(ui.lyricsOnline) { "Включи поиск текстов через LRCLIB в настройках." }
+        check(ui.lyricsOnline) { tr("Включи поиск текстов через LRCLIB в настройках.") }
         return runInterruptible(Dispatchers.IO) { OnlineLyrics.search(title, artist) }
     }
 
@@ -509,7 +520,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             }
         }
         if (ui.current?.path == track.path) showLyrics(text)
-        notify(if (embed) "Текст записан в аудиофайл" else "Текст сохранён в плеере")
+        notify(if (embed) tr("Текст записан в аудиофайл") else tr("Текст сохранён в плеере"))
     }
 
     fun reloadStats(days: Int) = libraryAction(false) {
@@ -522,7 +533,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         withContext(disk) {
             BackupArchive.write(path, storage.encode(prefs), library::backup)
         }
-        notify("Резервная копия сохранена")
+        notify(tr("Резервная копия сохранена"))
     }
 
     fun restore(path: Path) = libraryAction {
@@ -534,7 +545,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         refreshLibrary()
         applyPreferences(prefs)
         persistAsync()
-        notify("Резервная копия восстановлена")
+        notify(tr("Резервная копия восстановлена"))
     }
 
     fun connectServer(kind: ServerKind, baseUrl: String, user: String, password: String) = serverAction {
@@ -580,7 +591,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         withContext(Dispatchers.IO) { connection.download(item, directory) }
         withContext(disk) { library.scan(directory) }
         refreshLibrary()
-        notify("Трек добавлен в локальную библиотеку")
+        notify(tr("Трек добавлен в локальную библиотеку"))
     }
 
     private fun replaceRemote(tracks: List<RemoteTrack>) {
@@ -612,7 +623,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error(e.message ?: "Не удалось выполнить операцию с библиотекой.")
+                error(e.message ?: tr("Не удалось выполнить операцию с библиотекой."))
             } finally {
                 if (showBusy && --activeLibraryActions == 0) mutable.update { it.copy(busy = false) }
             }
@@ -630,7 +641,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error(e.message ?: "Не удалось подключиться к серверу.")
+                error(e.message ?: tr("Не удалось подключиться к серверу."))
             } finally {
                 mutable.update { it.copy(serverBusy = false) }
             }
@@ -707,6 +718,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private fun applyPreferences(prefs: Preferences) {
+        useAppLanguage(prefs.language)
         queue.clear()
         lyricsOffsets.clear()
         prefs.lyricsOffsets.forEach { (key, value) -> lyricsOffsets[key] = value.coerceIn(-30_000L, 30_000L) }
@@ -723,6 +735,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 artistArtworkOnline = prefs.artistArtworkOnline,
                 appearance = prefs.appearance.normalized(), playback = prefs.playback.normalized(),
                 libraryBrowsing = prefs.libraryBrowsing,
+                language = prefs.language,
                 lyricsOffsetMs = track?.let { lyricsOffsets[lyricsSource(it).path] } ?: 0L, fileInfo = null,
             )
         }
@@ -760,6 +773,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             lyricsOffsets.toMap(),
             state.libraryBrowsing,
             outputDeviceId = audioOutputs.value.preferredId,
+            language = state.language,
         )
     }
 

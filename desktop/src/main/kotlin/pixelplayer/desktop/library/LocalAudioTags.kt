@@ -1,5 +1,7 @@
 package pixelplayer.desktop.library
 
+import pixelplayer.desktop.i18n.tr
+
 import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
@@ -93,7 +95,7 @@ private fun readLimited(path: Path, limit: Int): ByteArray? = runCatching {
 
 internal fun writeLocalTags(file: Path, changes: TrackEdits, backupDir: Path) {
     val extension = file.extension.lowercase(Locale.ROOT)
-    require(extension in taggingExtensions && Files.isRegularFile(file)) { "This file format cannot be edited" }
+    require(extension in taggingExtensions && Files.isRegularFile(file)) { tr("Этот формат файла не поддерживает редактирование тегов.") }
     val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
     val copy = Files.createTempFile(file.parent, ".pixelplayer-", ".$extension")
     try {
@@ -124,7 +126,7 @@ internal fun writeLocalTags(file: Path, changes: TrackEdits, backupDir: Path) {
                     "Choose a JPEG or PNG cover smaller than 10 MiB"
                 }
                 val artwork = ArtworkFactory.createArtworkFromFile(art.toFile())
-                require(artwork.mimeType in setOf("image/jpeg", "image/png")) { "Choose a JPEG or PNG cover" }
+                require(artwork.mimeType in setOf("image/jpeg", "image/png")) { tr("Выбери обложку в формате JPEG или PNG.") }
                 tag.setField(artwork)
             }
         }
@@ -135,7 +137,7 @@ internal fun writeLocalTags(file: Path, changes: TrackEdits, backupDir: Path) {
                 "Could not verify metadata change: $key"
             }
         }
-        check(saved.audioHeader.trackLength == audio.audioHeader.trackLength) { "Edited file changed duration" }
+        check(saved.audioHeader.trackLength == audio.audioHeader.trackLength) { tr("После редактирования изменилась длительность файла.") }
         check(fileAttributesMatch(attrs, Files.readAttributes(file, BasicFileAttributes::class.java))) {
             "The original file changed while tags were being saved"
         }
