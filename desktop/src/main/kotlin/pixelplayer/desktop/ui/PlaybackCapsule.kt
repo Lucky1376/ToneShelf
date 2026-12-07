@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,7 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +45,7 @@ import pixelplayer.desktop.library.displayTitle
 internal val PlaybackCapsuleHeight = 47.dp
 internal val PlaybackCapsuleGap = 8.dp
 private val lyricLineHeight = 16.sp
+private const val visibleLyricLines = 2
 
 @Composable
 internal fun PlaybackCapsule(
@@ -60,7 +65,7 @@ internal fun PlaybackCapsule(
     val snippet = line ?: track?.displayTitle() ?: tr("Сейчас играет")
     val lyricsLabel = tr("Текст песни")
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
-    val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * 2f).toDp() }
+    val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
         .coerceAtMost(PlaybackCapsuleHeight - 4.dp)
     Surface(
         Modifier.fillMaxWidth().padding(bottom = PlaybackCapsuleGap), shape = CircleShape,
@@ -88,10 +93,11 @@ internal fun PlaybackCapsule(
                     label = "Live lyric",
                 ) { text ->
                     val scroll = rememberScrollState()
+                    var lineCount by remember { mutableIntStateOf(0) }
                     val overflow = scroll.maxValue
                     val speed = with(LocalDensity.current) { 28.dp.toPx() }
-                    LaunchedEffect(motion, overflow, text) {
-                        if (motion && overflow in 1 until Int.MAX_VALUE) {
+                    LaunchedEffect(motion, lineCount, overflow, text) {
+                        if (motion && lineCount > visibleLyricLines && overflow in 1 until Int.MAX_VALUE) {
                             delay(1000)
                             if (scroll.value == 0 && !scroll.isScrollInProgress) {
                                 val duration = (overflow / speed * 1_000).toInt().coerceIn(450, 8_000)
@@ -99,14 +105,17 @@ internal fun PlaybackCapsule(
                             }
                         }
                     }
-                    Text(
-                        text,
-                        Modifier.fillMaxWidth().verticalScroll(scroll),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            lineHeight = lyricLineHeight,
-                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                        ),
-                    )
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        Text(
+                            text,
+                            Modifier.fillMaxWidth().verticalScroll(scroll),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                lineHeight = lyricLineHeight,
+                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                            ),
+                            onTextLayout = { lineCount = it.lineCount },
+                        )
+                    }
                 }
             }
             if (track != null && state.serverTracks.none { it.path == track.path }) {

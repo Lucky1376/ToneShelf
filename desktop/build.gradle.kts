@@ -13,11 +13,12 @@ val playerVersion = "0.1.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.
-val localProductCode = "8F6B379D-F35B-4B4F-AA38-996A7C45D82D"
+val localProductCode = "75B2693A-266B-42C7-B7F4-48A5EB44533E"
 val previousPreviewProductCodes = listOf(
     "C3B85B81-CBEF-351E-8F39-14FB17C6636F",
     "3ECCAD52-1087-4B84-9D48-918128D15B9C",
     "2ACCCF9A-3126-4832-B43A-3A33AC54809B",
+    "8F6B379D-F35B-4B4F-AA38-996A7C45D82D",
 )
 val replacePublishedPreview = playerVersion == "0.1.0"
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
