@@ -1,6 +1,15 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,6 +28,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import pixelplayer.desktop.ArtistHeroView
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
@@ -77,7 +87,8 @@ internal fun ArtistDetail(
     val releaseList = remember(releaseYears) { releaseYears.flatMap(ArtistReleaseYear::releases) }
     val expandedByDefault = defaultExpanded || matcher.active
     fun expanded(release: ArtistRelease) = expandedByDefault xor (release.stableKey() in expansionOverrides)
-    val allExpanded = releaseList.isNotEmpty() && releaseList.all(::expanded)
+    val expandable = remember(releaseList) { releaseList.filter(ArtistRelease::canExpand) }
+    val allExpanded = expandable.isNotEmpty() && expandable.all(::expanded)
     fun resetResults() {
         // Keep the avatar visible while filtering at the top, and keep the compact header elsewhere.
         scroll.requestScrollToItem(if (compact) 1 else 0)
@@ -85,38 +96,53 @@ internal fun ArtistDetail(
     val art = rememberArtistPortrait(artist, state, model, ArtworkSize.HERO)
     LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item("artist-hero") {
-            ArtistHero(artist, art, model, back, photoActions)
+            ArtistHero(
+                artist, art, model, back,
+                view = state.artistHeroViews[artist.key] ?: ArtistHeroView(),
+                onView = { model.setArtistHeroView(artist.key, it) },
+                actions = photoActions,
+            )
         }
         stickyHeader(key = "artist-controls") {
             Column(
                 Modifier.fillMaxWidth().background(colors.background).padding(top = 7.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (compact) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalIconButton(onClick = back, modifier = Modifier.size(36.dp)) {
-                            PixelIcon(Glyph.Back, tr("Назад"), Modifier.size(19.dp))
-                        }
-                        Text(artist.name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        photoActions()
-                    }
-                }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().height(44.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // The pinned row always occupies the same height as it comes off the hero.
+                    AnimatedVisibility(
+                        compact,
+                        enter = if (motion) expandHorizontally(spatialMotion(true)) + fadeIn() else EnterTransition.None,
+                        exit = if (motion) shrinkHorizontally(spatialMotion(true)) + fadeOut() else ExitTransition.None,
+                    ) {
+                        FilledTonalIconButton(onClick = back, modifier = Modifier.size(36.dp)) {
+                            PixelIcon(Glyph.Back, tr("Назад"), Modifier.size(19.dp))
+                        }
+                    }
                     Pill(tr("Релизы"), !tracksMode, compact = true) {
                         if (tracksMode) { resetResults(); tracksMode = false }
                     }
                     Pill(tr("Треки"), tracksMode, compact = true) {
                         if (!tracksMode) { resetResults(); tracksMode = true }
                     }
-                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (compact) {
+                            Text(artist.name, Modifier.padding(horizontal = 3.dp), style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     if (years.isNotEmpty()) ArtistYearSelect(years, selectedYear) { year ->
                         if (year != selectedYear) { resetResults(); selectedYear = year }
                     }
+                    AnimatedVisibility(
+                        compact,
+                        enter = if (motion) expandHorizontally(spatialMotion(true)) + fadeIn() else EnterTransition.None,
+                        exit = if (motion) shrinkHorizontally(spatialMotion(true)) + fadeOut() else ExitTransition.None,
+                    ) { photoActions() }
                 }
                 LibraryListControls(
                     query, {
@@ -141,11 +167,11 @@ internal fun ArtistDetail(
                     listOfNotNull(count, duration.takeIf { it > 0 }?.let(::formatClock)).joinToString("  •  "),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                 )
-                if (!tracksMode && releaseList.isNotEmpty()) {
+                if (!tracksMode && expandable.isNotEmpty()) {
                     TextButton(onClick = {
                         defaultExpanded = !allExpanded
                         // Matching releases are expanded by default, so collapsing all is an explicit override.
-                        expansionOverrides = if (allExpanded && matcher.active) ArrayList(releaseList.map(ArtistRelease::stableKey)) else arrayListOf()
+                        expansionOverrides = if (allExpanded && matcher.active) ArrayList(expandable.map(ArtistRelease::stableKey)) else arrayListOf()
                     }) {
                         Text(if (allExpanded) tr("Свернуть все релизы") else tr("Раскрыть все релизы"))
                     }
@@ -165,34 +191,56 @@ internal fun ArtistDetail(
                 }
                 section.releases.forEach { release ->
                     val key = release.stableKey()
-                    val open = expanded(release)
+                    val open = release.canExpand && expanded(release)
                     item(key) {
-                        ArtistReleaseCard(
-                            release, open, onToggle = {
-                                expansionOverrides = ArrayList(
-                                    if (key in expansionOverrides) expansionOverrides - key else expansionOverrides + key,
-                                )
-                            }, model, openAlbum = { openAlbum(release.album.key) },
-                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = if (motion) spatialMotion(true) else null),
-                        )
-                    }
-                    if (open) itemsIndexed(release.tracks, key = { _, track -> "$key:${track.path}" }) { index, track ->
-                        val bottom = index == release.tracks.lastIndex
-                        Box(
-                            Modifier.fillMaxWidth().padding(start = 37.dp, end = 0.dp)
-                                .animateItem(placementSpec = if (motion) spatialMotion(true) else null)
-                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp,
-                                    bottomStart = if (bottom) 22.dp else 5.dp, bottomEnd = if (bottom) 22.dp else 5.dp))
-                                .background(colors.surfaceContainer).padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            TrackRow(track, state, model, { model.play(track, release.tracks) }, edit,
-                                leading = track.number.takeIf { it > 0 } ?: index + 1)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ArtistReleaseCard(
+                                release, open, onToggle = {
+                                    expansionOverrides = ArrayList(
+                                        if (key in expansionOverrides) expansionOverrides - key else expansionOverrides + key,
+                                    )
+                                }, state, model, openAlbum = { openAlbum(release.album.key) },
+                            )
+                            ExpandedArtistTracks(release, open, state, model, edit)
                         }
                     }
                 }
             }
         }
         item("artist-bottom") { Spacer(Modifier.height(9.dp)) }
+    }
+}
+
+@Composable
+private fun ExpandedArtistTracks(
+    release: ArtistRelease,
+    open: Boolean,
+    state: PlayerState,
+    model: PlayerModel,
+    edit: (Track) -> Unit,
+) {
+    val motion = LocalPixelMotion.current
+    // Animate the measured height of the whole group so every later year and release moves together.
+    AnimatedVisibility(
+        open,
+        enter = if (motion) expandVertically(spatialMotion(true), expandFrom = Alignment.Top) else EnterTransition.None,
+        exit = if (motion) shrinkVertically(spatialMotion(true), shrinkTowards = Alignment.Top) else ExitTransition.None,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 37.dp)
+                .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 22.dp, bottomEnd = 22.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 5.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            release.tracks.forEachIndexed { index, track ->
+                key(track.path) {
+                    TrackRow(track, state, model, {
+                        if (model.state.value.current?.path == track.path) model.togglePlayback()
+                        else model.play(track, release.tracks)
+                    }, edit, leading = track.number.takeIf { it > 0 } ?: index + 1)
+                }
+            }
+        }
     }
 }
 
@@ -245,9 +293,9 @@ private fun ArtistReleaseCard(
     release: ArtistRelease,
     expanded: Boolean,
     onToggle: () -> Unit,
+    state: PlayerState,
     model: PlayerModel,
     openAlbum: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val album = release.album
@@ -255,32 +303,56 @@ private fun ArtistReleaseCard(
     val art = rememberArtwork(model, track, size = ArtworkSize.THUMBNAIL)
     val expandLabel = if (expanded) tr("Свернуть релиз") else tr("Раскрыть релиз")
     val chevron by animateFloatAsState(if (expanded) -90f else 90f, spatialMotion(LocalPixelMotion.current), label = "Release chevron")
-    val shape = if (expanded) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 7.dp)
-        else RoundedCornerShape(22.dp)
+    val playback = release.playback(state.current?.path, state.audio.playing)
+    val coverLabel = tr("Открыть альбом")
+    val releaseInteraction = if (release.canExpand) Modifier.clickable(role = Role.Button, onClickLabel = expandLabel, onClick = onToggle)
+        else Modifier.clickable(role = Role.Button, onClickLabel = coverLabel, onClick = openAlbum)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainer)
-            .clickable(role = Role.Button, onClickLabel = expandLabel, onClick = onToggle).padding(10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surfaceContainer)
+            .then(releaseInteraction).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             Modifier.size(57.dp).clip(RoundedCornerShape(13.dp))
-                .clickable(role = Role.Button, onClickLabel = tr("Открыть альбом"), onClick = openAlbum)
+                .then(if (release.canExpand) Modifier.clickable(role = Role.Button, onClickLabel = coverLabel, onClick = openAlbum)
+                    else Modifier)
         ) { Cover(art, Modifier.matchParentSize(), RoundedCornerShape(13.dp), track) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
-                tr("Треков · {0}", release.tracks.size),
+                when (release.kind) {
+                    ReleaseKind.Single -> tr("Трек")
+                    ReleaseKind.Ep -> "EP"
+                    ReleaseKind.Album -> tr("Альбом")
+                },
+                album.tracks.size.takeIf { it > 1 }?.let { tr("Треков · {0}", it) },
+                release.tracks.singleOrNull()?.title?.takeIf { it.isNotBlank() && it != album.title },
                 release.genre.takeIf(String::isNotBlank),
                 album.artist.takeIf(String::isNotBlank),
             ).joinToString("  •  ")
             Text(meta, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         FilledTonalIconButton(
-            onClick = { release.tracks.firstOrNull()?.let { model.play(it, release.tracks) } },
+            onClick = {
+                val latest = model.state.value
+                if (release.playback(latest.current?.path, latest.audio.playing) == ReleasePlayback.Start) {
+                    release.tracks.firstOrNull()?.let { model.play(it, release.tracks) }
+                } else {
+                    model.togglePlayback()
+                }
+            },
+            enabled = release.tracks.isNotEmpty(),
             modifier = Modifier.size(40.dp), shape = CircleShape,
         ) {
-            PixelIcon(Glyph.Play, tr("Играть {0}", album.title), Modifier.size(20.dp))
+            val label = when (playback) {
+                ReleasePlayback.Start -> tr("Играть {0}", album.title)
+                ReleasePlayback.Resume -> tr("Продолжить")
+                ReleasePlayback.Pause -> tr("Пауза")
+            }
+            PixelIcon(if (playback == ReleasePlayback.Pause) Glyph.Pause else Glyph.Play, label, Modifier.size(20.dp))
         }
-        ToolIcon(Glyph.Forward, expandLabel, Modifier.size(34.dp).rotate(chevron), onClick = onToggle)
+        if (release.canExpand) {
+            ToolIcon(Glyph.Forward, expandLabel, Modifier.size(34.dp).rotate(chevron), onClick = onToggle)
+        }
     }
 }

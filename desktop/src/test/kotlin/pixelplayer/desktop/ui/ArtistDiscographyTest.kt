@@ -2,6 +2,8 @@ package pixelplayer.desktop.ui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import pixelplayer.desktop.library.LibraryQuery
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.groupLibrary
@@ -49,5 +51,29 @@ class ArtistDiscographyTest {
         val sections = filterArtistDiscography(releases, LibraryQuery(""), LibrarySort.Count, descending = false)
         assertEquals(listOf(2024, 2021, 2019, null), sections.map { it.year })
         assertEquals(listOf("Sky", "Night Garden"), sections.first().releases.map { it.album.title })
+    }
+
+    @Test
+    fun releaseTypeUsesAlbumSizeEvenWhenOnlyOneTrackMatches() {
+        val matched = filterArtistDiscography(releases, LibraryQuery("garden rain"), LibrarySort.Date, true)
+            .single().releases.single()
+        val full = releases.single { it.album.title == "Night Garden" }
+        val single = releases.single { it.album.title == "Sky" }
+        assertEquals(ReleaseKind.Single, single.kind)
+        assertEquals(ReleaseKind.Ep, matched.kind)
+        assertEquals(ReleaseKind.Ep, full.copy(album = full.album.copy(tracks = List(4) { full.tracks.first() })).kind)
+        assertEquals(ReleaseKind.Album, full.copy(album = full.album.copy(tracks = List(5) { full.tracks.first() })).kind)
+        assertFalse(single.canExpand)
+        assertFalse(matched.canExpand)
+        assertTrue(full.canExpand)
+    }
+
+    @Test
+    fun currentReleaseCanPauseAndResumeEvenWhenItsPlayingTrackWasFilteredOut() {
+        val release = releases.single { it.album.title == "Gathering" }
+        assertEquals(ReleasePlayback.Pause, release.playback("orchestra.flac", playing = true))
+        assertEquals(ReleasePlayback.Resume, release.playback("orchestra.flac", playing = false))
+        assertEquals(ReleasePlayback.Start, release.playback("rise.flac", playing = true))
+        assertEquals(ReleasePlayback.Start, release.playback(null, playing = false))
     }
 }

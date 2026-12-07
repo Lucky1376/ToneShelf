@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import pixelplayer.desktop.ArtistHeroView
 import pixelplayer.desktop.ArtworkShape
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.i18n.tr
@@ -46,25 +46,29 @@ internal fun ArtistHero(
     art: CoverData?,
     model: PlayerModel,
     back: () -> Unit,
+    view: ArtistHeroView,
+    onView: (ArtistHeroView) -> Unit,
     actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val scope = rememberCoroutineScope()
-    var shapeIndex by rememberSaveable { mutableIntStateOf(0) }
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    val expanded = view.banner
+    val shapeMode = view.shape
+    val latestUpdate by rememberUpdatedState(onView)
+    val latestView by rememberUpdatedState(view)
     var dragProgress by remember { mutableStateOf<Float?>(null) }
     var animation by remember { mutableStateOf<Job?>(null) }
-    val reveal = remember { Animatable(if (expanded) 1f else 0f) }
+    val reveal = remember(artist.key) { Animatable(if (expanded) 1f else 0f) }
     val canReveal = art != null
     val progress = if (canReveal) (dragProgress ?: reveal.value).coerceIn(0f, 1f) else 0f
     val shape = rememberPlayerArtworkShape(
-        if (progress >= .28f) ArtworkShape.ROUNDED else avatarShapes[shapeIndex], 25.dp, 9,
+        if (progress >= .28f) ArtworkShape.ROUNDED else shapeMode, 25.dp, 9,
     )
     fun settle(next: Boolean) {
         val start = dragProgress ?: reveal.value
         animation?.cancel()
-        expanded = next
+        if (next != latestView.banner) latestUpdate(latestView.copy(banner = next))
         animation = scope.launch {
             reveal.snapTo(start)
             dragProgress = null
@@ -77,7 +81,6 @@ internal fun ArtistHero(
         val wide = cardWidth >= 500.dp
         val cardHeight = if (wide) 263.dp else 337.dp
         val avatarHeight = if (wide) 175.dp else 146.dp
-        val shapeMode = avatarShapes[shapeIndex]
         val avatarWidth = if (shapeMode == ArtworkShape.CAPSULE) avatarHeight * 1.15f else avatarHeight
         val avatarLeft = cardWidth - avatarWidth - (if (wide) 28.dp else 19.dp)
         val avatarTop = if (wide) 55.dp else 61.dp
@@ -156,7 +159,10 @@ internal fun ArtistHero(
                         .clip(shape).pointerHoverIcon(PointerIcon.Hand)
                         .clickable(
                             role = Role.Button, onClickLabel = tr("Сменить форму аватара"),
-                            onClick = { shapeIndex = (shapeIndex + 1) % avatarShapes.size },
+                            onClick = {
+                                val index = avatarShapes.indexOf(latestView.shape)
+                                latestUpdate(latestView.copy(shape = avatarShapes[(index + 1) % avatarShapes.size]))
+                            },
                         ),
                 )
             }

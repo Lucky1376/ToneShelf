@@ -13,9 +13,12 @@ val playerVersion = "0.1.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.
-val publishedProductCode = "C3B85B81-CBEF-351E-8F39-14FB17C6636F"
-val previousLocalProductCode = "3ECCAD52-1087-4B84-9D48-918128D15B9C"
-val localProductCode = "2ACCCF9A-3126-4832-B43A-3A33AC54809B"
+val localProductCode = "8F6B379D-F35B-4B4F-AA38-996A7C45D82D"
+val previousPreviewProductCodes = listOf(
+    "C3B85B81-CBEF-351E-8F39-14FB17C6636F",
+    "3ECCAD52-1087-4B84-9D48-918128D15B9C",
+    "2ACCCF9A-3126-4832-B43A-3A33AC54809B",
+)
 val replacePublishedPreview = playerVersion == "0.1.0"
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
 val writeDesktopVersion = tasks.register("writeDesktopVersion") {
@@ -105,8 +108,7 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
     val writeInstallerTemplate = tasks.register("writeInstallerTemplate") {
         inputs.file(installerJmod)
         inputs.property("legacyWindowsUpgradeCode", legacyWindowsUpgradeCode)
-        inputs.property("publishedProductCode", publishedProductCode)
-        inputs.property("previousLocalProductCode", previousLocalProductCode)
+        inputs.property("previousPreviewProductCodes", previousPreviewProductCodes)
         inputs.property("localProductCode", localProductCode)
         inputs.property("replacePublishedPreview", replacePublishedPreview)
         outputs.dir(resources)
@@ -137,17 +139,18 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
                 check(listOf(productId, includeEqualUpgrade, includeEqualDowngrade, media).all { merged.countOccurrences(it) == 1 }) {
                     "The JDK installer template changed. Review the same-version upgrade rules."
                 }
+                val previousPaths = previousPreviewProductCodes.mapIndexed { index, code ->
+                    """
+      <RegistrySearch Id="PreviousPreviewInstallLocation$index" Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$code}"
+                      Name="InstallLocation" Type="raw" Win64="yes"/>
+                    """.trimEnd()
+                }.joinToString("")
                 merged = merged.replace(productId, "Id=\"$localProductCode\"")
                     .replace(includeEqualUpgrade, "IncludeMaximum=\"yes\"")
                     .replace(includeEqualDowngrade, "IncludeMinimum=\"no\"")
                     .replace(media, """
-    <Property Id="INSTALLDIR" Secure="yes">
-      <RegistrySearch Id="PublishedInstallLocation" Root="HKLM"
-                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$publishedProductCode}"
-                      Name="InstallLocation" Type="raw" Win64="yes"/>
-      <RegistrySearch Id="PreviousLocalInstallLocation" Root="HKLM"
-                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$previousLocalProductCode}"
-                      Name="InstallLocation" Type="raw" Win64="yes"/>
+    <Property Id="INSTALLDIR" Secure="yes">$previousPaths
     </Property>
 
 $media""".trimStart('\n'))

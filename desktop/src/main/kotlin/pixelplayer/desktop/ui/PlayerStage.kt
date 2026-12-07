@@ -97,7 +97,8 @@ internal fun PlayerStage(
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.fillMaxWidth().padding(bottom = 9.dp).height(36.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     AnimatedVisibility(

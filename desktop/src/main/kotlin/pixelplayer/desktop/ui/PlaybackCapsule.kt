@@ -1,9 +1,13 @@
 package pixelplayer.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,13 +21,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
@@ -32,6 +40,7 @@ import pixelplayer.desktop.library.displayTitle
 
 internal val PlaybackCapsuleHeight = 47.dp
 internal val PlaybackCapsuleGap = 8.dp
+private val lyricLineHeight = 16.sp
 
 @Composable
 internal fun PlaybackCapsule(
@@ -51,6 +60,8 @@ internal fun PlaybackCapsule(
     val snippet = line ?: track?.displayTitle() ?: tr("Сейчас играет")
     val lyricsLabel = tr("Текст песни")
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
+    val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * 2f).toDp() }
+        .coerceAtMost(PlaybackCapsuleHeight - 4.dp)
     Surface(
         Modifier.fillMaxWidth().padding(bottom = PlaybackCapsuleGap), shape = CircleShape,
         color = if (track != null) colors.secondaryContainer else colors.surfaceContainer,
@@ -65,17 +76,37 @@ internal fun PlaybackCapsule(
             Row(
                 Modifier.weight(1f).clip(CircleShape)
                     .clickable(enabled = track != null && stage != Stage.Lyrics, onClickLabel = lyricsLabel, onClick = openLyrics)
-                    .padding(start = 9.dp, end = 5.dp, top = 7.dp, bottom = 7.dp),
+                    .padding(start = 9.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 PixelIcon(if (line == null) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
                 AnimatedContent(
-                    snippet, Modifier.weight(1f).clipToBounds(),
+                    snippet, Modifier.weight(1f).height(lyricViewportHeight).clipToBounds(),
+                    contentAlignment = Alignment.CenterStart,
                     transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
                     label = "Live lyric",
                 ) { text ->
-                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    val scroll = rememberScrollState()
+                    val overflow = scroll.maxValue
+                    val speed = with(LocalDensity.current) { 28.dp.toPx() }
+                    LaunchedEffect(motion, overflow, text) {
+                        if (motion && overflow in 1 until Int.MAX_VALUE) {
+                            delay(1000)
+                            if (scroll.value == 0 && !scroll.isScrollInProgress) {
+                                val duration = (overflow / speed * 1_000).toInt().coerceIn(450, 8_000)
+                                scroll.animateScrollTo(overflow, tween(durationMillis = duration, easing = LinearEasing))
+                            }
+                        }
+                    }
+                    Text(
+                        text,
+                        Modifier.fillMaxWidth().verticalScroll(scroll),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            lineHeight = lyricLineHeight,
+                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                        ),
+                    )
                 }
             }
             if (track != null && state.serverTracks.none { it.path == track.path }) {

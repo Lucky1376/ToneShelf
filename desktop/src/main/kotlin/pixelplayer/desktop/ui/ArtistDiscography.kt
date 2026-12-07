@@ -6,12 +6,30 @@ import pixelplayer.desktop.library.LibraryQuery
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.displayArtist
 
+internal enum class ReleaseKind { Single, Ep, Album }
+internal enum class ReleasePlayback { Start, Resume, Pause }
+
 internal data class ArtistRelease(
     val album: AlbumGroup,
     val year: Int?,
     val genre: String,
     val tracks: List<Track>,
-)
+) {
+    val kind: ReleaseKind
+        get() = when (album.tracks.size) {
+            1 -> ReleaseKind.Single
+            in 2..4 -> ReleaseKind.Ep
+            else -> ReleaseKind.Album
+        }
+
+    val canExpand: Boolean get() = tracks.size > 1
+
+    fun playback(currentPath: String?, playing: Boolean): ReleasePlayback = when {
+        currentPath == null || album.tracks.none { it.path == currentPath } -> ReleasePlayback.Start
+        playing -> ReleasePlayback.Pause
+        else -> ReleasePlayback.Resume
+    }
+}
 
 internal data class ArtistReleaseYear(val year: Int?, val releases: List<ArtistRelease>)
 
