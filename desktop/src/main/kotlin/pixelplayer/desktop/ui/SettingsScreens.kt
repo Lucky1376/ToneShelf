@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import pixelplayer.desktop.AppearanceSettings
+import pixelplayer.desktop.MinimizeBehavior
 import pixelplayer.desktop.ArtworkShape
 import pixelplayer.desktop.BuildInfo
 import pixelplayer.desktop.LyricsAnchor
@@ -305,6 +306,13 @@ private fun AppearanceOptions(
     onPreview: (AppearanceSettings) -> Unit,
 ) {
     val settings = state.appearance
+    SettingsCard("Сворачивание окна") {
+        OptionRow(
+            listOf(MinimizeBehavior.TASKBAR to "На панель задач", MinimizeBehavior.TRAY to "В трей"),
+            settings.minimizeBehavior,
+        ) { model.setAppearance(settings.copy(minimizeBehavior = it)) }
+    }
+    Spacer(Modifier.height(9.dp))
     SettingsCard("Геометрия плеера") {
         Text("Форма обложки", style = MaterialTheme.typography.titleSmall)
         OptionRow(
@@ -358,6 +366,7 @@ private fun AppearanceOptions(
             model.setAppearance(AppearanceSettings().copy(
                 artistAlbumCoverFallback = settings.artistAlbumCoverFallback,
                 artworkQuality = settings.artworkQuality,
+                minimizeBehavior = settings.minimizeBehavior,
             ))
         }) {
             Text("Сбросить оформление")

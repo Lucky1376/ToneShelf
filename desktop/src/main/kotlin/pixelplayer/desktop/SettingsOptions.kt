@@ -17,6 +17,7 @@ data class AppearanceSettings(
     val seekThicknessDp: Float = 8f,
     val artistAlbumCoverFallback: Boolean = false,
     val artworkQuality: ArtworkQuality = ArtworkQuality.BALANCED,
+    val minimizeBehavior: MinimizeBehavior = MinimizeBehavior.TASKBAR,
 ) {
     fun normalized(): AppearanceSettings = copy(
         artworkCornerRadiusDp = artworkCornerRadiusDp.bounded(artworkCornerRadii, 28f),
@@ -46,6 +47,9 @@ enum class ArtworkQuality { ECONOMY, BALANCED, ORIGINAL }
 
 @Serializable
 enum class PlayerAlignment { TOP, CENTER, BOTTOM }
+
+@Serializable
+enum class MinimizeBehavior { TASKBAR, TRAY }
 
 @Serializable
 data class PlaybackSettings(
@@ -92,7 +96,7 @@ enum class LyricsView { SYNCED, PLAIN }
 
 internal enum class SettingsSection(val title: String, val description: String, private vararg val keywords: String) {
     LIBRARY("Медиатека", "Папки с музыкой, серверы и обложки", "обновить", "сканирование", "Jellyfin", "Navidrome", "Subsonic", "Deezer", "фото исполнителей", "обложка альбома вместо фото"),
-    APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы"),
+    APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
     PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
     EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "бас", "громкость", "стерео", "рок", "джаз"),
     LYRICS("Тексты песен", "Размер текста, автопрокрутка и LRCLIB", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие"),

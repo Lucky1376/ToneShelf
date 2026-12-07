@@ -31,8 +31,10 @@ import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
 import pixelplayer.desktop.ui.warmInitialCovers
 import pixelplayer.desktop.platform.WindowsMediaSession
+import pixelplayer.desktop.platform.WindowsTray
 import pixelplayer.desktop.platform.WindowsWindowChrome
 import java.awt.Dimension
+import java.awt.Frame
 import java.awt.event.WindowEvent
 import kotlin.io.path.Path
 import javax.imageio.ImageIO
@@ -41,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -67,6 +71,16 @@ fun main(args: Array<String>) {
     var windowChrome by remember { mutableStateOf<WindowsWindowChrome?>(null) }
     var drawTitleBar by remember { mutableStateOf(false) }
     var maximizeHovered by remember { mutableStateOf(false) }
+    var hiddenToTray by remember { mutableStateOf(false) }
+    var tray by remember { mutableStateOf<WindowsTray?>(null) }
+    val minimizeBehavior by remember(model) {
+        model.state.map { it.appearance.minimizeBehavior }.distinctUntilChanged()
+    }.collectAsState(startup.appearance.minimizeBehavior)
+    LaunchedEffect(windowState.isMinimized, minimizeBehavior, tray) {
+        if (windowState.isMinimized && !hiddenToTray && minimizeBehavior == MinimizeBehavior.TRAY) {
+            hiddenToTray = tray?.show() == true
+        }
+    }
     val fullscreen = windowState.placement == WindowPlacement.Fullscreen
     fun setFullscreen(enabled: Boolean) {
         windowChrome?.fullscreen = enabled
@@ -114,11 +128,12 @@ fun main(args: Array<String>) {
             withContext(Dispatchers.IO) { runCatching { geometryStore.save(value) } }
         }
     }
-    val icon = remember {
+    val iconImage = remember {
         object {}.javaClass.getResourceAsStream("/branding/icon.png")?.use {
-            BitmapPainter(ImageIO.read(it).toComposeImageBitmap())
+            ImageIO.read(it)
         }
     }
+    val icon = remember(iconImage) { iconImage?.let { BitmapPainter(it.toComposeImageBitmap()) } }
     DisposableEffect(model) {
         onDispose { model.close() }
     }
@@ -126,6 +141,7 @@ fun main(args: Array<String>) {
         title = BuildInfo.NAME,
         state = windowState,
         icon = icon,
+        visible = !hiddenToTray,
         onCloseRequest = {
             runCatching { geometryStore.save(geometry.get()) }
             exitApplication()
@@ -163,7 +179,20 @@ fun main(args: Array<String>) {
                 onNavigate = { navigationEvents.tryEmit(it) },
             )
             windowChrome = chrome
+            val windowTray = WindowsTray(iconImage, BuildInfo.NAME, restore = {
+                if (hiddenToTray) {
+                    hiddenToTray = false
+                    windowState.isMinimized = false
+                    window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+                    window.isVisible = true
+                    window.toFront()
+                    window.requestFocus()
+                    tray?.close()
+                }
+            }, exit = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) })
+            tray = windowTray
             onDispose {
+                windowTray.close()
                 chrome.close()
                 media.close()
             }
@@ -171,7 +200,7 @@ fun main(args: Array<String>) {
         Column(Modifier.fillMaxSize()) {
             if (drawTitleBar && !fullscreen) {
                 val maximized = windowState.placement == WindowPlacement.Maximized
-                DesktopTitleBar(BuildInfo.NAME, icon, maximized, maximizeHovered,
+                DesktopTitleBar(maximized, maximizeHovered,
                     onMinimize = { windowState.isMinimized = true },
                     onMaximize = { windowState.placement = if (maximized) WindowPlacement.Floating else WindowPlacement.Maximized },
                     onClose = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) },
