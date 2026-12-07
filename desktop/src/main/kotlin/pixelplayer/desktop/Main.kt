@@ -46,8 +46,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 fun main(args: Array<String>) {
     val profile = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
-        // Keep the existing desktop profile when updating from PixelPlayerOSS Desktop.
-        ?: Path(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "PixelPlayerOSS", "Desktop")
+        ?: defaultProfile(Path(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home")))
     val absoluteProfile = profile.toAbsolutePath().normalize()
     val initialInput = args.firstOrNull { !it.startsWith("--") }?.let(::Path)
     val startup = PreferencesStore(absoluteProfile.resolve("preferences.json")).read()

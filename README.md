@@ -35,7 +35,7 @@ The Windows x64 release includes its own Java runtime. Open [GitHub Releases](ht
 
 On first launch, add a folder with music or open a single audio file. ToneShelf indexes your collection locally and plays it offline.
 
-If you're migrating from PixelPlayerOSS Desktop, close the player before running the installer. ToneShelf uses the existing profile at `%LOCALAPPDATA%\PixelPlayerOSS\Desktop`. It contains the library index, settings and window layout. Your music files stay in the folders you added.
+ToneShelf stores the library index, settings and window layout in `%LOCALAPPDATA%\ToneShelf`. On first launch it imports an existing PixelPlayerOSS Desktop profile. Music and earlier downloads stay in their original locations.
 
 To uninstall, close the player and run `Uninstall ToneShelf.exe` next to `ToneShelf.exe` in the installation folder. Windows Installer removes the program and keeps your profile and music.
 

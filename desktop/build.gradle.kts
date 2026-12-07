@@ -12,6 +12,9 @@ plugins {
 val playerVersion = "0.1.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
+// This local 0.1.0 build replaces the published MSI without changing the app version.
+val publishedProductCode = "C3B85B81-CBEF-351E-8F39-14FB17C6636F"
+val localProductCode = "3ECCAD52-1087-4B84-9D48-918128D15B9C"
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
 val writeDesktopVersion = tasks.register("writeDesktopVersion") {
     inputs.property("desktopVersion", playerVersion)
@@ -100,6 +103,8 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
     val writeInstallerTemplate = tasks.register("writeInstallerTemplate") {
         inputs.file(installerJmod)
         inputs.property("legacyWindowsUpgradeCode", legacyWindowsUpgradeCode)
+        inputs.property("publishedProductCode", publishedProductCode)
+        inputs.property("localProductCode", localProductCode)
         outputs.dir(resources)
         doLast {
             val template = ZipFile(installerJmod.get().asFile).use { zip ->
@@ -112,13 +117,28 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
             check(template.countOccurrences(upgradeEnd) == 1 && template.countOccurrences(uninstallSequence) == 1) {
                 "The JDK installer template changed. Review the ToneShelf Windows packaging rules."
             }
-            val merged = template.replace(upgradeEnd, """
+            val productId = "Id=\"\$(var.JpProductCode)\""
+            val includeEqualUpgrade = "IncludeMaximum=\"\$(var.JpUpgradeVersionOnlyDetectUpgrade)\""
+            val includeEqualDowngrade = "IncludeMinimum=\"\$(var.JpUpgradeVersionOnlyDetectDowngrade)\""
+            check(listOf(productId, includeEqualUpgrade, includeEqualDowngrade).all { template.countOccurrences(it) == 1 }) {
+                "The JDK installer template changed. Review the same-version upgrade rules."
+            }
+            val merged = template.replace(productId, "Id=\"$localProductCode\"")
+                .replace(includeEqualUpgrade, "IncludeMaximum=\"yes\"")
+                .replace(includeEqualDowngrade, "IncludeMinimum=\"no\"")
+                .replace(upgradeEnd, """
     </Upgrade>
 
     <Upgrade Id="$legacyWindowsUpgradeCode">
       <UpgradeVersion Property="TS_LEGACY_PREVIEW" Minimum="0.1.0" Maximum="0.4.3"
                       IncludeMinimum="yes" IncludeMaximum="yes" OnlyDetect="no" />
-    </Upgrade>""".trimStart('\n')).replace(uninstallSequence,
+    </Upgrade>
+
+    <Property Id="INSTALLDIR" Secure="yes">
+      <RegistrySearch Id="PublishedInstallLocation" Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{$publishedProductCode}"
+                      Name="InstallLocation" Type="raw" Win64="yes"/>
+    </Property>""".trimStart('\n')).replace(uninstallSequence,
                 """      <RemoveExistingProducts After="InstallInitialize"/>""")
             val output = resources.get().file("main.wxs").asFile
             output.parentFile.mkdirs()
