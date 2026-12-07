@@ -17,21 +17,30 @@
   ·
   <a href="#features">Features</a>
   ·
+  <a href="#updates">Updates</a>
+  ·
   <a href="#build-from-source">Build from source</a>
 </p>
 
-<img src="docs/toneshelf-preview.webp" alt="ToneShelf on Windows with a sample album collection and the Now Playing panel">
+![ToneShelf on Windows playing Morning Satellites, with a sample album collection and a synchronized lyric above the player](docs/toneshelf-preview.webp)
+
+<p align="center">
+  <a href="docs/toneshelf-compact-library.webp"><img src="docs/toneshelf-compact-library.webp" width="38%" alt="Compact ToneShelf window with the track list and mini-player"></a>
+  <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Compact ToneShelf window showing synchronized lyrics"></a>
+</p>
 
 ## Download
 
-The Windows x64 release includes its own Java runtime. Open [GitHub Releases](https://github.com/Lucky1376/ToneShelf/releases) and choose a package.
+The first public preview, **0.1.0**, shipped before in-app updates and profile migration. The screenshots and feature list show the current desktop development build. [Public preview notes](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.1.0)
 
-| File | How to use it |
+The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases).
+
+| Package | How to use it |
 | --- | --- |
-| `ToneShelf-0.1.0.exe` | Run the graphical installer. |
-| `ToneShelf-0.1.0.msi` | Install through Windows Installer. |
-| `ToneShelf-0.1.0-windows-x64.zip` | Extract the entire folder and run `ToneShelf.exe` inside it. |
-| `ToneShelf-0.1.0-source.zip` | Download the source used for the release. |
+| EXE setup | Run the graphical installer. |
+| MSI package | Install through Windows Installer. |
+| Windows x64 ZIP | Extract the entire archive and run `ToneShelf.exe`. |
+| Source ZIP | Download the source for that release. |
 
 On first launch, add a folder with music or open a single audio file. ToneShelf indexes your collection locally and plays it offline.
 
@@ -39,12 +48,24 @@ ToneShelf stores the library index, settings and window layout in `%LOCALAPPDATA
 
 To uninstall, close the player and run `Uninstall ToneShelf.exe` next to `ToneShelf.exe` in the installation folder. Windows Installer removes the program and keeps your profile and music.
 
+## Updates
+
+Open **Settings → About → Check for updates**. When GitHub has a newer release, you can read its notes and download the installer. ToneShelf shows the download progress and checks the installer's SHA-256. Select **Install update** to close the player and start setup.
+
+**Notify me about updates on startup** is on by default. You can turn it off in **About** and continue to check manually.
+
+<details>
+  <summary>Show the About screen</summary>
+
+  <img src="docs/toneshelf-updates.webp" alt="ToneShelf About screen with the installed version, update status, and startup notification switch">
+</details>
+
 ## Features
 
-- **Library.** Browse albums in a grid or a list. Find tracks, albums and artists by combining terms from different fields. Keep favorites, import or export M3U playlists, and see your listening history.
-- **Playback.** Arrange the queue, shuffle or repeat, and set a sleep timer. Use gapless playback, crossfade and a ten-band equalizer. Pause, resume and skip from the Windows media panel.
-- **Lyrics and tags.** Follow synchronized embedded lyrics, LRC or TTML. Edit timing and tags, change cover art, and search LRCLIB when you enable it.
-- **Appearance.** Material 3 Expressive, light and dark themes, colors from album covers, and custom artist photos.
+- **Library.** Browse albums in a grid or list, explore an artist's releases by year, and set your own artist photos. Search across titles, albums and artists. Sort tracks, keep favorites, import or export M3U playlists, and see your listening history.
+- **Playback.** Start a track directly from the queue or drag to reorder it. Shuffle, repeat, or use a sleep timer. Use gapless playback, crossfade and a ten-band equalizer. Switch audio output from the player or control playback from the Windows media panel.
+- **Lyrics and tags.** Follow the current lyric above the player or open the full text. Play synchronized embedded lyrics, LRC or TTML. Edit timing, tags and cover art, or enable LRCLIB search.
+- **Windows layout.** Use the side panel in a wide window or the mini-player in a narrow one. Choose a light or dark Material 3 Expressive theme, set an accent color, and minimize to the tray. The interface is available in English, Russian and Simplified Chinese.
 - **Your music servers.** Connect to Navidrome or another Subsonic server, or to Jellyfin, for streaming and downloads. Deezer artist photos and MusicBrainz lookups are optional.
 
 ## Build from source
