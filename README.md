@@ -31,7 +31,7 @@
 
 ## Download
 
-The first public preview, **0.1.0**, shipped before in-app updates and profile migration. The screenshots and feature list show the current desktop development build. [Public preview notes](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.1.0)
+**0.2.0** adds in-app updates and profile migration. To upgrade from the first public preview, **0.1.0**, close the player and run the new EXE or MSI installer.
 
 The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases).
 
