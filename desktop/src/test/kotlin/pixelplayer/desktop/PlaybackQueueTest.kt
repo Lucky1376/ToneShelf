@@ -7,6 +7,37 @@ import kotlin.test.assertNull
 
 class PlaybackQueueTest {
     @Test
+    fun clickingDuplicateConsumesOnlyTheSelectedOccurrenceAndKeepsHistory() {
+        val queue = PlaybackQueue<String>()
+        queue.start("A", listOf("A", "B", "C", "D"))
+        queue.append("C")
+        val before = queue.entries
+        val chosen = before.last()
+
+        assertEquals("C", queue.playOccurrence(chosen.id))
+        assertEquals("C", queue.current)
+        assertEquals(before.dropLast(1), queue.entries)
+        assertEquals("A", queue.back())
+        assertEquals(chosen, queue.entries.first())
+        assertEquals("C", queue.advance())
+        assertEquals(listOf("B", "C", "D"), queue.upcoming)
+    }
+
+    @Test
+    fun movingAndRemovingDuplicateEntriesUsesOccurrenceIdentity() {
+        val queue = PlaybackQueue<String>()
+        queue.restore("Now", listOf("A", "B", "A", "C"), shuffle = false)
+        val (firstA, b, secondA, c) = queue.entries
+
+        queue.move(secondA.id, firstA.id)
+        assertEquals(listOf(secondA, firstA, b, c), queue.entries)
+        queue.remove(firstA.id)
+        assertNull(queue.playOccurrence(firstA.id))
+        assertEquals("Now", queue.current)
+        assertEquals(listOf(secondA, b, c), queue.entries)
+    }
+
+    @Test
     fun keepsPlayNextAtTheFrontWithoutTrimmingNormalOrder() {
         val queue = PlaybackQueue<String>(Random(19))
         queue.start("B", listOf("A", "B", "C", "D"))

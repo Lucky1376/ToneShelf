@@ -8,7 +8,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.Layout
@@ -51,7 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import java.nio.file.Files
 import java.util.Locale
 import javax.swing.filechooser.FileNameExtensionFilter
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -458,59 +455,13 @@ private fun QueuePane(
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val rowStep = with(LocalDensity.current) { 61.dp.toPx() }
-    val queued = state.queue
     Column(Modifier.fillMaxSize()) {
         NowChip(state, cover, artworkModifier, artworkShape, openAlbum, artists, openArtist, toggle = model::togglePlayback)
         Text("Далее · " + state.queue.size, Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
         if (state.queue.isEmpty()) {
             Hint("Очередь пуста", "Добавь треки из медиатеки.", Glyph.Queue, Modifier.fillMaxWidth().weight(1f))
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(queued) { index, track ->
-                    Surface(shape = RoundedCornerShape(15.dp), color = colors.surfaceContainerLow) {
-                        Row(
-                            Modifier.fillMaxWidth().height(57.dp).padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Cover(rememberArtwork(model, track), Modifier.size(37.dp), track = track)
-                            Column(Modifier.weight(1f)) {
-                                Text(track.displayTitle(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.displayArtist(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            var dragging by remember { mutableStateOf(false) }
-                            Box(
-                                Modifier.size(28.dp, 40.dp).clip(CircleShape)
-                                    .background(if (dragging) colors.secondaryContainer else Color.Transparent)
-                                    .pointerInput(queued, index, rowStep) {
-                                        var distance = 0f
-                                        detectVerticalDragGestures(
-                                            onDragStart = { distance = 0f; dragging = true },
-                                            onDragCancel = { dragging = false },
-                                            onDragEnd = {
-                                                dragging = false
-                                                val target = (index + (distance / rowStep).roundToInt()).coerceIn(0, queued.lastIndex)
-                                                if (target != index) model.moveInQueue(index, target)
-                                            },
-                                            onVerticalDrag = { change, amount -> change.consume(); distance += amount },
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { PixelIcon(Glyph.Reorder, "Перетащить в очереди", Modifier.size(19.dp), tint = colors.onSurfaceVariant) }
-                            var menu by remember { mutableStateOf(false) }
-                            Box {
-                                ToolIcon(Glyph.More, "Действия с очередью", Modifier.size(35.dp)) { menu = true }
-                                DropdownMenu(menu, { menu = false }) {
-                                    DropdownMenuItem(text = { Text("Вверх") }, enabled = index > 0, onClick = { menu = false; model.moveInQueue(index, index - 1) })
-                                    DropdownMenuItem(text = { Text("Вниз") }, enabled = index < state.queue.lastIndex, onClick = { menu = false; model.moveInQueue(index, index + 1) })
-                                    DropdownMenuItem(text = { Text("Убрать") }, onClick = { menu = false; model.removeFromQueue(index) })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            QueueRows(state.queue, model, Modifier.weight(1f))
         }
     }
 }

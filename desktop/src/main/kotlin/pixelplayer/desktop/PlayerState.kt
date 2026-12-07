@@ -17,7 +17,7 @@ data class PlayerState(
     val selectedPlaylist: Long? = null,
     val playlistTracks: List<Track> = emptyList(),
     val stats: List<TrackStats> = emptyList(),
-    val queue: List<Track> = emptyList(),
+    val queue: List<QueueEntry<Track>> = emptyList(),
     val current: Track? = null,
     val audio: AudioState = AudioState(),
     val volume: Float = 0.8f,

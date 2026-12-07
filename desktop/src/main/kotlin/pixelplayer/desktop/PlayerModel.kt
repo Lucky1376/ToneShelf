@@ -228,13 +228,19 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         rebuildQueue()
     }
 
-    fun removeFromQueue(index: Int) {
-        queue.remove(index)
+    fun playFromQueue(id: Long) {
+        val path = queue.playOccurrence(id) ?: return
+        storeListening()
+        startKnown(path)
+    }
+
+    fun removeFromQueue(id: Long) {
+        queue.remove(id)
         rebuildQueue()
     }
 
-    fun moveInQueue(from: Int, to: Int) {
-        queue.move(from, to)
+    fun moveInQueue(id: Long, targetId: Long) {
+        queue.move(id, targetId)
         rebuildQueue()
     }
 
@@ -271,7 +277,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private fun rebuildQueue() {
-        mutable.update { it.copy(queue = queue.upcoming.mapNotNull(known::get)) }
+        mutable.update {
+            it.copy(queue = queue.entries.mapNotNull { item -> known[item.track]?.let { track -> QueueEntry(item.id, track) } })
+        }
         engine.setNext(queue.peek(ui.repeat, automatic = true))
     }
 
