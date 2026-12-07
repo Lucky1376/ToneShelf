@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="102" height="32"
+     viewBox="0 0 102 32" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">Stars: 2</title>
+  <rect x=".5" y=".5" width="101" height="31" rx="15.5" fill="#2c2533" stroke="#584963"/>
+  <circle cx="16" cy="16" r="11" fill="#3c3145"/>
+  <path d="m8 2 1.8 3.8 4.2.6-3 3 .7 4.2L8 11.6l-3.7 2 .7-4.2-3-3 4.2-.6z" transform="translate(8 8)" fill="none" stroke="#f0d998" stroke-width="1.45"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="72" y="4" width="26" height="24" rx="12" fill="#f0d998"/>
+  <g font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="12">
+    <text x="32" y="20" fill="#f3eaf5">Stars</text>
+    <text x="85" y="20" fill="#211828"
+          font-weight="700" text-anchor="middle">2</text>
+  </g>
+</svg>

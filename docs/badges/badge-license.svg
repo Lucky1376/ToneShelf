@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="167" height="32"
+     viewBox="0 0 167 32" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">License: GPL-3.0+</title>
+  <rect x=".5" y=".5" width="166" height="31" rx="15.5" fill="#2c2533" stroke="#584963"/>
+  <circle cx="16" cy="16" r="11" fill="#3c3145"/>
+  <path d="m2.5 8.5 3.4 3.2 7.6-7.4" transform="translate(8 8)" fill="none" stroke="#b1dfc8" stroke-width="1.45"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="86" y="4" width="77" height="24" rx="12" fill="#b1dfc8"/>
+  <g font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="12">
+    <text x="32" y="20" fill="#f3eaf5">License</text>
+    <text x="124.5" y="20" fill="#211828"
+          font-weight="700" text-anchor="middle">GPL-3.0+</text>
+  </g>
+</svg>

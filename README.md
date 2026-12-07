@@ -6,11 +6,16 @@
 
 <p align="center">An offline music player for Windows, built on PixelPlayerOSS.</p>
 
+<!-- badges:top -->
+
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lucky1376/ToneShelf?include_prereleases&amp;sort=date&amp;style=for-the-badge&amp;label=Latest%20release&amp;logo=github&amp;color=a68beb"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Lucky1376/ToneShelf/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;color=d2946d"></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-7065ba?style=for-the-badge"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0"><img src="docs/badges/badge-release.svg" alt="Release: 0.2.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 11"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg" alt="Stars: 2"></a>
+  <a href="LICENSE"><img src="docs/badges/badge-license.svg" alt="License: GPL-3.0+"></a>
 </p>
+
+<!-- /badges:top -->
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases">Download for Windows</a>
@@ -35,12 +40,16 @@
 
 The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases).
 
+<!-- badges:packages -->
+
 | Package | How to use it |
 | --- | --- |
-| EXE setup | Run the graphical installer. |
-| MSI package | Install through Windows Installer. |
-| Windows x64 ZIP | Extract the entire archive and run `ToneShelf.exe`. |
-| Source ZIP | Download the source for that release. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 1"></a> | Run the graphical installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Install through Windows Installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Extract the entire archive and run `ToneShelf.exe`. |
+| [Source ZIP](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0) | Download the source for that release. |
+
+<!-- /badges:packages -->
 
 On first launch, add a folder with music or open a single audio file. ToneShelf indexes your collection locally and plays it offline.
 

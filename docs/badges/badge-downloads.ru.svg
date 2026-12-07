@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="142" height="32"
+     viewBox="0 0 142 32" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">Скачивания: 11</title>
+  <rect x=".5" y=".5" width="141" height="31" rx="15.5" fill="#2c2533" stroke="#584963"/>
+  <circle cx="16" cy="16" r="11" fill="#3c3145"/>
+  <path d="M8 2v9m-4-4 4 4 4-4M2.5 12v2.5h11V12" transform="translate(8 8)" fill="none" stroke="#ffc4ac" stroke-width="1.45"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="109" y="4" width="29" height="24" rx="12" fill="#ffc4ac"/>
+  <g font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="12">
+    <text x="32" y="20" fill="#f3eaf5">Скачивания</text>
+    <text x="123.5" y="20" fill="#211828"
+          font-weight="700" text-anchor="middle">11</text>
+  </g>
+</svg>
