@@ -48,6 +48,12 @@ private fun Float.bounded(range: ClosedFloatingPointRange<Float>, fallback: Floa
 enum class ArtworkShape { ROUNDED, SQUARE, CIRCLE, BLOSSOM, SQUIRCLE, DIAMOND, CLOVER, STAR, CAPSULE }
 
 @Serializable
+data class ArtistHeroView(
+    val shape: ArtworkShape = ArtworkShape.CIRCLE,
+    val banner: Boolean = false,
+)
+
+@Serializable
 enum class ArtworkQuality { ECONOMY, BALANCED, ORIGINAL }
 
 @Serializable

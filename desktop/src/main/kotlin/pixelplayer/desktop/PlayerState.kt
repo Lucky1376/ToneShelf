@@ -50,6 +50,7 @@ data class PlayerState(
     val customArtistArtworkKeys: Set<String> = emptySet(),
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
     val language: AppLanguage = AppLanguage.SYSTEM,
+    val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
 )
 
 data class SongFileInfo(

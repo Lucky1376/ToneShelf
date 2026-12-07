@@ -496,6 +496,13 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun setLyricsOnline(enabled: Boolean) = mutable.update { it.copy(lyricsOnline = enabled) }
     fun setArtistArtworkOnline(enabled: Boolean) = mutable.update { it.copy(artistArtworkOnline = enabled) }
 
+    internal fun setArtistHeroView(artistKey: String, view: ArtistHeroView) {
+        mutable.update { state ->
+            val views = state.artistHeroViews
+            state.copy(artistHeroViews = if (view == ArtistHeroView()) views - artistKey else views + (artistKey to view))
+        }
+    }
+
     fun setEffects(settings: AudioEffectsSettings) {
         engine.setEffects(settings)
         mutable.update { it.copy(effects = settings) }
@@ -737,6 +744,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 appearance = prefs.appearance.normalized(), playback = prefs.playback.normalized(),
                 libraryBrowsing = prefs.libraryBrowsing,
                 language = prefs.language,
+                artistHeroViews = prefs.artistHeroViews,
                 lyricsOffsetMs = track?.let { lyricsOffsets[lyricsSource(it).path] } ?: 0L, fileInfo = null,
             )
         }
@@ -775,6 +783,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             state.libraryBrowsing,
             outputDeviceId = audioOutputs.value.preferredId,
             language = state.language,
+            artistHeroViews = state.artistHeroViews,
         )
     }
 

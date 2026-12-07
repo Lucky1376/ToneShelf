@@ -35,6 +35,7 @@ internal data class Preferences(
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
     val outputDeviceId: String? = null,
     val language: AppLanguage = AppLanguage.SYSTEM,
+    val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
 )
 
 internal class PreferencesStore(private val path: Path) {
