@@ -44,6 +44,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val library by lazy { MusicLibrary(dataDir) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
     private val engine = AudioEngine()
+    val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
     val state = mutable.asStateFlow()
@@ -66,6 +67,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var closed = false
 
     init {
+        scope.launch {
+            while (true) {
+                withContext(Dispatchers.IO) { engine.refreshOutputs() }
+                delay(2_000)
+            }
+        }
         scope.launch {
             engine.state.collect { audio ->
                 if (audio.source != null && audio.source == ui.current?.path) {
@@ -194,6 +201,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         } else {
             engine.seek(position)
         }
+    }
+
+    fun setAudioOutput(id: String?) {
+        engine.setOutputDevice(id)
+        if (ready) persistAsync()
     }
 
     fun setVolume(value: Float) {
@@ -719,6 +731,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             loadLyrics(track)
             loadFileInfo(track)
         }
+        engine.setOutputDevice(prefs.outputDeviceId)
         setVolume(prefs.volume.takeIf { it.isFinite() } ?: 0.8f)
         setCrossfade(prefs.crossfadeMs)
         setEffects(
@@ -746,6 +759,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             state.appearance, state.playback,
             lyricsOffsets.toMap(),
             state.libraryBrowsing,
+            outputDeviceId = audioOutputs.value.preferredId,
         )
     }
 

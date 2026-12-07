@@ -12,6 +12,7 @@ internal const val PCM_CHUNK_FRAMES = 480
 internal const val PCM_CHUNK_BYTES = PCM_CHUNK_FRAMES * PCM_FRAME_BYTES
 
 internal interface PcmOutput : AutoCloseable {
+    val deviceId: String? get() = null
     val playedFrames: Long
     fun start()
     fun pause()

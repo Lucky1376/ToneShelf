@@ -32,6 +32,7 @@ internal data class Preferences(
     val playback: PlaybackSettings = PlaybackSettings(),
     val lyricsOffsets: Map<String, Long> = emptyMap(),
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
+    val outputDeviceId: String? = null,
 )
 
 internal class PreferencesStore(private val path: Path) {

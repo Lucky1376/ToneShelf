@@ -472,6 +472,8 @@ private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: 
 @Composable
 private fun PlaybackOptions(state: PlayerState, model: PlayerModel) {
     val settings = state.playback
+    SettingsCard("Устройство вывода") { AudioOutputPicker(model) }
+    Spacer(Modifier.height(9.dp))
     SettingsCard("Переход между треками") {
         val faded = state.crossfadeMs / 1000f
         var dragging by remember { mutableStateOf<Float?>(null) }

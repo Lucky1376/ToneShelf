@@ -1,0 +1,253 @@
+package pixelplayer.desktop.audio
+
+import com.sun.jna.Function
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.NativeLibrary
+import com.sun.jna.Pointer
+import com.sun.jna.WString
+import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.PointerByReference
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** MMDevice endpoint selection and a shared-mode WASAPI render stream. */
+internal object WindowsAudioOutputs : AudioOutputProvider {
+    private const val CLSCTX_INPROC_SERVER = 1
+    private const val E_RENDER = 0
+    private const val E_MULTIMEDIA = 1
+    private const val DEVICE_ACTIVE = 1
+    private const val STGM_READ = 0
+    private const val VT_LPWSTR = 31
+    private const val SHARED_MODE = 0
+    private const val CONVERT_PCM = 0x80000000.toInt()
+    private const val QUALITY_SAMPLE_RATE_CONVERSION = 0x08000000
+    private const val BUFFER_100NS = 2_200_000L
+
+    private val ole32 by lazy { NativeLibrary.getInstance("ole32") }
+    private val enumeratorClass by lazy { guid("bcde0395-e52f-467c-8e3d-c4579291692e") }
+    private val enumeratorInterface by lazy { guid("a95664d2-9614-4f35-a746-de8db63617e6") }
+    private val audioClientInterface by lazy { guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2") }
+    private val renderClientInterface by lazy { guid("f294acfc-3146-4483-a7bf-addca7c260e2") }
+    private val friendlyNameKey by lazy { guid("a45c254e-df1c-4efd-8020-67d146a850e0", extra = 4).apply { setInt(16, 14) } }
+
+    override fun inventory(): AudioOutputInventory? = try {
+        initializeCom().use {
+            enumerator().use { endpoints ->
+                val default = try {
+                    endpoints.reference(4, E_RENDER, E_MULTIMEDIA).use(::endpointId)
+                } catch (_: AudioOutputException) {
+                    null
+                }
+                val devices = endpoints.reference(3, E_RENDER, DEVICE_ACTIVE).use { collection ->
+                    val count = IntByReference()
+                    collection.call(3, count)
+                    (0 until count.value).mapNotNull { index ->
+                        try {
+                            collection.reference(4, index).use { endpoint ->
+                                val id = endpointId(endpoint)
+                                val name = endpointName(endpoint)
+                                AudioOutputDevice(id, name)
+                            }
+                        } catch (_: AudioOutputException) {
+                            null
+                        }
+                    }.sortedBy { it.name.lowercase() }
+                }
+                AudioOutputInventory(devices, default)
+            }
+        }
+    } catch (_: AudioOutputException) {
+        null
+    } catch (_: LinkageError) {
+        null
+    }
+
+    override fun open(id: String?): PcmOutput {
+        val apartment = initializeCom()
+        var client: ComObject? = null
+        var render: ComObject? = null
+        try {
+            val activeId = enumerator().use { endpoints ->
+                val device = if (id == null) endpoints.reference(4, E_RENDER, E_MULTIMEDIA)
+                    else endpoints.reference(5, WString(id))
+                device.use { endpoint ->
+                    client = endpoint.reference(3, audioClientInterface, CLSCTX_INPROC_SERVER, null)
+                    endpointId(endpoint)
+                }
+            }
+            val audioClient = checkNotNull(client)
+            Memory(18).use { format ->
+                format.clear()
+                format.setShort(0, 1) // WAVE_FORMAT_PCM
+                format.setShort(2, PCM_CHANNELS.toShort())
+                format.setInt(4, PCM_RATE)
+                format.setInt(8, PCM_RATE * PCM_FRAME_BYTES)
+                format.setShort(12, PCM_FRAME_BYTES.toShort())
+                format.setShort(14, 16)
+                audioClient.call(3, SHARED_MODE, CONVERT_PCM or QUALITY_SAMPLE_RATE_CONVERSION, BUFFER_100NS, 0L, format, null)
+            }
+            val capacity = IntByReference().also { audioClient.call(4, it) }.value
+            render = audioClient.reference(14, renderClientInterface)
+            return WasapiOutput(activeId, audioClient, render, capacity, apartment)
+        } catch (error: Throwable) {
+            render?.close()
+            client?.close()
+            apartment.close()
+            throw error
+        }
+    }
+
+    private fun endpointId(endpoint: ComObject): String {
+        val result = PointerByReference()
+        endpoint.call(5, result)
+        return try {
+            result.value?.getWideString(0) ?: throw AudioOutputException("Missing Windows audio device ID")
+        } finally {
+            ole32.fn("CoTaskMemFree").invokeVoid(arrayOf(result.value))
+        }
+    }
+
+    private fun endpointName(endpoint: ComObject): String = endpoint.reference(4, STGM_READ).use { props ->
+        // PROPVARIANT uses an eight-byte header and a pointer-aligned union on Windows x64.
+        Memory(24).use { value ->
+            value.clear()
+            try {
+                props.call(5, friendlyNameKey, value)
+                value.getPointer(8)?.takeIf { value.getShort(0).toInt() == VT_LPWSTR }?.getWideString(0)
+                    ?.takeIf(String::isNotBlank) ?: throw AudioOutputException("Windows audio device has no name")
+            } finally {
+                ole32.fn("PropVariantClear").invokeInt(arrayOf(value))
+            }
+        }
+    }
+
+    private fun initializeCom(): AutoCloseable {
+        val result = ole32.fn("CoInitializeEx").invokeInt(arrayOf(null, 0))
+        // An existing apartment is usable. COM must only be uninitialized for our own successful initialization.
+        if (result == 0x80010106.toInt()) return AutoCloseable { }
+        checkResult(result)
+        return AutoCloseable { ole32.fn("CoUninitialize").invokeVoid(emptyArray()) }
+    }
+
+    private fun enumerator(): ComObject {
+        val result = PointerByReference()
+        checkResult(ole32.fn("CoCreateInstance").invokeInt(arrayOf(
+            enumeratorClass, null, CLSCTX_INPROC_SERVER, enumeratorInterface, result,
+        )))
+        return ComObject(result.value)
+    }
+
+    private class WasapiOutput(
+        override val deviceId: String,
+        private val client: ComObject,
+        private val render: ComObject,
+        private val capacity: Int,
+        private val apartment: AutoCloseable,
+    ) : PcmOutput {
+        private val scheduler = WindowsAudioScheduling.register()
+        private val paddingFrames = IntByReference()
+        private val renderMemory = PointerByReference()
+        private var submitted = 0L
+        private var lastPresented = 0L
+        private var wantsPlayback = false
+        private var playing = false
+
+        override val playedFrames: Long get() {
+            lastPresented = maxOf(lastPresented, submitted - padding())
+            return lastPresented
+        }
+
+        private fun padding(): Int {
+            client.call(6, paddingFrames) // IAudioClient::GetCurrentPadding
+            return paddingFrames.value
+        }
+
+        override fun start() {
+            wantsPlayback = true
+            if (submitted > 0) startClient()
+        }
+
+        private fun startClient() {
+            if (wantsPlayback && !playing) {
+                client.call(10)
+                playing = true
+            }
+        }
+
+        override fun pause() {
+            wantsPlayback = false
+            if (playing) {
+                client.call(11)
+                playing = false
+            }
+        }
+
+        override fun write(buffer: ByteArray, count: Int) {
+            var offset = 0
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
+            while (offset < count) {
+                val frames = minOf((count - offset) / PCM_FRAME_BYTES, capacity - padding())
+                if (frames <= 0) {
+                    if (System.nanoTime() >= deadline) throw AudioOutputException("Windows audio output stopped consuming samples")
+                    Thread.sleep(5)
+                    continue
+                }
+                render.call(3, frames, renderMemory) // IAudioRenderClient::GetBuffer
+                val bytes = frames * PCM_FRAME_BYTES
+                renderMemory.value.write(0, buffer, offset, bytes)
+                render.call(4, frames, 0) // IAudioRenderClient::ReleaseBuffer
+                offset += bytes
+                submitted += frames
+                startClient()
+            }
+        }
+
+        override fun close() {
+            try {
+                runCatching { pause() }
+                render.close()
+                client.close()
+            } finally {
+                scheduler?.close()
+                apartment.close()
+            }
+        }
+    }
+
+    private class ComObject(private val pointer: Pointer) : AutoCloseable {
+        private val functions = arrayOfNulls<Function>(15)
+
+        private fun function(index: Int): Function = functions[index] ?: Function.getFunction(
+            pointer.getPointer(0).getPointer(index.toLong() * Native.POINTER_SIZE), Function.ALT_CONVENTION,
+        ).also { functions[index] = it }
+
+        fun call(index: Int, vararg args: Any?) = checkResult(function(index).invokeInt(arrayOf(pointer, *args)))
+
+        fun reference(index: Int, vararg args: Any?): ComObject {
+            val result = PointerByReference()
+            call(index, *args, result)
+            return ComObject(result.value)
+        }
+
+        override fun close() {
+            function(2).invokeInt(arrayOf(pointer))
+        }
+    }
+
+    private fun checkResult(result: Int) {
+        if (result < 0) throw AudioOutputException("Windows audio output error 0x${result.toUInt().toString(16)}")
+    }
+
+    private fun NativeLibrary.fn(name: String) = getFunction(name, Function.ALT_CONVENTION)
+
+    private fun guid(value: String, extra: Long = 0): Memory = Memory(16 + extra).apply {
+        val uuid = UUID.fromString(value)
+        val high = uuid.mostSignificantBits
+        val low = uuid.leastSignificantBits
+        setInt(0, (high ushr 32).toInt())
+        setShort(4, (high ushr 16).toShort())
+        setShort(6, high.toShort())
+        for (index in 0..7) setByte(8L + index, (low ushr ((7 - index) * 8)).toByte())
+    }
+}

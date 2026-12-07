@@ -434,7 +434,7 @@ private fun StageToggle(glyph: Glyph, label: String, selected: Boolean, modifier
 internal fun VolumeControl(state: PlayerState, model: PlayerModel, compact: Boolean) {
     Row(Modifier.fillMaxWidth().height(if (compact) 33.dp else 39.dp), verticalAlignment = Alignment.CenterVertically) {
         val color = LocalContentColor.current
-        PixelIcon(Glyph.Volume, null, Modifier.size(19.dp), color)
+        AudioOutputPicker(model, compact = true)
         Slider(
             state.volume, model::setVolume,
             Modifier.weight(1f).semantics { contentDescription = "Громкость" }.padding(horizontal = 7.dp),
