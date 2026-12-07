@@ -227,7 +227,7 @@ internal sealed interface LibraryDestination {
     data class Group(val tab: LibraryTab, val key: String) : LibraryDestination
 }
 
-private enum class LibrarySort(private val sourceLabel: String) {
+internal enum class LibrarySort(private val sourceLabel: String) {
     Original("По порядку"), Title("По названию"), Artist("По исполнителю"), Date("По году"),
     Count("По числу треков"), Duration("По длительности");
 
@@ -263,8 +263,11 @@ internal fun LibraryPage(
             }
             is LibraryDestination.Artist -> {
                 val artist = catalog.artists.firstOrNull { it.key == destination.key }
-                if (artist != null) ArtistDetail(artist, catalog.albums, state, model, edit,
-                    openAlbum = { onOpen(LibraryDestination.Album(it)) }, back = onBack)
+                if (artist != null) sectionState.SaveableStateProvider("artist:${artist.key}") {
+                    ArtistDetail(artist, catalog.albums, state, model, edit,
+                        openAlbum = { onOpen(LibraryDestination.Album(it)) }, back = onBack,
+                        photoActions = { ArtistPhotoMenu(artist, state, model) })
+                }
                 else MissingLibraryGroup(tr("Исполнитель не найден"), onBack)
             }
             is LibraryDestination.Group -> {
@@ -287,21 +290,21 @@ internal fun LibraryPage(
                         var showActions by remember { mutableStateOf(false) }
                         Box {
                             ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
-                            DropdownMenu(showActions, { showActions = false }) {
-                                DropdownMenuItem(text = { Text(tr("Переименовать")) }, onClick = {
+                            PlayerMenu(showActions, { showActions = false }) {
+                                PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = {
                                     showActions = false
                                     renameId = playlist.id
                                     name = playlist.name
                                     showName = true
                                 })
-                                DropdownMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = {
+                                PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = {
                                     showActions = false
                                     choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
                                         val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
                                         model.exportPlaylist(playlist.id, path)
                                     }
                                 })
-                                DropdownMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = {
+                                PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = {
                                     showActions = false
                                     model.deletePlaylist(playlist.id)
                                     onBack()
@@ -536,12 +539,12 @@ private fun <T> List<T>.sortedForDisplay(
     return sortedWith(if (descending) comparator.reversed() else comparator)
 }
 
-private fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean) = sortedForDisplay(
+internal fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean) = sortedForDisplay(
     sort, descending, title = Track::displayTitle, artist = Track::displayArtist, year = Track::year, duration = Track::durationMs,
 )
 
 @Composable
-private fun LibraryListControls(
+internal fun LibraryListControls(
     query: String, onQuery: (String) -> Unit, sort: LibrarySort, onSort: (LibrarySort) -> Unit,
     descending: Boolean, reverse: () -> Unit, options: List<LibrarySort>,
     resetScroll: () -> Unit,
@@ -563,9 +566,9 @@ private fun LibraryListControls(
         )
         Box {
             FilledTonalButton(onClick = { menu = true }) { Text(sort.label, maxLines = 1) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            PlayerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 options.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                    PlayerMenuItem(text = { Text(option.label) }, chosen = option == sort, onClick = {
                         if (option != sort) {
                             resetScroll()
                             onSort(option)
@@ -620,7 +623,7 @@ private fun AlbumTile(album: AlbumGroup, model: PlayerModel, modifier: Modifier 
 }
 
 @Composable
-private fun rememberArtistPortrait(artist: ArtistGroup, state: PlayerState, model: PlayerModel, size: ArtworkSize): CoverData? =
+internal fun rememberArtistPortrait(artist: ArtistGroup, state: PlayerState, model: PlayerModel, size: ArtworkSize): CoverData? =
     rememberArtistArtwork(model, artist.key, artist.name,
         artist.tracks.firstOrNull().takeIf { state.appearance.artistAlbumCoverFallback }, size)
 
@@ -704,75 +707,9 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
 }
 
 @Composable
-private fun ArtistDetail(
-    artist: ArtistGroup,
-    releases: List<AlbumGroup>,
-    state: PlayerState,
-    model: PlayerModel,
-    edit: (Track) -> Unit,
-    openAlbum: (AlbumKey) -> Unit,
-    back: () -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var sortName by rememberSaveable { mutableStateOf(LibrarySort.Original.name) }
-    var descending by rememberSaveable { mutableStateOf(false) }
-    val matcher = remember(query) { LibraryQuery(query) }
-    val sort = LibrarySort.valueOf(sortName)
-    val scroll = rememberLazyListState()
-    val releaseCount = artist.releaseKeys.size
-    val albums = remember(artist, releases, matcher) {
-        releases.filter { it.key in artist.releaseKeys && matcher.matches(it.title, it.artist) }
-    }
-    val entries = remember(artist.tracks, matcher, sort, descending) {
-        artist.tracks.filter(matcher::matches).sortedTracks(sort, descending)
-    }
-    val hero = artist.tracks.firstOrNull()
-    val art = rememberArtistPortrait(artist, state, model, ArtworkSize.HERO)
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        item("artist-header") {
-            DetailHeader(
-                title = artist.name,
-                subtitle = tr("Треков · {0}  •  Релизов · {1}", artist.tracks.size, releaseCount),
-                art = art,
-                track = hero,
-                shape = Blossom,
-                tracks = artist.tracks,
-                model = model,
-                back = back,
-                artistPicture = true,
-            ) {
-                ArtistPhotoMenu(artist, state, model)
-            }
-        }
-        item("artist-filters") {
-            LibraryListControls(query, { query = it }, sort, { sortName = it.name }, descending, { descending = !descending },
-                listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Duration),
-                resetScroll = { scroll.requestScrollToItem(0) })
-        }
-        if (albums.isNotEmpty()) item("artist-releases") {
-            Box(Modifier.padding(vertical = 10.dp)) {
-                BrowseRail(tr("Релизы"), albums.size, key = { albums[it].key }) { index ->
-                    val album = albums[index]
-                    AlbumTile(album, model, Modifier.width(145.dp)) { openAlbum(album.key) }
-                }
-            }
-        }
-        item("artist-tracks") {
-            Text(tr("Треки"), Modifier.padding(start = 8.dp, top = 6.dp, bottom = 5.dp), style = MaterialTheme.typography.titleLarge)
-        }
-        if (entries.isEmpty()) item("artist-empty") { SearchResultHeading(tr("Совпадений нет")) }
-        itemsIndexed(entries, key = { _, track -> track.path }) { index, track ->
-            TrackRow(track, state, model, { model.play(track, entries) }, edit, leading = index + 1)
-        }
-    }
-}
-
-@Composable
 private fun DetailHeader(
     title: String, subtitle: String, art: CoverData?, track: Track?, shape: Shape,
     tracks: List<Track>, model: PlayerModel, back: () -> Unit,
-    artistPicture: Boolean = false,
-    actions: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(colors.surfaceContainerHigh)) {
@@ -782,8 +719,6 @@ private fun DetailHeader(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
-                Spacer(Modifier.weight(1f))
-                actions()
             }
             val text: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -806,13 +741,11 @@ private fun DetailHeader(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { text() }
-                    if (artistPicture) ArtistPicture(art, Modifier.size(192.dp), CircleShape, bordered = true)
-                    else Cover(art, Modifier.size(192.dp), shape, track, true)
+                    Cover(art, Modifier.size(192.dp), shape, track, true)
                 }
             } else {
                 val picture = Modifier.align(Alignment.CenterHorizontally).size(145.dp)
-                if (artistPicture) ArtistPicture(art, picture, CircleShape, bordered = true)
-                else Cover(art, picture, shape, track, true)
+                Cover(art, picture, shape, track, true)
                 text()
             }
         }
@@ -825,13 +758,13 @@ private fun ArtistPhotoMenu(artist: ArtistGroup, state: PlayerState, model: Play
     val filter = remember { FileNameExtensionFilter(tr("Изображения"), "png", "jpg", "jpeg", "webp") }
     Box {
         FilledTonalIconButton(onClick = { open = true }) { PixelIcon(Glyph.Edit, tr("Фото исполнителя")) }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text(tr("Выбрать фото…")) }, onClick = {
+        PlayerMenu(open, { open = false }) {
+            PlayerMenuItem(text = { Text(tr("Выбрать фото…")) }, onClick = {
                 open = false
                 choosePath(tr("Фото исполнителя"), filter = filter)?.let { path -> model.setArtistArtwork(artist.key, path) }
             })
             if (artist.key in state.customArtistArtworkKeys) {
-                DropdownMenuItem(text = { Text(tr("Убрать своё фото")) }, onClick = {
+                PlayerMenuItem(text = { Text(tr("Убрать своё фото")) }, onClick = {
                     open = false
                     model.setArtistArtwork(artist.key, null)
                 })
@@ -974,22 +907,22 @@ internal fun TrackRow(
         if (favorite) PixelIcon(Glyph.Favorite, tr("В избранном"), Modifier.size(17.dp), colors.primary)
         Box {
             ToolIcon(Glyph.More, tr("Действия с треком"), Modifier.size(40.dp)) { menu = true }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text(tr("Играть следующим")) }, onClick = { menu = false; model.queueNext(track) })
-                DropdownMenuItem(text = { Text(tr("Добавить в очередь")) }, onClick = { menu = false; model.enqueue(track) })
-                DropdownMenuItem(text = { Text(if (favorite) tr("Убрать из избранного") else tr("В избранное")) }, onClick = {
+            PlayerMenu(menu, { menu = false }) {
+                PlayerMenuItem(text = { Text(tr("Играть следующим")) }, onClick = { menu = false; model.queueNext(track) })
+                PlayerMenuItem(text = { Text(tr("Добавить в очередь")) }, onClick = { menu = false; model.enqueue(track) })
+                PlayerMenuItem(text = { Text(if (favorite) tr("Убрать из избранного") else tr("В избранное")) }, onClick = {
                     menu = false
                     model.toggleFavorite(track)
                 })
-                if (!remote) DropdownMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
-                if (remote) DropdownMenuItem(text = { Text(tr("Скачать для офлайн")) }, onClick = { menu = false; model.download(track) })
+                if (!remote) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
+                if (remote) PlayerMenuItem(text = { Text(tr("Скачать для офлайн")) }, onClick = { menu = false; model.download(track) })
                 remove?.let { action ->
-                    DropdownMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
+                    PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }
                 if (state.playlists.isNotEmpty()) {
                     HorizontalDivider()
                     state.playlists.forEach { list ->
-                        DropdownMenuItem(text = { Text(tr("В плейлист «{0}»", list.name)) }, onClick = {
+                        PlayerMenuItem(text = { Text(tr("В плейлист «{0}»", list.name)) }, onClick = {
                             menu = false
                             model.addToPlaylist(list.id, track)
                         })

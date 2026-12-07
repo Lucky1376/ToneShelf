@@ -19,6 +19,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
     private const val DEVICE_ACTIVE = 1
     private const val STGM_READ = 0
     private const val VT_LPWSTR = 31
+    private const val VT_UI4 = 19
     private const val SHARED_MODE = 0
     private const val CONVERT_PCM = 0x80000000.toInt()
     private const val QUALITY_SAMPLE_RATE_CONVERSION = 0x08000000
@@ -30,6 +31,8 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
     private val audioClientInterface by lazy { guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2") }
     private val renderClientInterface by lazy { guid("f294acfc-3146-4483-a7bf-addca7c260e2") }
     private val friendlyNameKey by lazy { guid("a45c254e-df1c-4efd-8020-67d146a850e0", extra = 4).apply { setInt(16, 14) } }
+    private val enumeratorNameKey by lazy { guid("a45c254e-df1c-4efd-8020-67d146a850e0", extra = 4).apply { setInt(16, 24) } }
+    private val formFactorKey by lazy { guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", extra = 4).apply { setInt(16, 0) } }
 
     override fun inventory(): AudioOutputInventory? = try {
         initializeCom().use {
@@ -44,11 +47,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
                     collection.call(3, count)
                     (0 until count.value).mapNotNull { index ->
                         try {
-                            collection.reference(4, index).use { endpoint ->
-                                val id = endpointId(endpoint)
-                                val name = endpointName(endpoint)
-                                AudioOutputDevice(id, name)
-                            }
+                            collection.reference(4, index).use(::outputDevice)
                         } catch (_: AudioOutputException) {
                             null
                         }
@@ -108,14 +107,23 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
         }
     }
 
-    private fun endpointName(endpoint: ComObject): String = endpoint.reference(4, STGM_READ).use { props ->
+    private fun outputDevice(endpoint: ComObject): AudioOutputDevice = endpoint.reference(4, STGM_READ).use { props ->
+        val name = readProperty(props, friendlyNameKey, VT_LPWSTR) { it.getPointer(8)?.getWideString(0) }
+            ?.takeIf(String::isNotBlank) ?: throw AudioOutputException("Windows audio device has no name")
+        val form = readProperty(props, formFactorKey, VT_UI4) { it.getInt(8) }
+        val enumerator = readProperty(props, enumeratorNameKey, VT_LPWSTR) { it.getPointer(8)?.getWideString(0) }
+        AudioOutputDevice(endpointId(endpoint), name, audioOutputKind(name, form, enumerator))
+    }
+
+    private fun <T> readProperty(props: ComObject, key: Pointer, type: Int, read: (Memory) -> T): T? {
         // PROPVARIANT uses an eight-byte header and a pointer-aligned union on Windows x64.
-        Memory(24).use { value ->
+        return Memory(24).use { value ->
             value.clear()
             try {
-                props.call(5, friendlyNameKey, value)
-                value.getPointer(8)?.takeIf { value.getShort(0).toInt() == VT_LPWSTR }?.getWideString(0)
-                    ?.takeIf(String::isNotBlank) ?: throw AudioOutputException("Windows audio device has no name")
+                props.call(5, key, value)
+                if (value.getShort(0).toInt() == type) read(value) else null
+            } catch (_: AudioOutputException) {
+                null
             } finally {
                 ole32.fn("PropVariantClear").invokeInt(arrayOf(value))
             }

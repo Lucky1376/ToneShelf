@@ -608,6 +608,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         rebuildQueue()
     }
 
+    internal fun showAlreadyOpenNotice() = notify(tr("ToneShelf уже открыт."))
     fun dismissError() = mutable.update { it.copy(error = null, notice = null) }
     private fun error(message: String) = mutable.update { it.copy(error = message) }
     private fun notify(message: String) = mutable.update { it.copy(notice = message) }

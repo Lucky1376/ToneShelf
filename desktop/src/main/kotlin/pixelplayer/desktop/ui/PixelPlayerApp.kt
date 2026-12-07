@@ -75,7 +75,7 @@ fun PixelPlayerApp(
     var windowUsesDock by remember { mutableStateOf(false) }
     val showLargeCover = fullscreen || playerOnly || windowUsesDock
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
-        quality = if (showLargeCover) ArtworkQuality.ORIGINAL else state.appearance.artworkQuality,
+        quality = ArtworkQuality.ORIGINAL,
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
@@ -150,7 +150,10 @@ fun PixelPlayerApp(
     ) {
         if (fullscreen) {
             PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
-                ImmersivePlayer(state, model, cover, onExitFullscreen)
+                Box(Modifier.fillMaxSize()) {
+                    ImmersivePlayer(state, model, cover, onExitFullscreen)
+                    PlayerNotice(state, model)
+                }
             }
             return@CompositionLocalProvider
         }
@@ -194,7 +197,11 @@ fun PixelPlayerApp(
                         val startX = if (wide) stageSpace - dockedWidth else (stageSpace - startWidth) / 2f
                         val fullX = (stageSpace - fullWidth) / 2f
                         val panelX = (startX + (fullX - startX) * factor).coerceIn(0.dp, stageSpace - panelWidth)
-                        val dockedHeight = dockedPlayerHeight(stageHeight.value, dockedWidth.value, current != null, dockScale).dp
+                        val capsuleHeight = PlaybackCapsuleHeight + PlaybackCapsuleGap
+                        val dockedHeight = dockedPlayerHeight(
+                            (stageHeight - capsuleHeight).coerceAtLeast(0.dp).value,
+                            dockedWidth.value, current != null, dockScale,
+                        ).dp + capsuleHeight
                         val initialHeight = if (wide) dockedHeight else stageHeight
                         val panelHeight = (initialHeight + (stageHeight - initialHeight) * factor).coerceIn(0.dp, stageHeight)
                         val panelY = when (state.appearance.playerAlignment) {
@@ -253,22 +260,26 @@ fun PixelPlayerApp(
                         )
                     }
                 }
-                (state.error ?: state.notice)?.let { error ->
-                    Snackbar(
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).widthIn(max = 680.dp),
-                        action = {
-                            TextButton(
-                                onClick = model::dismissError,
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
-                            ) { Text(tr("Закрыть")) }
-                        },
-                    ) { Text(error) }
-                }
+                PlayerNotice(state, model)
             }
         }
             editTrack?.let { track -> TrackEditor(track, model) { editTrack = null } }
         }
     }
+}
+
+@Composable
+private fun BoxScope.PlayerNotice(state: PlayerState, model: PlayerModel) {
+    val message = state.error ?: state.notice ?: return
+    Snackbar(
+        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).widthIn(max = 680.dp),
+        action = {
+            TextButton(
+                onClick = model::dismissError,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
+            ) { Text(tr("Закрыть")) }
+        },
+    ) { Text(message) }
 }
 
 @Composable

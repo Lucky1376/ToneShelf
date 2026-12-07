@@ -2,8 +2,24 @@ package pixelplayer.desktop.audio
 
 import com.sun.jna.Platform
 import java.io.IOException
+import java.util.Locale
 
-data class AudioOutputDevice(val id: String, val name: String)
+enum class AudioOutputKind { Bluetooth, Headphones, Speakers, Display, Virtual, Other }
+
+data class AudioOutputDevice(val id: String, val name: String, val kind: AudioOutputKind = AudioOutputKind.Other)
+
+internal fun audioOutputKind(name: String, formFactor: Int?, enumerator: String?): AudioOutputKind {
+    val label = name.lowercase(Locale.ROOT)
+    return when {
+        enumerator?.startsWith("BTH", ignoreCase = true) == true ||
+            listOf("bluetooth", "freebuds", "airpods", "a2dp").any(label::contains) -> AudioOutputKind.Bluetooth
+        listOf("virtual", "vb-audio", "voicemeeter").any(label::contains) -> AudioOutputKind.Virtual
+        formFactor == 3 || formFactor == 5 -> AudioOutputKind.Headphones
+        formFactor == 9 -> AudioOutputKind.Display
+        formFactor == 1 -> AudioOutputKind.Speakers
+        else -> AudioOutputKind.Other
+    }
+}
 
 data class AudioOutputSelection(
     val devices: List<AudioOutputDevice> = emptyList(),

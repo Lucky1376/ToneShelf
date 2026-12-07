@@ -56,6 +56,7 @@ import pixelplayer.desktop.LyricsAnchor
 import pixelplayer.desktop.LyricsTextAlignment
 import pixelplayer.desktop.LyricsView
 import pixelplayer.desktop.PlaybackSettings
+import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerAlignment
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
@@ -188,7 +189,7 @@ internal fun SettingsPage(state: PlayerState, model: PlayerModel, resetKey: Int 
                                 state.appearance.artworkQuality,
                             ) { model.setAppearance(state.appearance.copy(artworkQuality = it)) }
                             Text(
-                                tr("Качество обложек в медиатеке. В большом плеере и блоке «Сейчас играет» используются оригиналы."),
+                                tr("Качество обложек в медиатеке. В плеере, блоке «Сейчас играет» и предпросмотре используются оригиналы."),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -429,7 +430,7 @@ private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: 
     val dockHeight by animateDpAsState((settings.dockHeightDp * 0.58f).dp, spatialMotion(motion), label = "Dock preview height")
     val strokeWidth by animateDpAsState(settings.seekThicknessDp.dp, spatialMotion(motion), label = "Seek preview width")
     val track = state.current
-    val art = rememberArtwork(model, track, size = ArtworkSize.CARD)
+    val art = rememberArtwork(model, track, size = ArtworkSize.CARD, quality = ArtworkQuality.ORIGINAL)
     var sampleProgress by remember { mutableFloatStateOf(0.6f) }
     val alignment = when (settings.playerAlignment) {
         PlayerAlignment.TOP -> Alignment.TopCenter
@@ -494,8 +495,6 @@ private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: 
 @Composable
 private fun PlaybackOptions(state: PlayerState, model: PlayerModel) {
     val settings = state.playback
-    SettingsCard(tr("Устройство вывода")) { AudioOutputPicker(model) }
-    Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Переход между треками")) {
         val faded = state.crossfadeMs / 1000f
         var dragging by remember { mutableStateOf<Float?>(null) }

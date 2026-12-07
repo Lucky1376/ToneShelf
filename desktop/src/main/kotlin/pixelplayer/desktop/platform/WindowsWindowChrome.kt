@@ -32,6 +32,7 @@ internal class WindowsWindowChrome(
     @Volatile var fullscreen = false
     @Volatile private var closed = false
     private var hook: WindowProcedure? = null
+    private var palette: CaptionPalette? = null
     private val canvasHooks = mutableMapOf<Canvas, CanvasHitTest>()
     private var lastDirection = 0
     private var lastFromMouse = false
@@ -73,7 +74,7 @@ internal class WindowsWindowChrome(
         if (hook?.alive == true || closed) return
         val called = runCatching {
             val hwnd = Native.getComponentPointer(window)
-            applyFrameStyle(hwnd)
+            applyFrameStyle(hwnd, palette)
             WindowProcedure(hwnd, { fullscreen },
                 { hovered -> EventQueue.invokeLater { if (!closed) onCaptionHover(hovered) } },
                 { direction -> EventQueue.invokeLater { if (!closed && window.isActive) navigate(direction, fromMouse = false) } },
@@ -81,6 +82,15 @@ internal class WindowsWindowChrome(
         }
         if (called.isSuccess) attachCanvases(window)
         onInstalled(called.isSuccess)
+    }
+
+    fun setPalette(dark: Boolean, background: Int, border: Int, text: Int) {
+        val updated = CaptionPalette(dark, background, border, text)
+        if (palette == updated) return
+        palette = updated
+        if (Platform.isWindows() && window.isDisplayable) runCatching {
+            applyFrameStyle(Native.getComponentPointer(window), updated)
+        }
     }
 
     private fun attachCanvases(container: Container) {
@@ -129,18 +139,38 @@ private val user32 by lazy { NativeLibrary.getInstance("user32") }
 private val dwmapi by lazy { NativeLibrary.getInstance("dwmapi") }
 private fun NativeLibrary.function(name: String): Function = getFunction(name, Function.ALT_CONVENTION)
 
-private fun applyFrameStyle(hwnd: Pointer) {
+internal fun allowWindowActivation(processId: Int) {
+    if (Platform.isWindows()) runCatching { user32.function("AllowSetForegroundWindow").invokeInt(arrayOf(processId)) }
+}
+
+internal fun activateWindow(window: Window) {
+    window.toFront()
+    window.requestFocus()
+    if (Platform.isWindows() && window.isDisplayable) runCatching {
+        user32.function("SetForegroundWindow").invokeInt(arrayOf(Native.getComponentPointer(window)))
+    }
+}
+
+private data class CaptionPalette(val dark: Boolean, val background: Int, val border: Int, val text: Int)
+
+private fun Int.toColorRef(): Int = (this ushr 16 and 0xFF) or (this and 0xFF00) or ((this and 0xFF) shl 16)
+
+private fun applyFrameStyle(hwnd: Pointer, palette: CaptionPalette?) {
     runCatching {
         val setAttribute = dwmapi.function("DwmSetWindowAttribute")
         Memory(4).use { value ->
-            value.setInt(0, 1)
-            if (setAttribute.invokeInt(arrayOf(hwnd, 20, value, 4)) < 0) setAttribute.invokeInt(arrayOf(hwnd, 19, value, 4))
             value.setInt(0, DWMWCP_ROUND)
             setAttribute.invokeInt(arrayOf(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, value, 4))
-            value.setInt(0, 0x191816)
-            setAttribute.invokeInt(arrayOf(hwnd, 35, value, 4))
-            value.setInt(0, 0x353330)
-            setAttribute.invokeInt(arrayOf(hwnd, 34, value, 4))
+            if (palette != null) {
+                value.setInt(0, if (palette.dark) 1 else 0)
+                if (setAttribute.invokeInt(arrayOf(hwnd, 20, value, 4)) < 0) setAttribute.invokeInt(arrayOf(hwnd, 19, value, 4))
+                value.setInt(0, palette.border.toColorRef())
+                setAttribute.invokeInt(arrayOf(hwnd, 34, value, 4))
+                value.setInt(0, palette.background.toColorRef())
+                setAttribute.invokeInt(arrayOf(hwnd, 35, value, 4))
+                value.setInt(0, palette.text.toColorRef())
+                setAttribute.invokeInt(arrayOf(hwnd, 36, value, 4))
+            }
         }
     }
 }

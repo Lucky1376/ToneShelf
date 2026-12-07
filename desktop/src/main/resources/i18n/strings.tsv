@@ -488,7 +488,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Воспроизвести {0}	Play {0}	播放 {0}
 Выбранный выход недоступен. Используется системное устройство.	The selected output is unavailable. Using the system output.	所选输出设备不可用。正在使用系统输出设备。
 Выход	Quit	退出
-Качество обложек в медиатеке. В большом плеере и блоке «Сейчас играет» используются оригиналы.	Library cover quality. The full player and Now Playing card use original-quality artwork.	媒体库封面画质。完整播放器和「正在播放」卡片使用原始画质。
+Качество обложек в медиатеке. В плеере, блоке «Сейчас играет» и предпросмотре используются оригиналы.	Library cover quality. The player, Now Playing card and preview use original-quality artwork.	媒体库封面画质。播放器、「正在播放」卡片和预览均使用原始画质。
 Лавандовый	Lavender	薰衣草紫
 Мятный	Mint	薄荷绿
 Открыть	Open	打开
@@ -510,3 +510,16 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 На панель задач	To the taskbar	最小化到任务栏
 Свой цвет	Custom color	自定义颜色
 Сворачивание окна	Minimize window	窗口最小化
+Воспроизводить на	Play on	播放到
+ToneShelf уже открыт.	ToneShelf is already open.	ToneShelf 已打开。
+Релизов · {0}	Releases · {0}	发行作品 · {0}
+Свернуть все релизы	Collapse all releases	折叠全部发行作品
+Раскрыть все релизы	Expand all releases	展开全部发行作品
+Нет релизов	No releases	没有发行作品
+Все годы	All years	所有年份
+Год неизвестен	Unknown year	年份未知
+Свернуть релиз	Collapse release	折叠发行作品
+Раскрыть релиз	Expand release	展开发行作品
+Сменить форму аватара	Change avatar shape	更换头像形状
+Свернуть фото в аватар	Return photo to avatar	将照片缩回头像
+Развернуть фото на фон	Use photo as background	将照片展开为背景

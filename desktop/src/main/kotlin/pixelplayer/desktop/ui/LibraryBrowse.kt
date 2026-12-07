@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -71,7 +72,7 @@ internal fun BrowseRail(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type != PointerEventType.Scroll) continue
+                        if (event.type != PointerEventType.Scroll || !event.keyboardModifiers.isShiftPressed) continue
                         val change = event.changes.firstOrNull() ?: continue
                         val delta = change.scrollDelta
                         val canMove = if (delta.y > 0f) scroll.canScrollForward else scroll.canScrollBackward

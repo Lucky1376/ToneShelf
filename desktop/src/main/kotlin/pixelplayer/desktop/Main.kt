@@ -1,5 +1,6 @@
 package pixelplayer.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.Window
@@ -29,13 +32,22 @@ import androidx.compose.ui.window.rememberWindowState
 import pixelplayer.desktop.ui.PixelPlayerApp
 import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
+import pixelplayer.desktop.ui.pixelColorScheme
 import pixelplayer.desktop.ui.warmInitialCovers
 import pixelplayer.desktop.platform.WindowsMediaSession
+import pixelplayer.desktop.platform.SingleInstance
+import pixelplayer.desktop.platform.TrayColors
 import pixelplayer.desktop.platform.WindowsTray
+import pixelplayer.desktop.platform.allowWindowActivation
+import pixelplayer.desktop.platform.activateWindow
 import pixelplayer.desktop.platform.WindowsWindowChrome
+import java.awt.Color
 import java.awt.Dimension
 import java.awt.Frame
 import java.awt.event.WindowEvent
+import java.nio.file.Files
+import java.nio.file.Path as FilePath
+import javax.swing.JOptionPane
 import kotlin.io.path.Path
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
@@ -44,21 +56,37 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
 
 fun main(args: Array<String>) {
-    val profile = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
-        ?: defaultProfile(Path(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home")))
-    val absoluteProfile = profile.toAbsolutePath().normalize()
+    val profileOverride = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
+    val dataHome = Path(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"))
+    val profile = (profileOverride ?: dataHome.resolve(BuildInfo.NAME)).toAbsolutePath().normalize()
     val initialInput = args.firstOrNull { !it.startsWith("--") }?.let(::Path)
+    when (val instance = SingleInstance.open(profile, initialInput, ::allowWindowActivation)) {
+        SingleInstance.Activated -> return
+        SingleInstance.Unreachable -> {
+            useAppLanguage(PreferencesStore(profile.resolve("preferences.json")).read().language)
+            JOptionPane.showMessageDialog(null, tr("ToneShelf уже открыт."), BuildInfo.NAME, JOptionPane.INFORMATION_MESSAGE)
+        }
+        is SingleInstance.Primary -> instance.use {
+            if (profileOverride == null) defaultProfile(dataHome)
+            runPlayer(profile, initialInput, instance)
+        }
+    }
+}
+
+private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instance: SingleInstance.Primary) {
     val startup = PreferencesStore(absoluteProfile.resolve("preferences.json")).read()
     useAppLanguage(startup.language)
     val geometryStore = WindowGeometryStore(absoluteProfile.resolve("window.json"))
     val saved = geometryStore.load()
-    application {
+    application(exitProcessOnExit = false) {
     val model = remember { PlayerModel(absoluteProfile, initialInput) }
     val placement = remember { runCatching { WindowPlacement.valueOf(saved.placement) }.getOrDefault(WindowPlacement.Floating) }
     val windowState = rememberWindowState(
@@ -78,6 +106,28 @@ fun main(args: Array<String>) {
     val minimizeBehavior by remember(model) {
         model.state.map { it.appearance.minimizeBehavior }.distinctUntilChanged()
     }.collectAsState(startup.appearance.minimizeBehavior)
+    val chromeAppearance by remember(model) {
+        model.state.map { it.dark to it.appearance.activeCustomAccentRgb }.distinctUntilChanged()
+    }.collectAsState(startup.theme to startup.appearance.activeCustomAccentRgb)
+    val dark = chromeAppearance.first ?: isSystemInDarkTheme()
+    val chromeColors = remember(dark, chromeAppearance.second) { pixelColorScheme(dark, null, chromeAppearance.second) }
+    val trayColors = remember(chromeColors) {
+        TrayColors(
+            surface = Color(chromeColors.surfaceContainerHigh.toArgb(), true),
+            border = Color(chromeColors.outlineVariant.toArgb(), true),
+            text = Color(chromeColors.onSurface.toArgb(), true),
+            hover = Color(chromeColors.surfaceContainerHighest.toArgb(), true),
+            primary = Color(chromeColors.primary.toArgb(), true),
+            error = Color(chromeColors.error.toArgb(), true),
+        )
+    }
+    SideEffect {
+        windowChrome?.setPalette(
+            chromeColors.surfaceContainer.luminance() < .5f,
+            chromeColors.surfaceContainer.toArgb(), chromeColors.outlineVariant.toArgb(), chromeColors.onSurface.toArgb(),
+        )
+        tray?.colors = trayColors
+    }
     LaunchedEffect(windowState.isMinimized, minimizeBehavior, tray) {
         if (windowState.isMinimized && !hiddenToTray && minimizeBehavior == MinimizeBehavior.TRAY) {
             hiddenToTray = tray?.show() == true
@@ -172,6 +222,26 @@ fun main(args: Array<String>) {
             }
         },
     ) {
+        fun restoreWindow() {
+            hiddenToTray = false
+            windowState.isMinimized = false
+            window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+            window.isVisible = true
+            activateWindow(window)
+            tray?.close()
+        }
+        LaunchedEffect(window) {
+            for (activation in instance.activations) {
+                restoreWindow()
+                if (activation.input == null) {
+                    model.showAlreadyOpenNotice()
+                } else {
+                    model.startupReady.first { it }
+                    val directory = withContext(Dispatchers.IO) { Files.isDirectory(activation.input) }
+                    if (directory) model.addFolder(activation.input) else model.openFile(activation.input)
+                }
+            }
+        }
         DisposableEffect(window) {
             window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
             val media = WindowsMediaSession(model, window)
@@ -181,17 +251,8 @@ fun main(args: Array<String>) {
                 onNavigate = { navigationEvents.tryEmit(it) },
             )
             windowChrome = chrome
-            val windowTray = WindowsTray(iconImage, BuildInfo.NAME, restore = {
-                if (hiddenToTray) {
-                    hiddenToTray = false
-                    windowState.isMinimized = false
-                    window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
-                    window.isVisible = true
-                    window.toFront()
-                    window.requestFocus()
-                    tray?.close()
-                }
-            }, exit = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) })
+            val windowTray = WindowsTray(iconImage, BuildInfo.NAME, trayColors, restore = ::restoreWindow,
+                exit = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) })
             tray = windowTray
             onDispose {
                 windowTray.close()
@@ -202,7 +263,7 @@ fun main(args: Array<String>) {
         Column(Modifier.fillMaxSize()) {
             if (drawTitleBar && !fullscreen) {
                 val maximized = windowState.placement == WindowPlacement.Maximized
-                DesktopTitleBar(maximized, maximizeHovered,
+                DesktopTitleBar(maximized, maximizeHovered, chromeColors,
                     onMinimize = { windowState.isMinimized = true },
                     onMaximize = { windowState.placement = if (maximized) WindowPlacement.Floating else WindowPlacement.Maximized },
                     onClose = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) },

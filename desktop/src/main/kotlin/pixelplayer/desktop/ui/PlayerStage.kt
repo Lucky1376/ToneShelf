@@ -88,59 +88,53 @@ internal fun PlayerStage(
     val appearance = state.appearance
     val changingShape = rememberPlayerArtworkShape(appearance.artworkShape, appearance.artworkCornerRadiusDp.dp,
         appearance.artworkPetalCount, compact = liveStage != Stage.Now)
-    Surface(
-        modifier = modifier.fillMaxSize().clipToBounds(), shape = LargeCorner,
-        color = if (current != null) colors.primaryContainer else colors.surfaceContainerLow,
-        contentColor = if (current != null) colors.onPrimaryContainer else colors.onSurface,
-    ) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                AnimatedVisibility(
-                    liveStage != Stage.Now,
-                    enter = if (animated) expandHorizontally(spatialMotion(true)) + fadeIn() else EnterTransition.None,
-                    exit = if (animated) shrinkHorizontally(spatialMotion(true)) + fadeOut() else ExitTransition.None,
+    Column(modifier.fillMaxSize().clipToBounds()) {
+        PlaybackCapsule(state, model, liveStage, onStage, editTrack)
+        Surface(
+            modifier = Modifier.fillMaxWidth().weight(1f), shape = LargeCorner,
+            color = if (current != null) colors.primaryContainer else colors.surfaceContainerLow,
+            contentColor = if (current != null) colors.onPrimaryContainer else colors.onSurface,
+        ) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    ToolIcon(Glyph.Back, tr("Сейчас играет"), Modifier.size(36.dp), tint = LocalContentColor.current) { onStage(Stage.Now) }
+                    AnimatedVisibility(
+                        liveStage != Stage.Now,
+                        enter = if (animated) expandHorizontally(spatialMotion(true)) + fadeIn() else EnterTransition.None,
+                        exit = if (animated) shrinkHorizontally(spatialMotion(true)) + fadeOut() else ExitTransition.None,
+                    ) {
+                        ToolIcon(Glyph.Back, tr("Сейчас играет"), Modifier.size(36.dp), tint = LocalContentColor.current) { onStage(Stage.Now) }
+                    }
+                    AnimatedContent(
+                        liveStage, Modifier.weight(1f).padding(start = 4.dp),
+                        transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) }, label = "Player stage title",
+                    ) { target ->
+                        Text(
+                            when (target) { Stage.Now -> tr("Сейчас играет"); Stage.Lyrics -> tr("Текст"); Stage.Queue -> tr("Очередь") },
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                AnimatedContent(
-                    liveStage, Modifier.weight(1f).padding(start = 4.dp),
-                    transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) }, label = "Player stage title",
-                ) { target ->
-                    Text(
-                        when (target) { Stage.Now -> tr("Сейчас играет"); Stage.Lyrics -> tr("Текст"); Stage.Queue -> tr("Очередь") },
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (liveStage == Stage.Now && current != null && state.serverTracks.none { it.path == current.path }) {
-                    ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(37.dp), tint = LocalContentColor.current) { editTrack(current) }
-                }
-                ToolIcon(Glyph.Lyrics, tr("Текст песни"), Modifier.size(37.dp), tint = LocalContentColor.current, enabled = current != null) {
-                    onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics)
-                }
-                ToolIcon(Glyph.Queue, tr("Очередь"), Modifier.size(37.dp), tint = LocalContentColor.current) {
-                    onStage(if (stage == Stage.Queue) Stage.Now else Stage.Queue)
-                }
-            }
-            SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                AnimatedContent(
-                    liveStage,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) },
-                    label = "Player and lyrics",
-                ) { route ->
-                    val artworkModifier = if (current != null && animated) Modifier.sharedElement(
-                        sharedContentState = rememberSharedContentState("player-artwork"),
-                        animatedVisibilityScope = this@AnimatedContent,
-                        boundsTransform = BoundsTransform { _, _ -> spatialMotion(true) },
-                        clipInOverlayDuringTransition = OverlayClip(LargeCorner),
-                    ) else Modifier
-                    when (route) {
-                        Stage.Now -> NowPlayingBody(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
-                        Stage.Lyrics -> LyricsPane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
-                        Stage.Queue -> QueuePane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
+                SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    AnimatedContent(
+                        liveStage,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) },
+                        label = "Player and lyrics",
+                    ) { route ->
+                        val artworkModifier = if (current != null && animated) Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState("player-artwork"),
+                            animatedVisibilityScope = this@AnimatedContent,
+                            boundsTransform = BoundsTransform { _, _ -> spatialMotion(true) },
+                            clipInOverlayDuringTransition = OverlayClip(LargeCorner),
+                        ) else Modifier
+                        when (route) {
+                            Stage.Now -> NowPlayingBody(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
+                            Stage.Lyrics -> LyricsPane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
+                            Stage.Queue -> QueuePane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
+                        }
                     }
                 }
             }
@@ -270,9 +264,9 @@ internal fun TrackLabel(
                 .padding(horizontal = 4.dp, vertical = 2.dp),
                 style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
                 color = LocalContentColor.current.copy(alpha = .80f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DropdownMenu(chooser, { chooser = false }) {
+            PlayerMenu(chooser, { chooser = false }) {
                 artists.forEach { artist ->
-                    DropdownMenuItem(text = { Text(artist.name) }, onClick = {
+                    PlayerMenuItem(text = { Text(artist.name) }, onClick = {
                         chooser = false
                         openArtist(artist.key)
                     })
@@ -340,15 +334,26 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    DropdownMenu(open, { open = false }) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(tr("Формат {0}", codec), style = MaterialTheme.typography.titleSmall)
-                            listOfNotNull(rate, depth, bitrate,
-                                info.channels.takeIf { it > 0 }?.let { tr("Каналы · {0}", it) },
-                                info.sizeBytes.takeIf { it > 0 }?.let {
-                                    String.format(currentLocale, tr("%.2f МБ"), it / 1_000_000.0)
-                                },
-                            ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        PlayerMenu(open, { open = false }) {
+                            Column(Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(30.dp).background(colors.secondaryContainer, CircleShape),
+                                        contentAlignment = Alignment.Center) {
+                                        PixelIcon(Glyph.Music, null, Modifier.size(16.dp), colors.onSecondaryContainer)
+                                    }
+                                    Text(tr("Формат {0}", codec), style = MaterialTheme.typography.titleSmall)
+                                }
+                                Column(Modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainer)
+                                    .padding(horizontal = 11.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOfNotNull(rate, depth, bitrate,
+                                        info.channels.takeIf { it > 0 }?.let { tr("Каналы · {0}", it) },
+                                        info.sizeBytes.takeIf { it > 0 }?.let {
+                                            String.format(currentLocale, tr("%.2f МБ"), it / 1_000_000.0)
+                                        },
+                                    ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                                }
                         }
                     }
                 }
@@ -411,11 +416,11 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
         StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f)) { track?.let(model::toggleFavorite) }
         Box(Modifier.weight(1f)) {
             StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth()) { sleepMenu = true }
-            DropdownMenu(sleepMenu, { sleepMenu = false }) {
+            PlayerMenu(sleepMenu, { sleepMenu = false }) {
                 listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                    DropdownMenuItem(text = { Text(tr("{0} мин", minutes)) }, onClick = { sleepMenu = false; model.setSleep(minutes) })
+                    PlayerMenuItem(text = { Text(tr("{0} мин", minutes)) }, onClick = { sleepMenu = false; model.setSleep(minutes) })
                 }
-                if (state.sleepAt != null) DropdownMenuItem(text = { Text(tr("Отключить таймер")) }, onClick = {
+                if (state.sleepAt != null) PlayerMenuItem(text = { Text(tr("Отключить таймер")) }, onClick = {
                     sleepMenu = false
                     model.setSleep(null)
                 })
@@ -437,7 +442,9 @@ private fun StageToggle(glyph: Glyph, label: String, selected: Boolean, modifier
 internal fun VolumeControl(state: PlayerState, model: PlayerModel, compact: Boolean) {
     Row(Modifier.fillMaxWidth().height(if (compact) 33.dp else 39.dp), verticalAlignment = Alignment.CenterVertically) {
         val color = LocalContentColor.current
-        AudioOutputPicker(model, compact = true)
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            PixelIcon(Glyph.Volume, null, Modifier.size(17.dp), color)
+        }
         Slider(
             state.volume, model::setVolume,
             Modifier.weight(1f).semantics { contentDescription = tr("Громкость") }.padding(horizontal = 7.dp),
@@ -575,12 +582,12 @@ private fun LyricsPane(
             Spacer(Modifier.weight(1f))
             Box {
                 ToolIcon(Glyph.More, tr("Действия с текстом"), Modifier.size(36.dp), tint = color) { controlsOpen = true }
-                DropdownMenu(controlsOpen, { controlsOpen = false }) {
-                    DropdownMenuItem(text = { Text(tr("Редактировать текст")) }, onClick = { controlsOpen = false; edit = true })
+                PlayerMenu(controlsOpen, { controlsOpen = false }) {
+                    PlayerMenuItem(text = { Text(tr("Редактировать текст")) }, onClick = { controlsOpen = false; edit = true })
                     if (state.lyricsOnline) {
-                        DropdownMenuItem(text = { Text(tr("Найти текст в LRCLIB")) }, onClick = { controlsOpen = false; search = true })
+                        PlayerMenuItem(text = { Text(tr("Найти текст в LRCLIB")) }, onClick = { controlsOpen = false; search = true })
                     }
-                    DropdownMenuItem(
+                    PlayerMenuItem(
                         text = { Text(tr("Настроить синхронизацию")) }, enabled = indexes.isNotEmpty(),
                         onClick = { controlsOpen = false; adjustTiming = true },
                     )
