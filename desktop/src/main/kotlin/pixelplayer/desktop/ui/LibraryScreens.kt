@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
+import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.library.AlbumGroup
@@ -124,7 +125,8 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
     val current = state.current
     val playing = state.audio.playing
     val populated = state.tracks.isNotEmpty()
-    val cover = rememberArtwork(model, artTrack, size = ArtworkSize.CARD)
+    val cover = rememberArtwork(model, artTrack, size = ArtworkSize.CARD,
+        quality = if (current != null) ArtworkQuality.ORIGINAL else LocalArtworkQuality.current)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(38.dp)).background(colors.primaryContainer)) {
         val wide = maxWidth >= 500.dp
         val artwork = (maxWidth * (if (wide) .37f else .39f)).coerceIn(106.dp, 238.dp)

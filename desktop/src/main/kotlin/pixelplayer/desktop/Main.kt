@@ -213,7 +213,7 @@ fun main(args: Array<String>) {
                             navigationEvents = navigationEvents)
                     }
                 }
-                if (showSplash) PixelTheme(startup.theme, null) {
+                if (showSplash) PixelTheme(startup.theme, null, startup.appearance.activeCustomAccentRgb) {
                     DesktopSplash(startup.theme, startup.appearance.animations, contentReady,
                         onEntranceFinished = { splashEntranceDone = true }, onFinished = { showSplash = false })
                 }

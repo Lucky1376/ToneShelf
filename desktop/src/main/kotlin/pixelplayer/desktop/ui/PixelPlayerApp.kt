@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import pixelplayer.desktop.BuildInfo
+import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.PlayerAlignment
@@ -68,9 +69,10 @@ fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
+    val showLargeCover = fullscreen || playerOnly || windowUsesDock
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
-        quality = state.appearance.artworkQuality,
-        size = if (fullscreen || playerOnly || windowUsesDock) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
+        quality = if (showLargeCover) ArtworkQuality.ORIGINAL else state.appearance.artworkQuality,
+        size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
     val searchFocus = remember { FocusRequester() }
@@ -143,12 +145,12 @@ fun PixelPlayerApp(
         LocalPixelMotion provides animated,
     ) {
         if (fullscreen) {
-            PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }) {
+            PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
                 ImmersivePlayer(state, model, cover, onExitFullscreen)
             }
             return@CompositionLocalProvider
         }
-        PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }) {
+        PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
         Surface(
             Modifier.fillMaxSize().onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

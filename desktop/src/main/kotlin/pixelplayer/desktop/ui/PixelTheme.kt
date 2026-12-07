@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -17,6 +18,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -30,11 +32,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
+import kotlin.math.abs
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.library.Track
@@ -104,7 +108,7 @@ internal suspend fun warmInitialCovers(model: PlayerModel) = kotlinx.coroutines.
     val snapshot = model.state.value
     snapshot.current?.let { track ->
         async {
-            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.HERO, snapshot.appearance.artworkQuality))
+            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.HERO, ArtworkQuality.ORIGINAL))
         }
     }
     snapshot.tracks.take(8).map { track ->
@@ -150,19 +154,27 @@ internal fun Cover(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, content: @Composable () -> Unit) {
-    val dark = darkOverride ?: isSystemInDarkTheme()
-    val key = hue ?: 44f
+internal fun pixelColorScheme(dark: Boolean, coverHue: Float?, customAccentRgb: Int?): ColorScheme {
+    val custom = customAccentRgb?.let { Color(it or 0xFF000000.toInt()) }
+    val hue = customAccentRgb?.let {
+        java.awt.Color.RGBtoHSB(it shr 16 and 255, it shr 8 and 255, it and 255, null)[0] * 360f
+    } ?: coverHue ?: 44f
+    val saturationScale = if (custom == null) 1f else {
+        val highest = maxOf(custom.red, custom.green, custom.blue)
+        val lowest = minOf(custom.red, custom.green, custom.blue)
+        if (highest == lowest) 0f else (highest - lowest) / (1f - abs(highest + lowest - 1f))
+    }
     fun hsl(saturation: Float, lightness: Float, offset: Float = 0f) =
-        Color.hsl((key + offset + 360f) % 360f, saturation, lightness)
-    val animatedPrimary by animateColorAsState(hsl(if (dark) .74f else .66f, if (dark) .74f else .29f), tween(350), label = "Album primary")
-    val animatedPlayer by animateColorAsState(hsl(.43f, if (dark) .22f else .85f), tween(350), label = "Album surface")
-    val scheme = if (dark) {
+        Color.hsl((hue + offset + 360f) % 360f, (saturation * saturationScale).coerceIn(0f, 1f), lightness)
+    val lightPrimary = hsl(.66f, .29f)
+    val primary = if (dark) hsl(.74f, .74f)
+        else if (lightPrimary.luminance() > .175f) hsl(.66f, .26f)
+        else lightPrimary
+    val player = hsl(.43f, if (dark) .22f else .85f)
+    return if (dark) {
         darkColorScheme(
-            primary = animatedPrimary, onPrimary = hsl(.78f, .13f),
-            primaryContainer = animatedPlayer, onPrimaryContainer = hsl(.72f, .90f),
+            primary = primary, onPrimary = hsl(.78f, .13f),
+            primaryContainer = player, onPrimaryContainer = hsl(.72f, .90f),
             secondary = hsl(.30f, .73f, 39f), onSecondary = hsl(.37f, .13f, 39f),
             secondaryContainer = hsl(.19f, .23f, 25f), onSecondaryContainer = hsl(.34f, .86f, 25f),
             tertiary = hsl(.40f, .73f, 137f), onTertiary = hsl(.47f, .13f, 137f),
@@ -177,7 +189,7 @@ internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, content: @Composabl
         )
     } else {
         lightColorScheme(
-            primary = animatedPrimary, onPrimary = Color.White, primaryContainer = animatedPlayer,
+            primary = primary, onPrimary = Color.White, primaryContainer = player,
             onPrimaryContainer = hsl(.68f, .15f), secondary = hsl(.29f, .32f, 39f),
             secondaryContainer = hsl(.24f, .87f, 25f), onSecondaryContainer = hsl(.38f, .19f, 25f),
             tertiary = hsl(.51f, .32f, 137f), tertiaryContainer = hsl(.36f, .83f, 137f),
@@ -190,6 +202,18 @@ internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, content: @Composabl
             surfaceVariant = hsl(.24f, .84f), onSurfaceVariant = hsl(.14f, .32f),
             outline = hsl(.12f, .50f), outlineVariant = hsl(.13f, .73f),
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, customAccentRgb: Int? = null, content: @Composable () -> Unit) {
+    val dark = darkOverride ?: isSystemInDarkTheme()
+    val target = remember(dark, hue, customAccentRgb) { pixelColorScheme(dark, hue, customAccentRgb) }
+    val scheme = key(dark) {
+        val primary by animateColorAsState(target.primary, tween(350), label = "Accent color")
+        val player by animateColorAsState(target.primaryContainer, tween(350), label = "Player surface")
+        target.copy(primary = primary, primaryContainer = player)
     }
     val typography = remember {
         val standard = Typography()

@@ -180,7 +180,7 @@ internal fun SettingsPage(state: PlayerState, model: PlayerModel, resetKey: Int 
                                 state.appearance.artworkQuality,
                             ) { model.setAppearance(state.appearance.copy(artworkQuality = it)) }
                             Text(
-                                "Для всей медиатеки и плеера. «Минимум» уменьшает изображения, «Оригинал» сохраняет больше деталей.",
+                                "Качество обложек в медиатеке. В большом плеере и блоке «Сейчас играет» используются оригиналы.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -306,6 +306,20 @@ private fun AppearanceOptions(
     onPreview: (AppearanceSettings) -> Unit,
 ) {
     val settings = state.appearance
+    SettingsCard("Тема") {
+        OptionRow(listOf(null to "Системная", false to "Светлая", true to "Тёмная"), state.dark, model::setTheme)
+        Text("Акцент", style = MaterialTheme.typography.titleSmall)
+        OptionRow(listOf(true to "Из обложки", false to "Свой цвет"), settings.albumColors) {
+            model.setAppearance(settings.copy(albumColors = it))
+        }
+        if (!settings.albumColors) {
+            AccentPalette(settings.customAccentRgb) { model.setAppearance(settings.copy(customAccentRgb = it)) }
+        }
+        SettingsSwitch("Анимация", "Анимировать переходы, кнопки и шкалу воспроизведения.", settings.animations) {
+            model.setAppearance(settings.copy(animations = it))
+        }
+    }
+    Spacer(Modifier.height(9.dp))
     SettingsCard("Сворачивание окна") {
         OptionRow(
             listOf(MinimizeBehavior.TASKBAR to "На панель задач", MinimizeBehavior.TRAY to "В трей"),
@@ -370,16 +384,6 @@ private fun AppearanceOptions(
             ))
         }) {
             Text("Сбросить оформление")
-        }
-    }
-    Spacer(Modifier.height(9.dp))
-    SettingsCard("Тема") {
-        OptionRow(listOf(null to "Системная", false to "Светлая", true to "Тёмная"), state.dark, model::setTheme)
-        SettingsSwitch("Цвета альбома", "Использовать цвета обложки в интерфейсе.", settings.albumColors) {
-            model.setAppearance(settings.copy(albumColors = it))
-        }
-        SettingsSwitch("Анимация", "Анимировать переходы, кнопки и шкалу воспроизведения.", settings.animations) {
-            model.setAppearance(settings.copy(animations = it))
         }
     }
 }
