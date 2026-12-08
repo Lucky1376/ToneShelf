@@ -3,9 +3,13 @@ package pixelplayer.desktop.audio
 import pixelplayer.desktop.i18n.tr
 
 import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
 import javax.sound.sampled.LineUnavailableException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -93,6 +97,39 @@ class AudioEngine internal constructor(
         mutableState.value = AudioState()
         mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
         monitor.notifyAll()
+    }
+
+    internal fun replaceAudioFile(file: Path, replace: () -> Unit) {
+        try {
+            replace()
+        } catch (failure: FileSystemException) {
+            synchronized(monitor) {
+                val session = active ?: throw failure
+                val audio = mutableState.value
+                val source = audio.source ?: throw failure
+                val next = session.next?.source
+                if (!file.matchesSource(source) && !file.matchesSource(next) && !session.uses(file)) throw failure
+                val decoders = session.terminate()
+                active = null
+                mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
+                monitor.notifyAll()
+                try {
+                    if (decoders.any { !it.waitFor(1, TimeUnit.SECONDS) }) throw failure
+                    // Windows can briefly retain file handles after the decoder exits.
+                    repeat(4) {
+                        try {
+                            replace()
+                            return
+                        } catch (_: AccessDeniedException) {
+                            Thread.sleep(75)
+                        }
+                    }
+                    replace()
+                } finally {
+                    if (audio.playing) launch(source, audio.positionMs, true, next, audio.durationMs)
+                }
+            }
+        }
     }
 
     /** Endpoint enumeration runs on the caller's background thread. */
@@ -378,13 +415,16 @@ class AudioEngine internal constructor(
     ) : AutoCloseable {
         @Volatile var cancelled = false
             private set
-        private val decodes = mutableSetOf<DecodeResources>()
+        private val decodes = mutableMapOf<DecodeResources, String>()
 
         @Synchronized
-        fun resources(): DecodeResources {
+        fun resources(source: String): DecodeResources {
             if (cancelled) throw InterruptedException()
-            return DecodeResources().also(decodes::add)
+            return DecodeResources().also { decodes[it] = source }
         }
+
+        @Synchronized
+        fun uses(file: Path): Boolean = decodes.values.any { file.matchesSource(it) }
 
         @Synchronized
         fun release(resources: DecodeResources) {
@@ -394,14 +434,20 @@ class AudioEngine internal constructor(
 
         @Synchronized
         override fun close() {
+            terminate()
+        }
+
+        @Synchronized
+        fun terminate(): List<Process> {
             cancelled = true
-            decodes.forEach(DecodeResources::close)
+            val processes = decodes.keys.flatMap(DecodeResources::terminate)
             decodes.clear()
+            return processes
         }
     }
 
     private inner class Track(private val session: Session, val source: String, val offsetMs: Long) : AutoCloseable {
-        private val resources = session.resources()
+        private val resources = session.resources(source)
         private val pcm = PcmBuffer()
         @Volatile var durationMs = 0L
             private set
@@ -460,3 +506,6 @@ class AudioEngine internal constructor(
         fun daemonThread(name: String) = ThreadFactory { work -> Thread(work, name).apply { isDaemon = true } }
     }
 }
+
+private fun Path.matchesSource(source: String?): Boolean =
+    source != null && runCatching { this == Path.of(source).toAbsolutePath().normalize() }.getOrDefault(false)

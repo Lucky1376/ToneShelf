@@ -5,9 +5,16 @@ import java.nio.ByteOrder
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.bytedeco.ffmpeg.ffmpeg
+import org.bytedeco.javacpp.Loader
+import pixelplayer.desktop.library.LyricsLocation
+import pixelplayer.desktop.library.MusicLibrary
 
 class FfmpegDecoderTest {
     @Test
@@ -38,6 +45,58 @@ class FfmpegDecoderTest {
         } finally {
             deleteFixture(file)
             Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun `removing embedded lyrics works while Windows FFmpeg holds the FLAC`() {
+        if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        val directory = Files.createTempDirectory("pixelplayer-audio-")
+        val file = directory.resolve("playing.flac")
+        val writing = CountDownLatch(1)
+        val releaseOutput = CountDownLatch(1)
+        val output = object : PcmOutput {
+            override val playedFrames = 0L
+            override fun start() = Unit
+            override fun pause() = Unit
+            override fun close() = Unit
+            override fun write(buffer: ByteArray, count: Int) {
+                writing.countDown()
+                check(releaseOutput.await(10, TimeUnit.SECONDS))
+            }
+        }
+        try {
+            val encoder = ProcessBuilder(
+                Loader.load(ffmpeg::class.java), "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc",
+                "-t", "20", file.toString(),
+            ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            try {
+                assertTrue(encoder.waitFor(5, TimeUnit.SECONDS))
+                assertEquals(0, encoder.exitValue())
+            } finally {
+                if (encoder.isAlive) encoder.destroyForcibly()
+            }
+            AudioEngine(FfmpegDecoder()) { output }.use { engine ->
+                MusicLibrary(directory.resolve("profile"), engine::replaceAudioFile).use { library ->
+                    val track = library.readTrack(file)
+                    library.embedLyrics(track, "Embedded lyric")
+                    engine.play(track.path, 2_000)
+                    try {
+                        assertTrue(writing.await(5, TimeUnit.SECONDS))
+                        library.removeLyrics(track, setOf(LyricsLocation.AUDIO_FILE))
+                        assertNull(library.lyrics(track))
+                        assertEquals(track.path, engine.state.value.source)
+                        assertEquals(2_000L, engine.state.value.positionMs)
+                        assertTrue(engine.state.value.playing)
+                    } finally {
+                        releaseOutput.countDown()
+                    }
+                }
+            }
+        } finally {
+            Files.walk(directory).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach(::deleteFixture)
+            }
         }
     }
 

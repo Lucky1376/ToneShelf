@@ -28,6 +28,7 @@ import pixelplayer.desktop.audio.AudioEngine
 import pixelplayer.desktop.audio.AudioEvent
 import pixelplayer.desktop.audio.AudioState
 import pixelplayer.desktop.library.MusicLibrary
+import pixelplayer.desktop.library.LyricsLocation
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackEdits
 import pixelplayer.desktop.library.parseLyrics
@@ -66,7 +67,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Swing)
     private val disk = Dispatchers.IO.limitedParallelism(1)
-    private val library by lazy { MusicLibrary(dataDir) }
+    private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
     private fun aiSecret(provider: AiProvider) = WindowsSecret(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
@@ -188,6 +189,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         queue.start(track.path, context.map(Track::path), shuffle)
         mutable.update { it.copy(shuffle = shuffle) }
         startKnown(track.path)
+    }
+
+    internal fun playCollection(tracks: List<Track>, shuffle: Boolean = false) {
+        val first = tracks.firstOrNull() ?: return
+        play(if (shuffle) tracks.random() else first, tracks, shuffle)
     }
 
     fun togglePlayback() {
@@ -418,7 +424,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal fun playPlaylist(id: Long, shuffle: Boolean) = libraryAction {
         val tracks = tracksInPlaylist(id)
-        tracks.firstOrNull()?.let { play(if (shuffle) tracks.random() else it, tracks, shuffle) }
+        playCollection(tracks, shuffle)
     }
 
     fun importPlaylist(path: Path) = libraryAction {
@@ -736,8 +742,25 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 
-    suspend fun canEmbedLyrics(track: Track): Boolean =
-        track.path !in remote && withContext(disk) { library.canEmbedLyrics(track) }
+    internal suspend fun lyricsFileWriteRestriction(track: Track): String? {
+        val source = lyricsSource(track)
+        return withContext(disk) { library.lyricsFileWriteRestriction(source) }
+    }
+
+    internal suspend fun removableLyrics(track: Track): Set<LyricsLocation> {
+        val source = lyricsSource(track)
+        return withContext(disk) { library.removableLyrics(source) }
+    }
+
+    internal suspend fun removeLyrics(track: Track, locations: Set<LyricsLocation>) {
+        val source = lyricsSource(track)
+        val remaining = withContext(disk) {
+            library.removeLyrics(source, locations)
+            library.lyrics(source).orEmpty()
+        }
+        if (ui.current?.path == track.path) showLyrics(remaining)
+        notify(tr("Текст удалён."))
+    }
 
     suspend fun storeSearchedLyrics(track: Track, text: String, embed: Boolean) {
         val source = lyricsSource(track)

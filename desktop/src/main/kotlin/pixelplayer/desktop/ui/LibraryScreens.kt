@@ -187,7 +187,7 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
             Button(onClick = {
                 when {
                     current != null -> model.togglePlayback()
-                    populated -> state.tracks.shuffled().let { model.play(it.first(), it) }
+                    populated -> model.playCollection(state.tracks, shuffle = true)
                     else -> selectFolder()?.let(model::addFolder)
                 }
             }) {
@@ -503,7 +503,7 @@ internal fun LibraryPage(
                 }
                 if (tracks.isNotEmpty()) {
                     FilledTonalButton(
-                        onClick = { tracks.shuffled().let { model.play(it.first(), it) } },
+                        onClick = { model.playCollection(tracks, shuffle = true) },
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.tertiaryContainer),
                     ) {
                         PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
@@ -783,12 +783,12 @@ private fun DetailHeader(
                         color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { tracks.firstOrNull()?.let { model.play(it, tracks) } }) {
+                        Button(onClick = { model.playCollection(tracks) }) {
                             PixelIcon(Glyph.Play, null, Modifier.size(19.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(tr("Играть"))
                         }
-                        FilledTonalIconButton(onClick = { tracks.shuffled().let { it.firstOrNull()?.let { song -> model.play(song, it) } } }) {
+                        FilledTonalIconButton(onClick = { model.playCollection(tracks, shuffle = true) }) {
                             PixelIcon(Glyph.Shuffle, tr("Перемешать"))
                         }
                     }

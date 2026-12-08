@@ -68,4 +68,14 @@ class PlaybackQueueTest {
         queue.setShuffle(false)
         assertEquals(listOf("C", "D", "E"), queue.upcoming)
     }
+
+    @Test
+    fun startingAnOrderedCollectionReplacesThePreviousShuffledQueue() {
+        val queue = PlaybackQueue<String>(Random(19))
+        queue.start("B", listOf("A", "B", "C", "D"), shuffle = true)
+        queue.start("E", listOf("E", "F", "G", "H"), shuffle = false)
+        assertEquals("E", queue.current)
+        assertEquals(listOf("F", "G", "H"), queue.upcoming)
+        assertEquals("F", queue.advance())
+    }
 }

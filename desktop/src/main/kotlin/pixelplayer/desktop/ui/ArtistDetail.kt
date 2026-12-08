@@ -336,7 +336,7 @@ private fun ArtistReleaseCard(
             onClick = {
                 val latest = model.state.value
                 if (release.playback(latest.current?.path, latest.audio.playing) == ReleasePlayback.Start) {
-                    release.tracks.firstOrNull()?.let { model.play(it, release.tracks) }
+                    model.playCollection(release.tracks)
                 } else {
                     model.togglePlayback()
                 }

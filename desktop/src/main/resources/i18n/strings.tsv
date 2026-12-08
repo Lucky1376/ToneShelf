@@ -397,6 +397,9 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Теги трека	Track tags	曲目标签
 Текст	Lyrics	歌词
 Текст записан в аудиофайл	Lyrics written to the audio file	歌词已写入音频文件
+Аудиофайл недоступен.	The audio file is unavailable.	音频文件不可用。
+ToneShelf пока не записывает теги в файлы {0}.	ToneShelf cannot write tags to {0} files yet.	ToneShelf 暂不支持写入 {0} 文件的标签。
+Нет прав на запись в аудиофайл.	The audio file is not writable.	没有权限写入音频文件。
 Текст недоступен	Lyrics unavailable	歌词不可用
 Текст песни	Lyrics	歌词
 Текст песни или LRC с временными метками	Lyrics or LRC with timestamps	带时间戳的歌词或 LRC
@@ -446,6 +449,15 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Усиливать размытие вдали	Blur distant lines more	增强远处歌词的模糊效果
 Строк до усиления размытия	Lines before blur increases	增强模糊前的行数
 Инструментальный фрагмент	Instrumental passage	伴奏片段
+Удалить текст	Delete lyrics	删除歌词
+Из плеера	From player	从播放器中删除
+Из тегов аудиофайла	From audio file tags	从音频文件标签中删除
+Нет сохранённого текста, который можно удалить.	There are no saved lyrics to delete.	没有可删除的已保存歌词。
+Не удалось удалить текст из аудиофайла.	Could not delete lyrics from the audio file.	无法从音频文件中删除歌词。
+Не удалось удалить текст.	Could not delete lyrics.	无法删除歌词。
+Текст удалён.	Lyrics deleted.	歌词已删除。
+Не удалось заменить аудиофайл. Проверь права на запись и закрой другие программы, которые используют этот файл.	Could not replace the audio file. Check write permissions and close other apps that use it.	无法替换音频文件。请检查写入权限并关闭正在使用该文件的其他应用。
+Удалить	Delete	删除
 Фото исполнителя	Photo of the artist	艺术家的照片
 Хип-хоп	Hip-hop	嘻哈
 Цвета альбома	Album colors	相册颜色

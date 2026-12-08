@@ -23,8 +23,13 @@ import java.util.UUID
 import kotlin.io.path.extension
 import kotlin.io.path.nameWithoutExtension
 
+internal enum class LyricsLocation { PLAYER, AUDIO_FILE }
+
 /** Persistent library and user data. Call disk operations from a background dispatcher. */
-class MusicLibrary(dataDir: Path) : AutoCloseable {
+class MusicLibrary(
+    dataDir: Path,
+    private val replaceAudioFile: (Path, () -> Unit) -> Unit = { _, replace -> replace() },
+) : AutoCloseable {
     private val profile = Files.createDirectories(dataDir).toRealPath()
     private val database = profile.resolve("library.sqlite")
     private val db = DriverManager.getConnection("jdbc:sqlite:$database")
@@ -159,9 +164,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     }
 
     fun lyrics(track: Track): String? {
-        val edited = synchronized(this) {
-            query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
-        }
+        val edited = savedLyrics(track)
         if (edited != null) return edited
         val file = localPath(track) ?: return null
         return readSidecar(file) ?: readEmbeddedLyrics(file)
@@ -177,12 +180,37 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
         }
     }
 
-    fun canEmbedLyrics(track: Track): Boolean = localPath(track)?.let(::canWriteLocalTags) == true
+    fun canEmbedLyrics(track: Track): Boolean = lyricsFileWriteRestriction(track) == null
+
+    internal fun lyricsFileWriteRestriction(track: Track): String? {
+        val file = localPath(track) ?: return tr("Редактировать можно только локальные файлы.")
+        return lyricsTagWriteRestriction(file)
+    }
+
+    @Synchronized
+    internal fun removableLyrics(track: Track): Set<LyricsLocation> = buildSet {
+        if (savedLyrics(track) != null) add(LyricsLocation.PLAYER)
+        if (canEmbedLyrics(track) && localPath(track)?.let(::readEmbeddedLyrics) != null) {
+            add(LyricsLocation.AUDIO_FILE)
+        }
+    }
+
+    @Synchronized
+    internal fun removeLyrics(track: Track, locations: Set<LyricsLocation>) {
+        if (LyricsLocation.AUDIO_FILE in locations) {
+            require(canEmbedLyrics(track)) { tr("Не удалось удалить текст из аудиофайла.") }
+            updateTags(track, TrackEdits(lyrics = ""))
+        }
+        if (LyricsLocation.PLAYER in locations) saveLyrics(track, null)
+    }
+
+    @Synchronized
+    private fun savedLyrics(track: Track): String? =
+        query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
 
     @Synchronized
     internal fun lyricsForAi(track: Track): String? =
-        query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
-            ?: localPath(track)?.let(::readEmbeddedLyrics)
+        savedLyrics(track) ?: localPath(track)?.let(::readEmbeddedLyrics)
 
     @Synchronized
     internal fun savedLyricsFiles(): List<Pair<Track, String>> =
@@ -192,7 +220,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     @Synchronized
     internal fun embedSavedLyrics(track: Track, expected: String): Boolean {
         if (!canEmbedLyrics(track)) return false
-        val saved = query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
+        val saved = savedLyrics(track)
         if (saved != expected) return false
         embedLyrics(track, saved)
         saveLyrics(track, null)
@@ -210,7 +238,7 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     fun updateTags(track: Track, changes: TrackEdits): Track {
         val file = requireNotNull(localPath(track)) { tr("Редактировать можно только локальные файлы.") }.toRealPath()
         val backupDir = tagBackupFolder(track)
-        writeLocalTags(file, changes, backupDir)
+        writeLocalTags(file, changes, backupDir, replaceAudioFile)
         val updated = readLocalTags(file)
         val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
         execute(

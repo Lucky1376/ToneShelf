@@ -26,13 +26,9 @@ internal class DecodeResources : AutoCloseable {
     private var closed = false
 
     @Synchronized
-    fun add(process: Process): Process {
-        if (closed) {
-            process.destroyForcibly()
-            throw InterruptedException()
-        }
-        processes.add(process)
-        return process
+    fun start(builder: ProcessBuilder): Process {
+        if (closed) throw InterruptedException()
+        return builder.start().also(processes::add)
     }
 
     @Synchronized
@@ -42,10 +38,17 @@ internal class DecodeResources : AutoCloseable {
 
     @Synchronized
     override fun close() {
-        if (closed) return
+        terminate()
+    }
+
+    @Synchronized
+    fun terminate(): List<Process> {
+        if (closed) return emptyList()
         closed = true
-        processes.forEach(Process::destroyForcibly)
+        val running = processes.toList()
+        running.forEach(Process::destroyForcibly)
         processes.clear()
+        return running
     }
 }
 
@@ -80,15 +83,15 @@ internal class FfmpegDecoder : DecoderFactory {
             addAll(listOf("-i", input, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
                 "-ar", "$PCM_RATE", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
         }
-        val process = resources.add(ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start())
+        val process = resources.start(ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD))
         return ProcessPcm(duration, process, resources)
     }
 
     private fun probe(input: String, options: List<String>, resources: DecodeResources): Long {
-        val process = resources.add(ProcessBuilder(
+        val process = resources.start(ProcessBuilder(
             listOf(probePath, "-hide_banner", "-v", "error") + options +
                 listOf("-select_streams", "a:0", "-show_entries", "format=duration", "-of", "csv=p=0", "-i", input),
-        ).redirectError(ProcessBuilder.Redirect.DISCARD).start())
+        ).redirectError(ProcessBuilder.Redirect.DISCARD))
         try {
             if (!process.waitFor(9, TimeUnit.SECONDS) || process.exitValue() != 0) return 0
             return process.inputStream.bufferedReader().use { it.readLine() }

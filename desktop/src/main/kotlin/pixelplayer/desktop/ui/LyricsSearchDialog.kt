@@ -71,6 +71,7 @@ internal fun LyricsSearchDialog(
     var synced by remember { mutableStateOf(false) }
     var embed by remember { mutableStateOf(false) }
     var canEmbed by remember { mutableStateOf(false) }
+    var fileWriteRestriction by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -80,7 +81,11 @@ internal fun LyricsSearchDialog(
     var searchNumber by remember { mutableStateOf(0) }
     val text = if (synced) selected?.synced else selected?.plain
 
-    LaunchedEffect(model, track.path) { canEmbed = model.canEmbedLyrics(track) }
+    LaunchedEffect(model, track.path) {
+        val restriction = model.lyricsFileWriteRestriction(track)
+        canEmbed = restriction == null
+        fileWriteRestriction = restriction
+    }
 
     fun select(result: LyricsSearchResult) {
         selected = result
@@ -242,12 +247,15 @@ internal fun LyricsSearchDialog(
                                 shape = CircleShape,
                             )
                         }
+                        fileWriteRestriction?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = text != null && !searching && !saving, onClick = {
+            Button(enabled = text != null && !saving, onClick = {
                 val chosen = text ?: return@Button
                 saving = true
                 error = null

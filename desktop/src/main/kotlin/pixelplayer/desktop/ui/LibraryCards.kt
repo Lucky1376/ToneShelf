@@ -161,8 +161,8 @@ internal fun DailyMixFeature(tracks: List<Track>, model: PlayerModel) {
                 Text(tr("Микс дня"), style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
                     color = colors.onTertiaryContainer)
                 Text(tr("Треков · {0}", tracks.size), style = MaterialTheme.typography.labelLarge, color = colors.onTertiaryContainer)
-                PlaylistControls(true, { model.play(tracks.first(), tracks, false) },
-                    { model.play(tracks.random(), tracks, true) })
+                PlaylistControls(true, { model.playCollection(tracks) },
+                    { model.playCollection(tracks, shuffle = true) })
             }
             Box(Modifier.width(edge * 1.55f).height(edge + 20.dp), contentAlignment = Alignment.Center) {
                 artwork.reversed().forEachIndexed { index, track ->

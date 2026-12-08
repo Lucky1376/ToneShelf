@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -50,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -66,6 +68,7 @@ import java.nio.file.Files
 import java.util.Locale
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pixelplayer.desktop.PlayerModel
@@ -75,6 +78,7 @@ import pixelplayer.desktop.LyricsAnchor
 import pixelplayer.desktop.LyricsTextAlignment
 import pixelplayer.desktop.LyricsView
 import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.LyricsLocation
 import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
 
@@ -507,15 +511,14 @@ private fun LyricsPane(
     val color = LocalContentColor.current
     val settings = state.playback
     var edit by remember(track.path) { mutableStateOf(false) }
+    var delete by remember(track.path) { mutableStateOf(false) }
     var search by remember(track.path) { mutableStateOf<Boolean?>(null) }
     var adjustTiming by remember(track.path) { mutableStateOf(false) }
     var controlsOpen by remember(track.path) { mutableStateOf(false) }
     val lyrics = state.lyrics
     val timed = remember(lyrics) { lyrics.any { it.timeMs != null } }
     val synced = settings.lyricsView == LyricsView.SYNCED && timed
-    val rows = remember(lyrics, synced, state.lyricsOffsetMs) {
-        if (synced) timedLyricsWithInstrumentalRows(lyrics, -state.lyricsOffsetMs) else lyrics
-    }
+    val rows = if (synced) rememberTimedLyricRows(state) else lyrics
     val timestamps = remember(rows) { rows.mapNotNull { it.timeMs } }
     val lyricPosition = state.audio.positionMs - state.lyricsOffsetMs
     val active = if (synced) lyricIndex(timestamps, lyricPosition).takeIf { it >= 0 } else null
@@ -643,6 +646,9 @@ private fun LyricsPane(
                     ToolIcon(Glyph.More, tr("Действия с текстом"), Modifier.size(36.dp), tint = color) { controlsOpen = true }
                     PlayerMenu(controlsOpen, { controlsOpen = false }) {
                         PlayerMenuItem(text = { Text(tr("Редактировать текст")) }, onClick = { controlsOpen = false; edit = true })
+                        if (state.lyricsText.isNotBlank()) {
+                            PlayerMenuItem(text = { Text(tr("Удалить текст")) }, onClick = { controlsOpen = false; delete = true })
+                        }
                         if (state.lyricsOnline) {
                             PlayerMenuItem(text = { Text(tr("Найти текст")) }, onClick = { controlsOpen = false; search = false })
                         }
@@ -657,6 +663,7 @@ private fun LyricsPane(
     }
     search?.let { LyricsSearchDialog(model, track, synchronizedOnly = it) { search = null } }
     if (adjustTiming) LyricsTimingDialog(model, track) { adjustTiming = false }
+    if (delete) DeleteLyricsDialog(model, track) { delete = false }
     if (edit) {
         var text by remember { mutableStateOf(state.lyricsText) }
         val scope = rememberCoroutineScope()
@@ -683,7 +690,82 @@ private fun LyricsPane(
 }
 
 @Composable
-private fun InstrumentalNotes(animated: Boolean, size: Dp) {
+private fun DeleteLyricsDialog(model: PlayerModel, track: Track, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var locations by remember { mutableStateOf<Set<LyricsLocation>?>(null) }
+    var selected by remember { mutableStateOf(emptySet<LyricsLocation>()) }
+    var deleting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(model, track.path) {
+        try {
+            val available = model.removableLyrics(track)
+            locations = available
+            if (available.size == 1) selected = available
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: tr("Не удалось выполнить операцию с библиотекой.")
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = { Text(tr("Удалить текст")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (location in locations.orEmpty()) {
+                    val checked = location in selected
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .toggleable(checked, enabled = !deleting, role = Role.Checkbox) {
+                                selected = if (it) selected + location else selected - location
+                            }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked, onCheckedChange = null, enabled = !deleting)
+                        Text(when (location) {
+                            LyricsLocation.PLAYER -> tr("Из плеера")
+                            LyricsLocation.AUDIO_FILE -> tr("Из тегов аудиофайла")
+                        })
+                    }
+                }
+                if (locations?.isEmpty() == true) {
+                    Text(tr("Нет сохранённого текста, который можно удалить."))
+                }
+                if (deleting || (locations == null && error == null)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = selected.isNotEmpty() && !deleting, onClick = {
+                val chosen = selected
+                deleting = true
+                error = null
+                scope.launch {
+                    try {
+                        model.removeLyrics(track, chosen)
+                        onDismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: tr("Не удалось удалить текст.")
+                    } finally {
+                        deleting = false
+                    }
+                }
+            }) { Text(tr("Удалить")) }
+        },
+        dismissButton = { TextButton(enabled = !deleting, onClick = onDismiss) { Text(tr("Отмена")) } },
+    )
+}
+
+@Composable
+internal fun InstrumentalNotes(animated: Boolean, size: Dp) {
     val phase = if (animated) {
         val transition = rememberInfiniteTransition(label = "Instrumental notes")
         transition.animateFloat(

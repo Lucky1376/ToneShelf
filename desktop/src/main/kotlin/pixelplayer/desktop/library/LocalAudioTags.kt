@@ -8,6 +8,7 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.images.ArtworkFactory
 import java.nio.file.Files
+import java.nio.file.FileSystemException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -60,8 +61,17 @@ internal fun readEmbeddedArtwork(file: Path): ByteArray? {
     return art?.binaryData?.takeIf { !art.isLinked && it.size in 1..MAX_ARTWORK_BYTES } ?: probeArtwork(file)
 }
 
-internal fun canWriteLocalTags(file: Path): Boolean =
-    file.extension.lowercase(Locale.ROOT) in taggingExtensions && Files.isRegularFile(file) && Files.isWritable(file)
+internal fun lyricsTagWriteRestriction(file: Path): String? {
+    val extension = file.extension.lowercase(Locale.ROOT)
+    return when {
+        !Files.isRegularFile(file) -> tr("Аудиофайл недоступен.")
+        extension !in taggingExtensions && extension != "opus" -> if (extension.isNotEmpty()) {
+            tr("ToneShelf пока не записывает теги в файлы {0}.", ".$extension")
+        } else tr("Этот формат файла не поддерживает редактирование тегов.")
+        !Files.isWritable(file) -> tr("Нет прав на запись в аудиофайл.")
+        else -> null
+    }
+}
 
 internal fun readFolderArtwork(file: Path): ByteArray? {
     val names = listOf(file.nameWithoutExtension) + coverNames
@@ -93,51 +103,30 @@ private fun readLimited(path: Path, limit: Int): ByteArray? = runCatching {
     else Files.newInputStream(path).use { it.readNBytes(limit + 1).takeIf { data -> data.size in 1..limit } }
 }.getOrNull()
 
-internal fun writeLocalTags(file: Path, changes: TrackEdits, backupDir: Path) {
+internal fun writeLocalTags(
+    file: Path, changes: TrackEdits, backupDir: Path, replaceAudioFile: (Path, () -> Unit) -> Unit,
+) {
     val extension = file.extension.lowercase(Locale.ROOT)
-    require(extension in taggingExtensions && Files.isRegularFile(file)) { tr("Этот формат файла не поддерживает редактирование тегов.") }
+    val lyrics = changes.lyrics
+    val opusLyrics = extension == "opus" && lyrics != null && changes == TrackEdits(lyrics = lyrics)
+    require((extension in taggingExtensions || opusLyrics) && Files.isRegularFile(file)) {
+        tr("Этот формат файла не поддерживает редактирование тегов.")
+    }
     val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
     val copy = Files.createTempFile(file.parent, ".pixelplayer-", ".$extension")
     try {
         Files.copy(file, copy, REPLACE_EXISTING, COPY_ATTRIBUTES)
-        val audio = AudioFileIO.read(copy.toFile())
-        val tag = audio.tagOrCreateAndSetDefault
-        val fields = mapOf(
-            FieldKey.TITLE to changes.title,
-            FieldKey.ARTIST to changes.artist,
-            FieldKey.ALBUM to changes.album,
-            FieldKey.GENRE to changes.genre,
-            FieldKey.DISC_NO to changes.disc?.takeIf { it > 0 }?.toString().orEmptyIfSpecified(changes.disc),
-            FieldKey.TRACK to changes.number?.takeIf { it > 0 }?.toString().orEmptyIfSpecified(changes.number),
-            FieldKey.ALBUM_ARTIST to changes.albumArtist,
-            FieldKey.YEAR to changes.year,
-            FieldKey.COMPOSER to changes.composer,
-            FieldKey.COMMENT to changes.comment,
-            FieldKey.LYRICS to changes.lyrics,
-        )
-        for ((key, value) in fields) {
-            if (value == null || value.trim() == tag.field(key)) continue
-            if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim())
-        }
-        if (changes.removeArtwork || changes.artworkFile != null) {
-            if (tag.firstArtwork != null) tag.deleteArtworkField()
-            changes.artworkFile?.let { art ->
-                require(Files.isRegularFile(art) && Files.size(art) in 1..MAX_ARTWORK_BYTES.toLong()) {
-                    "Choose a JPEG or PNG cover smaller than 10 MiB"
-                }
-                val artwork = ArtworkFactory.createArtworkFromFile(art.toFile())
-                require(artwork.mimeType in setOf("image/jpeg", "image/png")) { tr("Выбери обложку в формате JPEG или PNG.") }
-                tag.setField(artwork)
+        if (opusLyrics) {
+            try {
+                rewriteOpusLyrics(file, copy, requireNotNull(lyrics))
+            } catch (error: IllegalArgumentException) {
+                throw java.io.IOException(tr("Не удалось прочитать аудио."), error)
             }
+            val saved = checkNotNull(probeAudio(copy)) { tr("Не удалось прочитать аудио.") }
+            check(saved.lyrics.orEmpty() == lyrics.trim()) { tr("Не удалось сохранить текст.") }
+        } else {
+            writeStandardTags(copy, changes)
         }
-        AudioFileIO.write(audio)
-        val saved = AudioFileIO.read(copy.toFile())
-        for ((key, value) in fields) {
-            if (value != null) check(saved.tag.field(key).substringBeforeTotal(key) == value.trim()) {
-                "Could not verify metadata change: $key"
-            }
-        }
-        check(saved.audioHeader.trackLength == audio.audioHeader.trackLength) { tr("После редактирования изменилась длительность файла.") }
         check(fileAttributesMatch(attrs, Files.readAttributes(file, BasicFileAttributes::class.java))) {
             "The original file changed while tags were being saved"
         }
@@ -149,13 +138,60 @@ internal fun writeLocalTags(file: Path, changes: TrackEdits, backupDir: Path) {
             Files.deleteIfExists(backup)
             throw failure
         }
-        check(fileAttributesMatch(attrs, Files.readAttributes(file, BasicFileAttributes::class.java))) {
-            "The original file changed while its backup was being created"
+        try {
+            replaceAudioFile(file) {
+                check(fileAttributesMatch(attrs, Files.readAttributes(file, BasicFileAttributes::class.java))) {
+                    "The original file changed while its backup was being created"
+                }
+                Files.move(copy, file, ATOMIC_MOVE, REPLACE_EXISTING)
+            }
+        } catch (error: FileSystemException) {
+            throw java.io.IOException(tr("Не удалось заменить аудиофайл. Проверь права на запись и закрой другие программы, которые используют этот файл."), error)
         }
-        Files.move(copy, file, ATOMIC_MOVE, REPLACE_EXISTING)
     } finally {
         Files.deleteIfExists(copy)
     }
+}
+
+private fun writeStandardTags(copy: Path, changes: TrackEdits) {
+    val audio = AudioFileIO.read(copy.toFile())
+    val tag = audio.tagOrCreateAndSetDefault
+    val fields = mapOf(
+        FieldKey.TITLE to changes.title,
+        FieldKey.ARTIST to changes.artist,
+        FieldKey.ALBUM to changes.album,
+        FieldKey.GENRE to changes.genre,
+        FieldKey.DISC_NO to changes.disc?.takeIf { it > 0 }?.toString().orEmptyIfSpecified(changes.disc),
+        FieldKey.TRACK to changes.number?.takeIf { it > 0 }?.toString().orEmptyIfSpecified(changes.number),
+        FieldKey.ALBUM_ARTIST to changes.albumArtist,
+        FieldKey.YEAR to changes.year,
+        FieldKey.COMPOSER to changes.composer,
+        FieldKey.COMMENT to changes.comment,
+        FieldKey.LYRICS to changes.lyrics,
+    )
+    for ((key, value) in fields) {
+        if (value == null || value.trim() == tag.field(key)) continue
+        if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim())
+    }
+    if (changes.removeArtwork || changes.artworkFile != null) {
+        if (tag.firstArtwork != null) tag.deleteArtworkField()
+        changes.artworkFile?.let { art ->
+            require(Files.isRegularFile(art) && Files.size(art) in 1..MAX_ARTWORK_BYTES.toLong()) {
+                "Choose a JPEG or PNG cover smaller than 10 MiB"
+            }
+            val artwork = ArtworkFactory.createArtworkFromFile(art.toFile())
+            require(artwork.mimeType in setOf("image/jpeg", "image/png")) { tr("Выбери обложку в формате JPEG или PNG.") }
+            tag.setField(artwork)
+        }
+    }
+    AudioFileIO.write(audio)
+    val saved = AudioFileIO.read(copy.toFile())
+    for ((key, value) in fields) {
+        if (value != null) check(saved.tag.field(key).substringBeforeTotal(key) == value.trim()) {
+            "Could not verify metadata change: $key"
+        }
+    }
+    check(saved.audioHeader.trackLength == audio.audioHeader.trackLength) { tr("После редактирования изменилась длительность файла.") }
 }
 
 private fun readAudio(file: Path): AudioFile? =
