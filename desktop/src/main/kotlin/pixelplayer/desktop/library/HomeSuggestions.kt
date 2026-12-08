@@ -1,6 +1,48 @@
 package pixelplayer.desktop.library
 
 import java.util.Locale
+import java.time.LocalDate
+import kotlin.math.ln
+import kotlin.random.Random
+
+internal fun dailyMix(
+    tracks: List<Track>, favorites: Set<String>, history: List<TrackStats>, recent: List<Track>, day: LocalDate,
+): List<Track> {
+    val engagement = history.associateBy(TrackStats::path)
+    val recentPaths = recent.mapTo(hashSetOf(), Track::path)
+    val seeds = tracks.filter { it.path in favorites } + history.take(24).map(TrackStats::track)
+    val artists = seeds.flatMap(Track::artistCredits).mapTo(hashSetOf()) { it.lowercase(Locale.ROOT) }
+    val genres = seeds.mapNotNullTo(hashSetOf()) { it.genre.normalizedGenre() }
+    val random = Random(day.toEpochDay())
+    val ranked = tracks.distinctBy(Track::path).sortedBy(Track::path).map { track ->
+        val stats = engagement[track.path]
+        val score = (if (track.path in favorites) 2.0 else 0.0) +
+            (if (track.artistCredits().any { it.lowercase(Locale.ROOT) in artists }) 1.4 else 0.0) +
+            (if (track.genre.normalizedGenre() in genres) 1.0 else 0.0) +
+            ln(1.0 + (stats?.playCount ?: 0L)) * 0.55 +
+            ln(1.0 + (stats?.listenedMs ?: 0L) / 60_000.0) * 0.3 -
+            (if (track.path in recentPaths) 2.0 else 0.0) +
+            random.nextDouble(2.4)
+        track to score
+    }.sortedByDescending { it.second }.map { it.first }.toMutableList()
+    val mix = mutableListOf<Track>()
+    val artistCounts = mutableMapOf<String, Int>()
+    val limit = minOf(30, ranked.size)
+    repeat(limit) {
+        val previousArtists = mix.takeLast(3).map(Track::mixArtist).toSet()
+        val index = ranked.indexOfFirst { item ->
+            val artist = item.mixArtist()
+            artist.isBlank() || (artist !in previousArtists && artistCounts.getOrDefault(artist, 0) < 3)
+        }.takeIf { it >= 0 } ?: ranked.indexOfFirst { it.mixArtist() !in previousArtists }.coerceAtLeast(0)
+        val picked = ranked.removeAt(index)
+        mix += picked
+        val artist = picked.mixArtist()
+        artistCounts[artist] = artistCounts.getOrDefault(artist, 0) + 1
+    }
+    return mix
+}
+
+private fun Track.mixArtist() = artistCredits().firstOrNull().orEmpty().lowercase(Locale.ROOT)
 
 internal fun suggestHomeTracks(
     tracks: List<Track>,

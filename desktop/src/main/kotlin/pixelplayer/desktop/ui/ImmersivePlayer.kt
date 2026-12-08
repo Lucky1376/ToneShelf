@@ -78,7 +78,7 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
             val animate = LocalPixelMotion.current
             val art: @Composable (Modifier) -> Unit = { bounds ->
                 transition.AnimatedContent(
-                    modifier = bounds.clip(shape),
+                    modifier = bounds.coverSwipe(model, track.path).clip(shape),
                     contentKey = { it.track.path },
                     transitionSpec = { trackEnter(animate) togetherWith trackExit(animate) },
                 ) { shown -> Cover(shown.cover, Modifier.fillMaxSize(), shape, shown.track, true) }

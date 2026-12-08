@@ -1,9 +1,21 @@
 package pixelplayer.desktop.library
 
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 class HomeSuggestionsTest {
+    @Test
+    fun dailyMixStaysInOrderForTheDayAndSeparatesArtists() {
+        val catalog = (1..48).map { Track("track-$it", "Song $it", "Artist ${it % 8}") }
+        val day = LocalDate.of(2026, 12, 8)
+        val mix = dailyMix(catalog, emptySet(), emptyList(), emptyList(), day)
+        assertEquals(30, mix.distinct().size)
+        assertEquals(mix, dailyMix(catalog.reversed(), emptySet(), emptyList(), emptyList(), day))
+        assertNotEquals(mix, dailyMix(catalog, emptySet(), emptyList(), emptyList(), day.plusDays(1)))
+        assertEquals(0, mix.zipWithNext().count { (a, b) -> a.artist == b.artist })
+    }
     @Test
     fun recommendsUnheardSongsByRelatedArtistWithoutRepeatingCurrentOrFavorites() {
         val favorite = Track("favorite", "Favorite", "North", genre = "Rock")

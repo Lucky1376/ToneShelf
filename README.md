@@ -4,7 +4,7 @@
   <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf illustrated logo with a record sleeve">
 </p>
 
-<p align="center">An offline music player for Windows, built on PixelPlayerOSS.</p>
+<p align="center">A Windows music player for your local collection and music servers, built on PixelPlayerOSS.</p>
 
 <!-- badges:top -->
 
@@ -20,6 +20,8 @@
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases">Download for Windows</a>
   ·
+  <a href="#gallery">Gallery</a>
+  ·
   <a href="#features">Features</a>
   ·
   <a href="#updates">Updates</a>
@@ -27,18 +29,31 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-![ToneShelf on Windows playing Morning Satellites, with a sample album collection and a synchronized lyric above the player](docs/toneshelf-preview.webp)
+![ToneShelf Home with the Daily Mix, recently played tracks, recommendations and Now Playing](docs/toneshelf-preview.webp)
+
+## Gallery
+
+| Playlists | Genres |
+| :---: | :---: |
+| <a href="docs/toneshelf-playlists.webp"><img src="docs/toneshelf-playlists.webp" width="420" alt="Six playlist cards with cover collages, artist names, and play and shuffle buttons"></a> | <a href="docs/toneshelf-genres.webp"><img src="docs/toneshelf-genres.webp" width="420" alt="Eight genre tiles with color gradients and angled record covers"></a> |
+
+| Artists | Synchronized lyrics |
+| :---: | :---: |
+| <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="420" alt="Eight artist cards with circular, scalloped and rounded artwork"></a> | <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="420" alt="Full-window synchronized lyrics with the active line in focus"></a> |
+
+<details>
+  <summary>Compact player</summary>
 
 <p align="center">
   <a href="docs/toneshelf-compact-library.webp"><img src="docs/toneshelf-compact-library.webp" width="38%" alt="Compact ToneShelf window with the track list and mini-player"></a>
   <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Compact ToneShelf window showing synchronized lyrics"></a>
 </p>
 
+</details>
+
 ## Download
 
-**0.2.0** adds in-app updates and profile migration. To upgrade from the first public preview, **0.1.0**, close the player and run the new EXE or MSI installer.
-
-The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases).
+The Windows x64 packages include a Java runtime. To update an existing installation, close ToneShelf and run the new EXE or MSI. The current public downloads are listed below. [Releases](https://github.com/Lucky1376/ToneShelf/releases)
 
 <!-- badges:packages -->
 
@@ -63,19 +78,27 @@ Open **Settings → About → Check for updates**. When GitHub has a newer relea
 
 **Notify me about updates on startup** is on by default. You can turn it off in **About** and continue to check manually.
 
-<details>
-  <summary>Show the About screen</summary>
-
-  <img src="docs/toneshelf-updates.webp" alt="ToneShelf About screen with the installed version, update status, and startup notification switch">
-</details>
-
 ## Features
 
-- **Library.** Browse albums in a grid or list, explore an artist's releases by year, and set your own artist photos. Search across titles, albums and artists. Sort tracks, keep favorites, import or export M3U playlists, and see your listening history.
-- **Playback.** Start a track directly from the queue or drag to reorder it. Shuffle, repeat, or use a sleep timer. Use gapless playback, crossfade and a ten-band equalizer. Switch audio output from the player or control playback from the Windows media panel.
-- **Lyrics and tags.** Follow the current lyric above the player or open the full text. Play synchronized embedded lyrics, LRC or TTML. Edit timing, tags and cover art, or enable LRCLIB search.
-- **Windows layout.** Use the side panel in a wide window or the mini-player in a narrow one. Choose a light or dark Material 3 Expressive theme, set an accent color, and minimize to the tray. The interface is available in English, Russian and Simplified Chinese.
-- **Your music servers.** Connect to Navidrome or another Subsonic server, or to Jellyfin, for streaming and downloads. Deezer artist photos and MusicBrainz lookups are optional.
+### Home and library
+
+- Start or shuffle the **Daily Mix** from Home. Recently played tracks, suggestions and albums each have their own layout.
+- Browse artists, playlists and genres as cards or lists. Play or shuffle directly from a playlist card or its detail page. Cards show a collage of track covers and a short artist list. You can also import or export M3U playlists.
+- Explore releases by year. Set your own artist image or choose Deezer or MusicBrainz–Wikimedia Commons as a photo source.
+
+### Playback and lyrics
+
+- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and Windows audio output selection.
+- Search up to seven lyrics sources. Choose providers individually and see which have finished, where each result came from and whether it has timing. Open embedded lyrics, LRC and TTML, edit timings, or write saved lyrics to supported audio files in one pass.
+- Hold **Ctrl** and scroll over the lyrics to resize them. Choose how close stronger blur starts and whether the small record spins. Animated notes appear during the intro and instrumental gaps identified by timed lyrics.
+
+### Music servers and AI playlists
+
+- Stream or download from Navidrome, Subsonic and Jellyfin. Local music and the library index are available offline.
+- Build a playlist from a description using local tracks and tracks indexed from your servers. Choose OpenAI or an OpenAI-compatible connection and set the endpoint, model, timeout and system prompt. Save your own prompts or use a preset. Web search is optional and requires a model and endpoint that support the Responses API `web_search` tool.
+- The playlist dialog shows the selected destination and data types before you send the request. Detailed mode can include up to 2,400 characters of saved or embedded lyrics **per track**. Economy mode selects a smaller group of candidates and omits the lyrics.
+
+ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom accents and tray controls. The interface is available in English, Russian and Simplified Chinese.
 
 ## Build from source
 

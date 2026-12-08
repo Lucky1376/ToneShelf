@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
 import pixelplayer.desktop.ArtworkQuality
@@ -46,7 +49,6 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
-import pixelplayer.desktop.library.groupLibrary
 import pixelplayer.desktop.library.searchLibrary
 import pixelplayer.desktop.library.suggestHomeTracks
 
@@ -62,7 +64,7 @@ internal fun HomePage(
 
     val tracks = state.tracks
     val current = state.current
-    val groups = remember(tracks) { groupLibrary(tracks) }
+    val groups = model.libraryGroups
     val recent = state.recentTracks
     val favorites = remember(tracks, state.favorites) { tracks.filter { it.path in state.favorites }.take(8) }
     val suggestions = remember(tracks, state.favorites, recent, current) {
@@ -92,8 +94,13 @@ internal fun HomePage(
                 Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
             }
         }
-        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRail(tr("Недавно слушали"), recent, model) }
-        if (suggestions.isNotEmpty()) item("home-suggestions") { HomeTrackRail(tr("Может понравиться"), suggestions, model) }
+        if (state.dailyMix.isNotEmpty()) item("home-daily-mix") {
+            DailyMixFeature(state.dailyMix, model)
+        }
+        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model) }
+        if (suggestions.isNotEmpty()) item("home-suggestions") {
+            HomeTrackRows(tr("Может понравиться"), suggestions, model, recommendations = true)
+        }
         if (albums.isNotEmpty()) item("home-albums") {
             BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
                 val album = albums[index]
@@ -103,10 +110,8 @@ internal fun HomePage(
         if (artists.isNotEmpty()) item("home-artists") {
             BrowseRail(tr("Исполнители"), artists.size, key = { artists[it].key }) { index ->
                 val artist = artists[index]
-                val art = rememberArtistPortrait(artist, state, model, ArtworkSize.CARD)
-                BrowseTile(artist.name, tr("Треков · {0}", artist.tracks.size), Modifier.width(135.dp),
-                    open = { openLibrary(LibraryDestination.Artist(artist.key)) }) {
-                    ArtistPicture(art, it.padding(5.dp))
+                Box(Modifier.width(151.dp)) {
+                    ArtistTile(artist, state, model) { openLibrary(LibraryDestination.Artist(artist.key)) }
                 }
             }
         }
@@ -244,6 +249,7 @@ internal fun LibraryPage(
     onBack: () -> Unit,
 ) {
     var showName by remember { mutableStateOf(false) }
+    var showAi by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<Long?>(null) }
     val library = state.tracks
@@ -251,7 +257,7 @@ internal fun LibraryPage(
     val colors = MaterialTheme.colorScheme
     val playlistFilter = remember { FileNameExtensionFilter(tr("Плейлисты M3U"), "m3u8", "m3u") }
 
-    val catalog = remember(library) { groupLibrary(library) }
+    val catalog = model.libraryGroups
     val sectionState = rememberSaveableStateHolder()
     val section = destination as? LibraryDestination.Section
     if (section == null) {
@@ -285,7 +291,7 @@ internal fun LibraryPage(
                 else {
                     val tracks = state.playlistTracks.takeIf { state.selectedPlaylist == destination.id }.orEmpty()
                     TrackGroup(playlist.name, tracks, state, model, edit, onBack,
-                        remove = { model.removeFromPlaylist(playlist.id, it) },
+                        remove = { model.removeFromPlaylist(playlist.id, it) }, playlistId = playlist.id,
                     ) {
                         var showActions by remember { mutableStateOf(false) }
                         Box {
@@ -323,9 +329,11 @@ internal fun LibraryPage(
     val query = browsing.query
     val descending = browsing.descending
     val albumGrid = state.libraryBrowsing.albumGrid
+    val hasTiles = tab in setOf(LibraryTab.Albums, LibraryTab.Artists, LibraryTab.Playlists, LibraryTab.Genres)
+    val tiles = if (tab == LibraryTab.Albums) albumGrid else browsing.tiles
     val matcher = remember(query) { LibraryQuery(query) }
     val scroll = rememberLazyListState()
-    val gridScroll = if (tab == LibraryTab.Albums) rememberLazyGridState() else null
+    val gridScroll = if (hasTiles) rememberLazyGridState() else null
     // Override the lazy layout's stable-key anchoring when the user requests a new result order.
     fun resetSectionScroll() {
         scroll.requestScrollToItem(0)
@@ -355,13 +363,17 @@ internal fun LibraryPage(
             descending, { model.updateLibrarySection(tab.name) { it.copy(descending = !it.descending) } },
             sortOptions, resetScroll = ::resetSectionScroll,
         )
-        if (tab == LibraryTab.Albums) {
+        if (hasTiles) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Pill(tr("Плитки"), albumGrid, compact = true) { model.setAlbumGrid(true) }
-                Pill(tr("Список"), !albumGrid, compact = true) { model.setAlbumGrid(false) }
+                listOf(true to tr("Плитки"), false to tr("Список")).forEach { (showTiles, label) ->
+                    Pill(label, tiles == showTiles, compact = true) {
+                        if (tab == LibraryTab.Albums) model.setAlbumGrid(showTiles)
+                        else model.updateLibrarySection(tab.name) { it.copy(tiles = showTiles) }
+                    }
+                }
             }
         }
         when (tab) {
@@ -375,6 +387,9 @@ internal fun LibraryPage(
                     TextButton(onClick = {
                         choosePath(tr("Импорт плейлиста"), filter = playlistFilter)?.let(model::importPlaylist)
                     }) { Text(tr("Импорт M3U")) }
+                    TextButton(onClick = { showAi = true }, enabled = library.isNotEmpty() || state.serverTracks.isNotEmpty()) {
+                        Text(tr("Плейлист от ИИ"))
+                    }
                 }
                 val entries = remember(state.playlists, matcher, sort, descending) {
                     state.playlists.filter { matcher.matches(it.name) }.sortedForDisplay(
@@ -382,11 +397,16 @@ internal fun LibraryPage(
                     )
                 }
                 if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
-                else LazyColumn(state = scroll, contentPadding = PaddingValues(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(entries, key = { _, list -> list.id }) { _, list ->
-                        GroupRow(list.name, tr("Треков · {0}", list.trackCount), null, Glyph.Playlist) {
-                            onOpen(LibraryDestination.Playlist(list.id))
+                else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
+                    items(entries, key = { it.id }) { list ->
+                        val tracks by produceState(emptyList<Track>(), model, list, state.tracks, state.serverTracks) {
+                            value = model.tracksInPlaylist(list.id)
                         }
+                        PlaylistCard(list.name, list.trackCount, tracks, model,
+                            open = { onOpen(LibraryDestination.Playlist(list.id)) },
+                            play = { model.playPlaylist(list.id, shuffle = false) },
+                            shuffle = { model.playPlaylist(list.id, shuffle = true) },
+                        )
                     }
                 }
             }
@@ -435,7 +455,7 @@ internal fun LibraryPage(
                         sort, descending, title = { it.name }, count = { it.tracks.size },
                     )
                 }
-                if (!state.artistArtworkOnline) {
+                if (!state.artistArtworkOnline && !tiles) {
                     PrefetchLibraryArtwork(entries, scroll, { scroll.artworkViewport() }) { artist, revision, quality ->
                         val fallback = artist.tracks.firstOrNull().takeIf { state.appearance.artistAlbumCoverFallback }
                         val key = artistArtworkKey(artist.key, revision, false, fallback, ArtworkSize.THUMBNAIL, quality)
@@ -443,7 +463,11 @@ internal fun LibraryPage(
                     }
                 }
                 if (entries.isEmpty()) EmptyLibraryList(matcher.active)
-                else LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                else if (tiles) CollectionGrid(true, 142.dp, checkNotNull(gridScroll)) {
+                    items(entries, key = ArtistGroup::key) { artist ->
+                        ArtistTile(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) }
+                    }
+                } else LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(entries, key = { _, groupArtist -> groupArtist.key }) { _, groupArtist ->
                         ArtistRow(groupArtist, state, model) { onOpen(LibraryDestination.Artist(groupArtist.key)) }
                     }
@@ -455,7 +479,11 @@ internal fun LibraryPage(
                         .sortedForDisplay(sort, descending, title = { it.key }, count = { it.value.size })
                 }
                 if (entries.isEmpty()) EmptyLibraryList(matcher.active)
-                else LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                else if (tab == LibraryTab.Genres && tiles) CollectionGrid(true, 212.dp, checkNotNull(gridScroll)) {
+                    items(entries, key = { it.key }) { (title, tracks) ->
+                        GenreTile(title, tracks, model) { onOpen(LibraryDestination.Group(tab, title)) }
+                    }
+                } else LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(entries, key = { _, pair -> pair.key }) { _, (title, tracks) ->
                         val folder = tab == LibraryTab.Folders
                         val art = if (folder) null else rememberArtwork(model, tracks.first())
@@ -498,6 +526,7 @@ internal fun LibraryPage(
     }
     }
 
+    if (showAi) AiPlaylistDialog(state, model) { showAi = false }
     if (showName) {
         AlertDialog(
             onDismissRequest = { showName = false },
@@ -634,9 +663,19 @@ private fun ArtistRow(artist: ArtistGroup, state: PlayerState, model: PlayerMode
 }
 
 @Composable
+private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridState, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        columns = if (tiles) GridCells.Adaptive(minimumWidth) else GridCells.Fixed(1),
+        state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
-    remove: ((Track) -> Unit)? = null, actions: @Composable () -> Unit = {},
+    remove: ((Track) -> Unit)? = null, playlistId: Long? = null, actions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortName by rememberSaveable { mutableStateOf(LibrarySort.Original.name) }
@@ -650,6 +689,24 @@ private fun TrackGroup(
             ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
+        }
+        if (playlistId != null) {
+            val colors = MaterialTheme.colorScheme
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(LargeCorner)
+                    .background(Brush.horizontalGradient(listOf(colors.surfaceContainer, colors.secondaryContainer))).padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlaylistArtwork(model, tracks, Modifier.width(112.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(tr("Треков · {0}", tracks.size), style = MaterialTheme.typography.labelLarge)
+                    val credits = remember(tracks) { playlistArtists(tracks) }
+                    if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    PlaylistControls(tracks.isNotEmpty(), { model.playPlaylist(playlistId, shuffle = false) },
+                        { model.playPlaylist(playlistId, shuffle = true) })
+                }
+            }
         }
         LibraryListControls(query, { query = it }, sort, { sortName = it.name }, descending, { descending = !descending },
             listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
@@ -776,6 +833,7 @@ private fun ArtistPhotoMenu(artist: ArtistGroup, state: PlayerState, model: Play
 @Composable
 internal fun SearchPage(
     state: PlayerState, model: PlayerModel, focus: FocusRequester, edit: (Track) -> Unit, onOpen: (LibraryDestination) -> Unit,
+    autofocus: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var tabName by rememberSaveable { mutableStateOf(SearchResultTab.All.name) }
@@ -787,8 +845,8 @@ internal fun SearchPage(
             query = value
         }
     }
-    LaunchedEffect(focus) { focus.requestFocus() }
-    val catalog = remember(state.tracks) { groupLibrary(state.tracks) }
+    LaunchedEffect(focus, autofocus) { if (autofocus) focus.requestFocus() }
+    val catalog = model.libraryGroups
     val results = remember(query, catalog, state.tracks, state.serverTracks) {
         searchLibrary(query, state.tracks + state.serverTracks, catalog)
     }

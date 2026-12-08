@@ -38,7 +38,7 @@ internal fun ListeningInsightsPage(
     val period = state.statsPeriodDays
     val listening = state.listeningDays
     val total = listening.sumOf(ListeningDay::listenedMs)
-    val groups = remember(state.tracks) { groupLibrary(state.tracks) }
+    val groups = model.libraryGroups
     val topArtists = remember(state.stats, groups) {
         val times = state.stats.associate { it.track.path to it.listenedMs }
         groups.artists.map { artist -> artist to artist.tracks.sumOf { times[it.path] ?: 0L } }

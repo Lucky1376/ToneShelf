@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.nio.file.Path
@@ -58,6 +57,7 @@ import pixelplayer.desktop.PlaybackSettings
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerAlignment
 import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.ArtistPhotoSource
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.SettingsSection
 import pixelplayer.desktop.audio.EqualizerPreset
@@ -68,6 +68,7 @@ import pixelplayer.desktop.online.MusicBrainz
 import pixelplayer.desktop.online.MusicBrainzMatch
 import pixelplayer.desktop.online.MusicBrainzUnavailable
 import pixelplayer.desktop.online.ServerKind
+import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.update.UpdateController
 
 @Composable
@@ -125,6 +126,8 @@ internal fun SettingsPage(
 
             if (selected == SettingsSection.APPEARANCE) {
                 AppearancePage(state, model, Modifier.weight(1f))
+            } else if (selected == SettingsSection.AI) {
+                AiOptions(state, model, Modifier.weight(1f))
             } else {
                 LazyColumn(
                     state = if (selected == null) categoryList else rememberLazyListState(),
@@ -200,8 +203,12 @@ internal fun SettingsPage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            SettingsSwitch(tr("Фото исполнителей из Deezer"), tr("Загружает фото для исполнителей без локальной обложки."),
+                            SettingsSwitch(tr("Фото исполнителей из интернета"), tr("Загружает фото для исполнителей без локальной обложки."),
                                 state.artistArtworkOnline, model::setArtistArtworkOnline)
+                            if (state.artistArtworkOnline) {
+                                Text(tr("Источник фотографий"), style = MaterialTheme.typography.titleSmall)
+                                OptionRow(ArtistPhotoSource.entries.map { it to it.label }, state.artistPhotoSource, model::setArtistPhotoSource)
+                            }
                             SettingsSwitch(
                                 tr("Обложка альбома вместо фото"),
                                 tr("Показывать обложку альбома, если у исполнителя нет своего фото."),
@@ -267,6 +274,7 @@ private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
         SettingsSection.PLAYBACK -> Glyph.Music
         SettingsSection.EQUALIZER -> Glyph.Stats
         SettingsSection.LYRICS -> Glyph.Lyrics
+        SettingsSection.AI -> Glyph.Playlist
         SettingsSection.BACKUP -> Glyph.Download
         SettingsSection.ABOUT -> Glyph.More
     }
@@ -396,6 +404,10 @@ private fun AppearanceOptions(
             listOf(PlayerAlignment.TOP to tr("Сверху"), PlayerAlignment.CENTER to tr("По центру"), PlayerAlignment.BOTTOM to tr("Снизу")),
             settings.playerAlignment,
         ) { model.setAppearance(settings.copy(playerAlignment = it)) }
+        Text(tr("Сторона плеера"), style = MaterialTheme.typography.titleSmall)
+        OptionRow(listOf(true to tr("Слева"), false to tr("Справа")), settings.playerOnLeft) {
+            model.setAppearance(settings.copy(playerOnLeft = it))
+        }
         SettingsSwitch(tr("Волнистая шкала"), tr("Форма шкалы перемотки в большом плеере."), settings.wavySeek) {
             model.setAppearance(settings.copy(wavySeek = it))
         }
@@ -543,6 +555,7 @@ private fun PlaybackOptions(state: PlayerState, model: PlayerModel) {
 
 @Composable
 private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
+    var confirmEmbed by remember { mutableStateOf(false) }
     val settings = state.playback
     SettingsCard(tr("Вид текста")) {
         LyricsOptionSlider(
@@ -575,29 +588,79 @@ private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
         SettingsSwitch(tr("Анимация строк"), tr("Плавная прокрутка и выделение текущей строки."), settings.lyricsMotion) {
             model.setPlayback(settings.copy(lyricsMotion = it))
         }
-        if (settings.lyricsMotion) {
-            SettingsSwitch(tr("Размытие соседних строк"), "", settings.lyricsBlur) {
-                model.setPlayback(settings.copy(lyricsBlur = it))
-            }
-            if (settings.lyricsBlur) LyricsOptionSlider(
+        SettingsSwitch(tr("Вращать диск в тексте"), "", settings.lyricsSpinArtwork) {
+            model.setPlayback(settings.copy(lyricsSpinArtwork = it))
+        }
+        SettingsSwitch(tr("Размытие соседних строк"), "", settings.lyricsBlur) {
+            model.setPlayback(settings.copy(lyricsBlur = it))
+        }
+        if (settings.lyricsBlur) {
+            LyricsOptionSlider(
                 label = tr("Сила размытия"),
                 value = settings.lyricsBlurStrength,
                 range = PlaybackSettings.lyricsBlurAmounts,
                 format = { String.format(Locale.ROOT, "%.1f", it) },
             ) { model.setPlayback(settings.copy(lyricsBlurStrength = it)) }
+            SettingsSwitch(tr("Усиливать размытие вдали"), tr("Строки дальше от текущей размываются сильнее."), settings.lyricsDistanceBlur) {
+                model.setPlayback(settings.copy(lyricsDistanceBlur = it))
+            }
+            if (settings.lyricsDistanceBlur) {
+                val range = PlaybackSettings.lyricsBlurNearLineRange
+                LyricsOptionSlider(
+                    label = tr("Строк до усиления размытия"),
+                    value = settings.lyricsBlurNearLines.toFloat(),
+                    range = range.first.toFloat()..range.last.toFloat(),
+                    format = { it.roundToInt().toString() },
+                    steps = range.last - range.first - 1,
+                ) { model.setPlayback(settings.copy(lyricsBlurNearLines = it.roundToInt())) }
+            }
         }
     }
     Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Источники текста")) {
         Text(tr("Если у трека есть встроенный текст или файл .lrc, плеер читает его с диска."),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsSwitch(tr("Поиск текстов через LRCLIB"), tr("Запрос отправляется, когда ты запускаешь поиск в окне текста."),
+        SettingsSwitch(tr("Поиск текстов в интернете"), tr("Запрос отправляется, когда ты запускаешь поиск в окне текста."),
             state.lyricsOnline, model::setLyricsOnline)
+        if (state.lyricsOnline) {
+            LyricsProvider.entries.forEach { provider ->
+                SettingsSwitch(provider.label, "", provider in state.lyricsProviders) {
+                    model.setLyricsProvider(provider, it)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard(tr("Тексты в аудиофайлах")) {
+        OutlinedButton(onClick = { confirmEmbed = true }, enabled = !state.lyricsWriting) {
+            Text(tr("Разовая запись сохранённых текстов"))
+        }
+        state.lyricsWriteProgress?.let { (done, total) ->
+            LinearProgressIndicator(
+                progress = { done.toFloat() / total.coerceAtLeast(1) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(tr("Файлы: {0} из {1}", done, total))
+        }
+    }
+    if (confirmEmbed) {
+        AlertDialog(
+            onDismissRequest = { confirmEmbed = false },
+            title = { Text(tr("Записать сохранённые тексты в файлы?")) },
+            text = { Text(tr("Тексты из памяти плеера заменят встроенные тексты в поддерживаемых аудиофайлах.")) },
+            confirmButton = {
+                Button(onClick = { confirmEmbed = false; model.embedSavedLyrics() }) { Text(tr("Записать")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmEmbed = false }) { Text(tr("Отмена")) } },
+        )
     }
 }
 
 @Composable
-private fun LyricsOptionSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, format: (Float) -> String, commit: (Float) -> Unit) {
+private fun LyricsOptionSlider(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, format: (Float) -> String,
+    steps: Int = 0, commit: (Float) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         Text(format(value), style = MaterialTheme.typography.labelLarge)
@@ -606,6 +669,7 @@ private fun LyricsOptionSlider(label: String, value: Float, range: ClosedFloatin
         value = value,
         onValueChange = commit,
         valueRange = range,
+        steps = steps,
         modifier = Modifier.semantics { contentDescription = label },
     )
 }
@@ -619,7 +683,7 @@ private fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T)
 }
 
 @Composable
-private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
@@ -629,7 +693,7 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun SettingsSwitch(title: String, body: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun SettingsSwitch(title: String, body: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
         .toggleable(checked, role = Role.Switch, onValueChange = change).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -655,11 +719,9 @@ private fun ServerDialog(model: PlayerModel, dismiss: () -> Unit) {
                     Pill("Navidrome / Subsonic", kind == ServerKind.SUBSONIC, compact = true) { kind = ServerKind.SUBSONIC }
                     Pill("Jellyfin", kind == ServerKind.JELLYFIN, compact = true) { kind = ServerKind.JELLYFIN }
                 }
-                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(tr("Адрес сервера")) }, placeholder = { Text("https://music.example") })
-                OutlinedTextField(login, { login = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Имя пользователя")) })
-                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(tr("Пароль")) }, visualTransformation = PasswordVisualTransformation())
+                SettingsField(address, { address = it }, tr("Адрес сервера"), hint = "https://music.example")
+                SettingsField(login, { login = it }, tr("Имя пользователя"))
+                SettingsField(password, { password = it }, tr("Пароль"), secret = true)
             }
         },
         confirmButton = {

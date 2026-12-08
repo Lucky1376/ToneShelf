@@ -27,10 +27,9 @@ local.properties
 .codex/
 .claude/
 .cursor/
-.beads/
-.beads.gate.lock
+/_bmad/
+/_bmad-output/
 node_modules/
-/AGENTS.md
 AGENTS.md
 CLAUDE.md
 GEMINI.md

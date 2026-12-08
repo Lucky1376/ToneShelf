@@ -10,12 +10,205 @@ import java.net.URLDecoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.MusicLibrary
+import pixelplayer.desktop.PlayerModel
 
 class MusicServerTest {
+    @Test
+    fun serverOnlyCatalogCanGenerateAndRestoreAnAiPlaylistAfterReconnecting() {
+        if (!System.getProperty("os.name").startsWith("Windows")) return
+        val directory = Files.createTempDirectory("toneshelf-server-playlist")
+        try {
+            withFixture { exchange ->
+                val response = when (exchange.requestURI.path) {
+                    "/v1/chat/completions" -> {
+                        val payload = exchange.requestBody.bufferedReader(Charsets.UTF_8).readText()
+                        check("Server Song" in payload && "Server Artist" in payload)
+                        check("127.0.0.1" !in payload && "server-track:" !in payload && "fixture-password" !in payload)
+                        val answer = """{"name":"From server","ids":[0]}"""
+                        exchange.respond(200, """{"choices":[{"message":{"content":${JsonPrimitive(answer)}}}]}""")
+                        return@withFixture
+                    }
+                    "/rest/getAlbumList2.view" -> if (exchange.query()["offset"] == "0") {
+                        """{"status":"ok","albumList2":{"album":[{"id":"album"}]}}"""
+                    } else """{"status":"ok","albumList2":{}}"""
+                    "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[
+                        {"id":"song","title":"Server Song","artist":"Server Artist","duration":5,"suffix":"mp3"}]}}"""
+                    else -> """{"status":"ok"}"""
+                }
+                exchange.respond(200, """{"subsonic-response":$response}""")
+            }.use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            suspend fun connect(): Track {
+                                model.connectServer(ServerKind.SUBSONIC, fixture.base, "fixture-user", "fixture-password")
+                                return withTimeout(10_000) { model.state.first { it.serverTracks.isNotEmpty() } }
+                                    .serverTracks.single()
+                            }
+                            val original = connect()
+                            check(model.state.value.tracks.isEmpty())
+                            model.saveAi(AiSettings(connections = mapOf(
+                                AiProvider.OPENAI to AiConnection("${fixture.base}/v1", "fixture-model"),
+                            )), "fixture-token")
+                            val result = model.generateAiPlaylist(AiProvider.OPENAI, "Use the server song") {}
+                            val savedRef = result.tracks.single().path
+                            check(savedRef.startsWith("pixelplayer:server-track:"))
+                            model.createPlaylist(result.name, listOf(savedRef))
+                            val playlist = withTimeout(10_000) { model.state.first { it.playlists.isNotEmpty() } }.playlists.single()
+                            check(model.tracksInPlaylist(playlist.id).single() == original)
+                            model.disconnectServer()
+                            check(model.tracksInPlaylist(playlist.id).isEmpty())
+                            val reconnected = connect()
+                            check(reconnected.path != original.path && model.tracksInPlaylist(playlist.id).single() == reconnected)
+                            MusicLibrary(directory).use { check(it.playlistTracks(playlist.id).single().path == savedRef) }
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aiTimeoutIncludesReadingTheResponseBody() {
+        val release = CountDownLatch(1)
+        withFixture { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.write('{'.code)
+            exchange.responseBody.flush()
+            release.await(5, TimeUnit.SECONDS)
+        }.use { fixture ->
+            try {
+                val client = OpenAiPlaylists(openAiBase(fixture.base), "fixture-token", 1)
+                assertFailsWith<HttpTimeoutException> { runBlocking { client.models() } }
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun aiPromptSelectionSurvivesSerializationAndPreservesLegacyDraft() {
+        val legacy = Json.decodeFromString<AiSettings>("""{"prompt":"FLOW","systemPrompt":"Original draft"}""").normalized()
+        check(legacy.promptText == PlaylistPrompt.FLOW.instruction)
+        check(legacy.copy(prompt = PlaylistPrompt.CUSTOM).promptText == "Original draft")
+        val first = SavedPlaylistPrompt("one", "First", "First prompt")
+        val second = SavedPlaylistPrompt("two", "Second", "Edited prompt")
+        val settings = legacy.copy(prompt = PlaylistPrompt.CUSTOM, savedPrompts = listOf(first, second),
+            customPromptId = second.id, requestTimeoutSeconds = 240)
+        val restored = Json.decodeFromString<AiSettings>(Json.encodeToString(settings))
+        check(restored == settings && restored.promptText == second.text)
+        check(restored.copy(prompt = PlaylistPrompt.DISCOVERY).promptText == PlaylistPrompt.DISCOVERY.instruction)
+        check(restored.copy(customPromptId = first.id).promptText == first.text)
+    }
+
+    @Test
+    fun aiWebSearchUsesResponsesAndDoesNotSendLyricsInEconomyMode() {
+        val track = Track("local-private-path", "One", "Artist", album = "Album", genre = "Jazz")
+        val body = ConcurrentLinkedQueue<JsonObject>()
+        withFixture { exchange ->
+            check(exchange.requestURI.path == "/v1/responses")
+            val request = Json.parseToJsonElement(exchange.requestBody.bufferedReader(Charsets.UTF_8).readText()) as JsonObject
+            body += request
+            val answer = """{"name":"Jazz","ids":[0,999]}"""
+            exchange.respond(200, """{"output":[
+                {"type":"web_search_call","action":{"sources":[{"url":"https://example.test/track"},{"url":"file:///secret"}]}},
+                {"type":"message","content":[{"type":"output_text","text":${JsonPrimitive(answer)}}]}]}""")
+        }.use { fixture ->
+            val client = OpenAiPlaylists(openAiBase(fixture.base), "fixture-token", 15)
+            val settings = AiSettings(webSearch = true, maxOutputTokens = 512, prompt = PlaylistPrompt.FLOW,
+                systemPrompt = "Prefer originals.")
+            val withLyrics = runBlocking {
+                client.generate("fixture-model", "Play jazz", listOf(track), {}, settings) {
+                    mapOf(track.path to "fixture lyrics")
+                }
+            }
+            val economy = runBlocking {
+                client.generate("fixture-model", "Play jazz", listOf(track), {},
+                    settings.copy(economy = true, extendedMetadata = false, prompt = PlaylistPrompt.CUSTOM)) {
+                    error("Economy mode read lyrics")
+                }
+            }
+            check(withLyrics.tracks == listOf(track) && economy.tracks == listOf(track))
+            check(withLyrics.sources == listOf("https://example.test/track"))
+            check(body.all { it.longAt("max_output_tokens") == 512L && it["store"] == JsonPrimitive(false) })
+            check(body.all { (it.arrayAt("tools").single() as JsonObject).stringAt("type") == "web_search" })
+            val presetInstructions = checkNotNull(body.first().stringAt("instructions"))
+            val customInstructions = checkNotNull(body.last().stringAt("instructions"))
+            check(PlaylistPrompt.FLOW.instruction in presetInstructions && "Prefer originals." !in presetInstructions)
+            check(PlaylistPrompt.FLOW.instruction !in customInstructions && "Prefer originals." in customInstructions)
+            val rows = body.map { request ->
+                val payload = checkNotNull(request.stringAt("input"))
+                check(track.path !in payload)
+                (Json.parseToJsonElement(payload) as JsonObject).arrayAt("tracks").single() as JsonObject
+            }
+            check(rows[0].stringAt("lyrics") == "fixture lyrics" && rows[0].stringAt("album") == "Album")
+            check("lyrics" !in rows[1] && "album" !in rows[1])
+        }
+    }
+
+    @Test
+    fun openAiShortlistsTheWholeLibraryAndValidatesReturnedIds() {
+        val requests = ConcurrentLinkedQueue<List<Int>>()
+        val tracks = (0..160).map { Track("private-path-$it", "Song $it", "Artist", genre = "Jazz") }
+        withFixture { exchange ->
+            check(exchange.requestHeaders.getFirst("Authorization") == "Bearer fixture-token")
+            when (exchange.requestURI.path) {
+                "/v1/models" -> exchange.respond(200, """{"data":[{"id":"fixture-model"}]}""")
+                "/v1/chat/completions" -> {
+                    val body = exchange.requestBody.bufferedReader(Charsets.UTF_8).readText()
+                    check("private-path" !in body)
+                    val request = Json.parseToJsonElement(body) as JsonObject
+                    check(request.stringAt("model") == "fixture-model")
+                    val user = request.arrayAt("messages").last() as JsonObject
+                    val payload = Json.parseToJsonElement(checkNotNull(user.stringAt("content"))) as JsonObject
+                    check(payload.stringAt("wish") == "Play jazz")
+                    val rows = payload.arrayAt("tracks").map { it as JsonObject }
+                    check(rows.all { it.stringAt("genre") == "Jazz" && it.stringAt("artist") == "Artist" })
+                    val ids = rows.map { (it.getValue("id") as JsonPrimitive).int }
+                    requests += ids
+                    val answer = """{"name":"Jazz","ids":[${ids.last()},${ids.last()},10000]}"""
+                    exchange.respond(200, """{"choices":[{"message":{"content":${JsonPrimitive(answer)}}}]}""")
+                }
+                else -> exchange.respond(404, "")
+            }
+        }.use { fixture ->
+            val client = OpenAiPlaylists(openAiBase(fixture.base), "fixture-token", 15)
+            check(runBlocking { client.models() } == listOf("fixture-model"))
+            val progress = mutableListOf<Int>()
+            val result = runBlocking {
+                client.generate("fixture-model", "Play jazz", tracks, progress = { progress.add(it) },
+                    settings = AiSettings(includeLyrics = false))
+            }
+            check(result.name == "Jazz" && result.tracks == listOf(tracks.last()))
+            check(requests.take(3).flatten() == tracks.indices.toList())
+            check(requests.last() == listOf(79, 159, 160))
+            check(progress == listOf(1, 2, 3, 4))
+        }
+    }
+
     @Test
     fun jellyfinAuthenticatesPagesAndStreamsWithoutExposingToken() {
         val requests = ConcurrentLinkedQueue<String>()
@@ -203,11 +396,87 @@ class MusicServerTest {
                     img.toByteArray()
                 }
                 check(ImageIO.read(checkNotNull(file).toFile()).width == 5)
+                check(DeezerArtistArt.cachedPhoto("EXAMPLE ARTIST", dir) == file)
+                check(DeezerArtistArt.cachedPhoto("Missing Artist", dir) == null)
                 check(DeezerArtistArt.lookup("EXAMPLE ARTIST", dir, base) { error("Expected cache") } == file)
                 check(requests.size == 1 && downloads.single().path.endsWith("/correct.jpg"))
             } finally {
                 file?.let(Files::deleteIfExists)
                 Files.deleteIfExists(dir)
+            }
+        }
+    }
+
+    @Test
+    fun wikimediaUsesArtistIdentityAndCachesThePhotoWithItsCredit() {
+        val mbid = "064db6e8-fdfb-4acb-a327-fc2de75b37de"
+        val requests = ConcurrentLinkedQueue<URI>()
+        withFixture { exchange ->
+            requests += exchange.requestURI
+            val params = exchange.query()
+            if (requests.size == 2) {
+                exchange.responseHeaders.set("Retry-After", "1")
+                exchange.respond(503, "{}")
+                return@withFixture
+            }
+            val response = when (exchange.requestURI.path) {
+                "/ws/2/artist" -> if (params.getValue("query").contains("Ambiguous")) {
+                    """{"artists":[{"name":"Ambiguous","id":"$mbid"},
+                        {"name":"Ambiguous","id":"a74b1b7f-71a5-4011-9441-d0b5e4122711"}]}"""
+                } else {
+                    check(params.getValue("query").contains("Example Artist"))
+                    """{"artists":[{"name":"Example Artist Cover Band","id":"wrong"},
+                        {"name":"Canonical Name","id":"$mbid","aliases":[{"name":"Example Artist"}]}]}"""
+                }
+                "/ws/2/artist/$mbid" -> {
+                    check(params["inc"] == "url-rels")
+                    """{"relations":[{"type":"wikidata","url":{"resource":"https://unexpected.invalid/wiki/Q1"}},
+                        {"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q650555"}}]}"""
+                }
+                "/w/api.php" -> when (params["action"]) {
+                    "wbgetclaims" -> {
+                        check(params["entity"] == "Q650555" && params["property"] == "P18")
+                        """{"claims":{"P18":[
+                            {"rank":"deprecated","mainsnak":{"datavalue":{"value":"Wrong.jpg"}}},
+                            {"rank":"preferred","mainsnak":{"datavalue":{"value":"Artist.jpg"}}}
+                        ]}}"""
+                    }
+                    "query" -> {
+                        check(params["titles"] == "File:Artist.jpg")
+                        """{"query":{"pages":[{"imageinfo":[{
+                            "thumburl":"https://upload.wikimedia.org/wikipedia/commons/artist.jpg",
+                            "descriptionurl":"https://commons.wikimedia.org/wiki/File:Artist.jpg",
+                            "extmetadata":{"Artist":{"value":"<a href='https://example.test/'>A &amp; B</a>"},
+                                "LicenseShortName":{"value":"CC BY 2.0"}}
+                        }]}]}}"""
+                    }
+                    else -> error("Unexpected Wikimedia request")
+                }
+                else -> error("Unexpected endpoint")
+            }
+            exchange.respond(200, response)
+        }.use { fixture ->
+            val dir = Files.createTempDirectory("toneshelf-wikimedia-test")
+            try {
+                val base = URI.create(fixture.base)
+                val musicBrainz = MusicBrainzClient(base)
+                check(musicBrainz.artistWikidataId("Ambiguous", null) == null)
+                check(requests.size == 1)
+                val photo = checkNotNull(WikimediaArtistArt.lookup(
+                    "Example Artist", null, dir, musicBrainz::artistWikidataId, base, base,
+                ) { uri ->
+                    check(uri.host == "upload.wikimedia.org")
+                    byteArrayOf(1, 2, 3)
+                })
+                check(photo.credit == ArtworkCredit("https://commons.wikimedia.org/wiki/File:Artist.jpg", "A & B", "CC BY 2.0"))
+                check(musicBrainz.artistWikidataId("Ambiguous", mbid) == "Q650555")
+                check(requests.size == 7)
+                val cached = checkNotNull(WikimediaArtistArt.lookup(
+                    "EXAMPLE ARTIST", null, dir, { _, _ -> error("Expected cache") }, base, base,
+                ) { error("Expected cache") })
+                check(cached.credit == photo.credit && cached.bytes.contentEquals(photo.bytes))
+            } finally {
+                dir.toFile().deleteRecursively()
             }
         }
     }

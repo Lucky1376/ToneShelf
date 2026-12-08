@@ -6,12 +6,19 @@ import pixelplayer.desktop.i18n.currentLocale
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,7 +42,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +58,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
 import java.nio.file.Files
@@ -177,7 +190,8 @@ private fun NowPlayingBody(
         val landscape = isLandscapePlayer(maxWidth.value, maxHeight.value)
         val short = maxHeight < 460.dp
         val placeArt: @Composable (Modifier) -> Unit = { bounds ->
-            Box(artworkModifier.then(bounds).clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
+            Box(artworkModifier.then(bounds).coverSwipe(model, current.path)
+                .clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
                 trackTransition.AnimatedContent(
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = { trackEnter(animated) togetherWith trackExit(animated) },
@@ -441,7 +455,8 @@ private fun StageToggle(glyph: Glyph, label: String, selected: Boolean, modifier
 
 @Composable
 internal fun VolumeControl(state: PlayerState, model: PlayerModel, compact: Boolean) {
-    Row(Modifier.fillMaxWidth().height(if (compact) 33.dp else 39.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = if (compact) 5.dp else 9.dp)
+        .height(if (compact) 33.dp else 39.dp), verticalAlignment = Alignment.CenterVertically) {
         val color = LocalContentColor.current
         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
             PixelIcon(Glyph.Volume, null, Modifier.size(17.dp), color)
@@ -491,112 +506,156 @@ private fun LyricsPane(
     val track = state.current ?: return
     val color = LocalContentColor.current
     val settings = state.playback
-    val synced = settings.lyricsView == LyricsView.SYNCED
     var edit by remember(track.path) { mutableStateOf(false) }
-    var search by remember(track.path) { mutableStateOf(false) }
+    var search by remember(track.path) { mutableStateOf<Boolean?>(null) }
     var adjustTiming by remember(track.path) { mutableStateOf(false) }
     var controlsOpen by remember(track.path) { mutableStateOf(false) }
     val lyrics = state.lyrics
-    val indexes = remember(lyrics) { lyrics.indices.filter { lyrics[it].timeMs != null } }
-    val timestamps = remember(lyrics) { indexes.mapNotNull { lyrics[it].timeMs } }
+    val timed = remember(lyrics) { lyrics.any { it.timeMs != null } }
+    val synced = settings.lyricsView == LyricsView.SYNCED && timed
+    val rows = remember(lyrics, synced, state.lyricsOffsetMs) {
+        if (synced) timedLyricsWithInstrumentalRows(lyrics, -state.lyricsOffsetMs) else lyrics
+    }
+    val timestamps = remember(rows) { rows.mapNotNull { it.timeMs } }
     val lyricPosition = state.audio.positionMs - state.lyricsOffsetMs
-    val active = if (synced) indexes.getOrNull(lyricIndex(timestamps, lyricPosition)) else null
+    val active = if (synced) lyricIndex(timestamps, lyricPosition).takeIf { it >= 0 } else null
     val scroll = key(track.path) { rememberLazyListState() }
     val motion = LocalPixelMotion.current && settings.lyricsMotion
-    val font = settings.lyricsFontSizeSp.sp
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NowChip(state, cover, artworkModifier, artworkShape, openAlbum, artists, openArtist)
-        if (lyrics.isEmpty()) {
-            Hint(tr("Текста пока нет"), tr("Добавь LRC, введи текст вручную или найди его в LRCLIB."), Glyph.Lyrics, Modifier.fillMaxWidth().weight(1f)) {
-                FilledTonalButton(onClick = { edit = true }) { Text(tr("Добавить текст")) }
-            }
-        } else {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                val viewport = maxHeight
-                val nominalRow = (settings.lyricsFontSizeSp * 1.24f).dp + 14.dp
-                val anchorSpace = (viewport - nominalRow).coerceAtLeast(0.dp)
-                val aligned = settings.lyricsAutoScroll && synced
-                val leading = if (aligned) when (settings.lyricsAnchor) {
-                    LyricsAnchor.TOP -> 0.dp
-                    LyricsAnchor.CENTER -> anchorSpace / 2f
-                    LyricsAnchor.BOTTOM -> anchorSpace
-                } else 0.dp
-                val trailing = if (aligned) anchorSpace - leading else 0.dp
-                LaunchedEffect(active, aligned, leading, motion) {
-                    if (aligned && active != null) {
-                        val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
-                        if (visible != null && motion) {
-                            scroll.animateScrollBy(visible.offset.toFloat(), spatialMotion(true))
-                        } else {
-                            scroll.scrollToItem(active)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val proportion = ((maxWidth.value - 470f) / 650f).coerceIn(0f, 1f)
+        val font = (settings.lyricsFontSizeSp * (1f + .38f * proportion)).sp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (proportion > .3f) 12.dp else 8.dp)) {
+            NowChip(state, cover, artworkModifier.coverSwipe(model, track.path), artworkShape, openAlbum, artists, openArtist,
+                scale = 1f + .46f * proportion, spin = settings.lyricsSpinArtwork && state.audio.playing && LocalPixelMotion.current)
+            if (lyrics.isEmpty()) {
+                Hint(tr("Текста пока нет"), "", Glyph.Lyrics, Modifier.fillMaxWidth().weight(1f)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Button(onClick = { search = false }) { Text(tr("Найти текст")) }
+                        TextButton(onClick = { edit = true }) { Text(tr("Добавить текст")) }
+                    }
+                }
+            } else {
+                if (!timed) {
+                    FilledTonalButton(onClick = { search = true }) {
+                        Text(tr("Найти синхронизированный текст"))
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    val viewport = maxHeight
+                    val nominalRow = with(LocalDensity.current) { (font * 1.24f).toDp() } + 14.dp
+                    val anchorSpace = (viewport - nominalRow).coerceAtLeast(0.dp)
+                    val aligned = settings.lyricsAutoScroll && synced
+                    val leading = if (aligned) when (settings.lyricsAnchor) {
+                        LyricsAnchor.TOP -> 0.dp
+                        LyricsAnchor.CENTER -> anchorSpace / 2f
+                        LyricsAnchor.BOTTOM -> anchorSpace
+                    } else 0.dp
+                    val trailing = if (aligned) anchorSpace - leading else 0.dp
+                    LaunchedEffect(active, aligned, leading, motion) {
+                        if (aligned && active != null) {
+                            val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+                            if (visible != null && motion) {
+                                scroll.animateScrollBy(visible.offset.toFloat(), spatialMotion(true))
+                            } else {
+                                scroll.scrollToItem(active)
+                            }
+                        }
+                    }
+                    val alignment = when (settings.lyricsTextAlignment) {
+                        LyricsTextAlignment.LEFT -> TextAlign.Left
+                        LyricsTextAlignment.CENTER -> TextAlign.Center
+                        LyricsTextAlignment.RIGHT -> TextAlign.Right
+                    }
+                    LazyColumn(
+                        Modifier.fillMaxSize().lyricEdges(aligned).pointerInput(model) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type != PointerEventType.Scroll || !event.keyboardModifiers.isCtrlPressed) continue
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val delta = change.scrollDelta.y
+                                    if (delta != 0f) {
+                                        model.resizeLyrics(if (delta < 0f) 1f else -1f)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }, state = scroll,
+                        contentPadding = PaddingValues(top = leading, bottom = trailing),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(rows) { index, line ->
+                            val highlight = index == active
+                            if (synced && line.text.isBlank()) {
+                                Box(Modifier.fillMaxWidth().height(nominalRow), contentAlignment = Alignment.Center) {
+                                    if (highlight) {
+                                        InstrumentalNotes(state.audio.playing && motion, (nominalRow * .48f).coerceIn(18.dp, 29.dp))
+                                    }
+                                }
+                                return@itemsIndexed
+                            }
+                            val opacity by animateFloatAsState(
+                                if (!synced || highlight) 1f else .60f,
+                                animationSpec = spatialMotion(motion), label = "Active lyric line",
+                            )
+                            val blurRadius by animateDpAsState(
+                                if (synced && active != null && !highlight && settings.lyricsBlur) {
+                                    val distance = if (settings.lyricsDistanceBlur) {
+                                        1f + (abs(index - active) - settings.lyricsBlurNearLines).coerceIn(0, 5) * .22f
+                                    } else 1f
+                                    (settings.lyricsBlurStrength * 2f * distance).dp
+                                } else 0.dp,
+                                spatialMotion(motion), label = "Inactive lyric blur",
+                            )
+                            val focusText = if (highlight && line.words.isNotEmpty()) buildAnnotatedString {
+                                line.words.forEach { word ->
+                                    withStyle(SpanStyle(color = if (word.timeMs <= lyricPosition) color else color.copy(alpha = .60f))) {
+                                        append(word.text)
+                                    }
+                                }
+                            } else buildAnnotatedString { append(line.text) }
+                            val seek = line.timeMs?.let { (it + state.lyricsOffsetMs).coerceAtLeast(0) }
+                            Text(
+                                focusText,
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .then(if (seek != null && synced) Modifier.clickable(onClickLabel = tr("Перейти к строке")) { model.seek(seek) } else Modifier)
+                                    .padding(horizontal = (7 + 34 * proportion).dp, vertical = 7.dp)
+                                    .blur(blurRadius.coerceAtLeast(0.dp), BlurredEdgeTreatment.Unbounded),
+                                color = color.copy(alpha = opacity.coerceIn(0f, 1f)),
+                                textAlign = alignment,
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = font, lineHeight = font * 1.24f),
+                            )
                         }
                     }
                 }
-                val alignment = when (settings.lyricsTextAlignment) {
-                    LyricsTextAlignment.LEFT -> TextAlign.Left
-                    LyricsTextAlignment.CENTER -> TextAlign.Center
-                    LyricsTextAlignment.RIGHT -> TextAlign.Right
-                }
-                LazyColumn(
-                    Modifier.fillMaxSize().lyricEdges(aligned), state = scroll,
-                    contentPadding = PaddingValues(top = leading, bottom = trailing),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    itemsIndexed(lyrics) { index, line ->
-                        val highlight = index == active
-                        val opacity by animateFloatAsState(
-                            if (!synced || highlight || indexes.isEmpty()) 1f else .60f,
-                            animationSpec = spatialMotion(motion), label = "Active lyric line",
-                        )
-                        val blurRadius by animateDpAsState(
-                            if (synced && active != null && !highlight && settings.lyricsBlur) (settings.lyricsBlurStrength * 2f).dp else 0.dp,
-                            spatialMotion(motion), label = "Inactive lyric blur",
-                        )
-                        val focusText = if (highlight && line.words.isNotEmpty()) buildAnnotatedString {
-                            line.words.forEach { word ->
-                                withStyle(SpanStyle(color = if (word.timeMs <= lyricPosition) color else color.copy(alpha = .60f))) {
-                                    append(word.text)
-                                }
-                            }
-                        } else buildAnnotatedString { append(line.text) }
-                        val seek = line.timeMs?.let { (it + state.lyricsOffsetMs).coerceAtLeast(0) }
-                        Text(
-                            focusText,
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .then(if (seek != null && synced) Modifier.clickable(onClickLabel = tr("Перейти к строке")) { model.seek(seek) } else Modifier)
-                                .padding(7.dp).blur(blurRadius.coerceAtLeast(0.dp), BlurredEdgeTreatment.Unbounded),
-                            color = color.copy(alpha = opacity.coerceIn(0f, 1f)),
-                            textAlign = alignment,
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = font, lineHeight = font * 1.24f),
-                        )
-                    }
-                }
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            LyricTransportKey(state.audio.playing, model::togglePlayback)
-            Column(Modifier.weight(1f)) { SeekBar(state, model, tight = true) }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill(tr("Синхронно"), synced, compact = true) { model.setPlayback(settings.copy(lyricsView = LyricsView.SYNCED)) }
-            Pill(tr("Обычный"), !synced, compact = true) { model.setPlayback(settings.copy(lyricsView = LyricsView.PLAIN)) }
-            Spacer(Modifier.weight(1f))
-            Box {
-                ToolIcon(Glyph.More, tr("Действия с текстом"), Modifier.size(36.dp), tint = color) { controlsOpen = true }
-                PlayerMenu(controlsOpen, { controlsOpen = false }) {
-                    PlayerMenuItem(text = { Text(tr("Редактировать текст")) }, onClick = { controlsOpen = false; edit = true })
-                    if (state.lyricsOnline) {
-                        PlayerMenuItem(text = { Text(tr("Найти текст в LRCLIB")) }, onClick = { controlsOpen = false; search = true })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                LyricTransportKey(state.audio.playing, model::togglePlayback)
+                Column(Modifier.weight(1f)) { SeekBar(state, model, tight = true) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (timed) {
+                    Pill(tr("Синхронно"), synced, compact = true) { model.setPlayback(settings.copy(lyricsView = LyricsView.SYNCED)) }
+                    Pill(tr("Обычный"), !synced, compact = true) { model.setPlayback(settings.copy(lyricsView = LyricsView.PLAIN)) }
+                }
+                Spacer(Modifier.weight(1f))
+                Box {
+                    ToolIcon(Glyph.More, tr("Действия с текстом"), Modifier.size(36.dp), tint = color) { controlsOpen = true }
+                    PlayerMenu(controlsOpen, { controlsOpen = false }) {
+                        PlayerMenuItem(text = { Text(tr("Редактировать текст")) }, onClick = { controlsOpen = false; edit = true })
+                        if (state.lyricsOnline) {
+                            PlayerMenuItem(text = { Text(tr("Найти текст")) }, onClick = { controlsOpen = false; search = false })
+                        }
+                        PlayerMenuItem(
+                            text = { Text(tr("Настроить синхронизацию")) }, enabled = timed,
+                            onClick = { controlsOpen = false; adjustTiming = true },
+                        )
                     }
-                    PlayerMenuItem(
-                        text = { Text(tr("Настроить синхронизацию")) }, enabled = indexes.isNotEmpty(),
-                        onClick = { controlsOpen = false; adjustTiming = true },
-                    )
                 }
             }
         }
     }
-    if (search) LyricsSearchDialog(model, track) { search = false }
+    search?.let { LyricsSearchDialog(model, track, synchronizedOnly = it) { search = null } }
     if (adjustTiming) LyricsTimingDialog(model, track) { adjustTiming = false }
     if (edit) {
         var text by remember { mutableStateOf(state.lyricsText) }
@@ -624,6 +683,32 @@ private fun LyricsPane(
 }
 
 @Composable
+private fun InstrumentalNotes(animated: Boolean, size: Dp) {
+    val phase = if (animated) {
+        val transition = rememberInfiniteTransition(label = "Instrumental notes")
+        transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1900, easing = LinearEasing)),
+            label = "Note wave",
+        )
+    } else null
+    val label = tr("Инструментальный фрагмент")
+    Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(3) { note ->
+            PixelIcon(Glyph.Music, null, Modifier.size(size).graphicsLayer {
+                val cycle = phase?.value
+                val wave = if (cycle == null) 0f else sin((cycle + note * .21f) * 2 * Math.PI).toFloat()
+                translationY = -wave * (size * .22f).toPx()
+                scaleX = 1f + wave * .12f
+                scaleY = scaleX
+                rotationZ = (note - 1) * 12f + wave * 8f
+                alpha = .78f + wave * .20f
+            })
+        }
+    }
+}
+
+@Composable
 private fun NowChip(
     state: PlayerState,
     cover: CoverData?,
@@ -633,18 +718,27 @@ private fun NowChip(
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
     toggle: (() -> Unit)? = null,
+    scale: Float = 1f,
+    spin: Boolean = false,
 ) {
     val track = state.current ?: return
     val colors = MaterialTheme.colorScheme
+    val rotation = remember(track.path) { Animatable(0f) }
+    LaunchedEffect(rotation, spin) {
+        if (spin) while (true) {
+            rotation.animateTo(360f, tween(((360f - rotation.value) * 32).toInt().coerceAtLeast(1), easing = LinearEasing))
+            rotation.snapTo(0f)
+        }
+    }
     Surface(shape = CircleShape, color = colors.surfaceContainerLowest) {
         Row(
-            Modifier.fillMaxWidth().height(51.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().height(51.dp * scale).padding(horizontal = 6.dp * scale), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Box(artworkModifier.size(39.dp).clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
-                Cover(cover, Modifier.fillMaxSize(), artworkShape, track)
+            Box(artworkModifier.size(39.dp * scale).clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
+                Cover(cover, Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value }, artworkShape, track)
             }
-            TrackLabel(track, Modifier.weight(1f), artists = artists, openArtist = openArtist)
+            TrackLabel(track, Modifier.weight(1f), large = scale > 1.2f, artists = artists, openArtist = openArtist)
             if (toggle != null) {
                 IconButton(onClick = toggle, modifier = Modifier.size(39.dp)) {
                     MorphingTransportGlyph(state.audio.playing, LocalContentColor.current, 23.dp)
@@ -667,6 +761,35 @@ private fun Modifier.lyricEdges(enabled: Boolean): Modifier {
             ),
             blendMode = BlendMode.DstIn,
         )
+    }
+}
+
+@Composable
+internal fun Modifier.coverSwipe(model: PlayerModel, trackPath: String): Modifier {
+    var displacement by remember(trackPath) { mutableFloatStateOf(0f) }
+    var dragging by remember(trackPath) { mutableStateOf(false) }
+    val animated = LocalPixelMotion.current
+    val settled by animateFloatAsState(if (dragging) displacement else 0f, spatialMotion(animated && !dragging),
+        label = "Cover swipe")
+    return pointerInput(model, trackPath) {
+        detectHorizontalDragGestures(
+            onDragStart = { displacement = 0f; dragging = true },
+            onDragCancel = { dragging = false; displacement = 0f },
+            onDragEnd = {
+                val threshold = (size.width * .19f).coerceIn(12.dp.toPx(), 90.dp.toPx())
+                if (displacement < -threshold) model.next()
+                if (displacement > threshold) model.previousTrack()
+                dragging = false
+                displacement = 0f
+            },
+        ) { change, amount ->
+            change.consume()
+            val limit = size.width * .42f
+            displacement = (displacement + amount * .8f).coerceIn(-limit, limit)
+        }
+    }.graphicsLayer {
+        translationX = if (dragging) displacement else settled
+        rotationZ = translationX / size.width.coerceAtLeast(1f) * 12f
     }
 }
 

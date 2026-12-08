@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import pixelplayer.desktop.online.ArtistImage
 
 internal class ArtworkLoader(
     private val decode: (ByteArray, ArtworkKey) -> CoverData? = { bytes, key -> decodeCover(bytes, key.size, key.quality) },
@@ -18,6 +19,7 @@ internal class ArtworkLoader(
     private val cards = CoverCache(16 * MiB, 256)
     private val heroes = CoverCache(18 * MiB, 8)
     private val slots = Semaphore(2)
+    private val onlineSlots = Semaphore(2)
     private val prefetchSlot = Semaphore(1)
     private val locks = mutableMapOf<ArtworkKey, Gate>()
     private val shared = LinkedHashMap<ArtworkKey, WeakReference<CoverData>>(32, .75f, true)
@@ -33,21 +35,31 @@ internal class ArtworkLoader(
         }
     }
 
-    suspend fun load(key: ArtworkKey, prefetch: Boolean = false, read: suspend () -> ByteArray?): CoverData? {
+    suspend fun load(key: ArtworkKey, prefetch: Boolean = false, read: suspend () -> ByteArray?): CoverData? =
+        loadWithCredit(key, prefetch) { read()?.let { ArtistImage(it) } }
+
+    suspend fun loadWithCredit(
+        key: ArtworkKey, prefetch: Boolean, online: Boolean = false, read: suspend () -> ArtistImage?,
+    ): CoverData? {
         cached(key)?.let { return it.value }
-        return if (prefetch) prefetchSlot.withPermit { resolve(key, read) } else resolve(key, read)
+        val permit = if (online) onlineSlots else slots
+        return if (prefetch) prefetchSlot.withPermit { resolve(key, permit, read) } else resolve(key, permit, read)
     }
 
-    private suspend fun resolve(key: ArtworkKey, read: suspend () -> ByteArray?): CoverData? {
+    private suspend fun resolve(key: ArtworkKey, permit: Semaphore, read: suspend () -> ArtistImage?): CoverData? {
         val gate = synchronized(locks) { locks.getOrPut(key, ::Gate).also { it.users++ } }
         try {
             return gate.lock.withLock {
                 cached(key)?.let { return@withLock it.value }
-                slots.withPermit {
+                permit.withPermit {
                     val content = read()
                     // This part has no suspendable work. Keep its result if the item leaves the viewport while decoding.
                     withContext(Dispatchers.IO + NonCancellable) {
-                        val cover = content?.let { decodeShared(it, key) }
+                        val cover = content?.let { source ->
+                            decodeShared(source.bytes, key)?.let { image ->
+                                source.credit?.let { image.copy(credit = it) } ?: image
+                            }
+                        }
                         cache(key.size).put(key, cover)
                         cover
                     }

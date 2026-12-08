@@ -8,6 +8,8 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackStats
 import pixelplayer.desktop.library.ListeningDay
 import pixelplayer.desktop.online.MusicBrainzMatch
+import pixelplayer.desktop.online.LyricsProvider
+import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
@@ -39,6 +41,7 @@ data class PlayerState(
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
     val artistArtworkOnline: Boolean = false,
+    val artistPhotoSource: ArtistPhotoSource = ArtistPhotoSource.DEEZER,
     val artworkRevision: Long = 0,
     val appearance: AppearanceSettings = AppearanceSettings(),
     val playback: PlaybackSettings = PlaybackSettings(),
@@ -52,7 +55,14 @@ data class PlayerState(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
     val notifyUpdatesAtStartup: Boolean = true,
-)
+    val lyricsProviders: Set<LyricsProvider> = setOf(LyricsProvider.LRCLIB),
+    val lyricsWriting: Boolean = false,
+    val lyricsWriteProgress: Pair<Int, Int>? = null,
+    val dailyMix: List<Track> = emptyList(),
+    val aiSettings: AiSettings = AiSettings(),
+) {
+    internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
+}
 
 data class SongFileInfo(
     val codec: String,

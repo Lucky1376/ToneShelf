@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,7 @@ internal fun ArtistHero(
     actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val links = LocalUriHandler.current
     val motion = LocalPixelMotion.current
     val scope = rememberCoroutineScope()
     val expanded = view.banner
@@ -158,6 +160,7 @@ internal fun ArtistHero(
                     Modifier.offset(avatarLeft, avatarTop).size(avatarWidth, avatarHeight)
                         .clip(shape).pointerHoverIcon(PointerIcon.Hand)
                         .clickable(
+                            interactionSource = null, indication = null,
                             role = Role.Button, onClickLabel = tr("Сменить форму аватара"),
                             onClick = {
                                 val index = avatarShapes.indexOf(latestView.shape)
@@ -200,6 +203,15 @@ internal fun ArtistHero(
                     tr("Треков · {0}  •  Релизов · {1}", artist.tracks.size, artist.releaseKeys.size),
                     color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                art?.credit?.let { credit ->
+                    Text(
+                        listOf("Wikimedia Commons", credit.author, credit.license).filter(String::isNotBlank).joinToString(" · "),
+                        Modifier.clickable(role = Role.Button, onClickLabel = tr("Открыть источник фото")) {
+                            runCatching { links.openUri(credit.page) }
+                        },
+                        color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,

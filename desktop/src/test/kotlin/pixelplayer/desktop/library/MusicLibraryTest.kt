@@ -149,6 +149,27 @@ class MusicLibraryTest {
             library.embedLyrics(track, lyrics)
             assertEquals(lyrics, library.lyrics(track))
             assertTrue(library.metadataBackups(track).single().exists())
+            dir.resolve("track.lrc").writeText("Local sidecar")
+            assertEquals(lyrics, library.lyricsForAi(track))
+            library.saveLyrics(track, "Saved lyrics")
+            assertEquals("Saved lyrics", library.lyricsForAi(track))
+        }
+    }
+
+    @Test
+    fun batchWritePreservesChangedAndUnwritableLyrics() = tempProfile { dir ->
+        val wav = writeWav(dir.resolve("track.wav"))
+        val missing = Track(dir.resolve("unavailable.wav").toString(), "Unavailable")
+        val lyrics = "[00:00.00]First line\n[00:00.50]Second line"
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            val track = library.readTrack(wav)
+            library.saveLyrics(track, lyrics)
+            library.saveLyrics(missing, "try later")
+            assertFalse(library.embedSavedLyrics(track, "previous search"))
+            assertFalse(library.embedSavedLyrics(missing, "try later"))
+            assertTrue(library.embedSavedLyrics(track, lyrics))
+            assertEquals(lyrics, readEmbeddedLyrics(wav))
+            assertEquals(listOf(missing.path to "try later"), library.savedLyricsFiles().map { it.first.path to it.second })
         }
     }
 

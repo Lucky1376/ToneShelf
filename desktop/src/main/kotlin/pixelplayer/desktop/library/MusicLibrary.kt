@@ -180,6 +180,26 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
     fun canEmbedLyrics(track: Track): Boolean = localPath(track)?.let(::canWriteLocalTags) == true
 
     @Synchronized
+    internal fun lyricsForAi(track: Track): String? =
+        query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
+            ?: localPath(track)?.let(::readEmbeddedLyrics)
+
+    @Synchronized
+    internal fun savedLyricsFiles(): List<Pair<Track, String>> =
+        query("SELECT path, text FROM lyrics ORDER BY path") { fallbackTrack(it.getString(1)) to it.getString(2) }
+            .filter { (track, _) -> localPath(track) != null }
+
+    @Synchronized
+    internal fun embedSavedLyrics(track: Track, expected: String): Boolean {
+        if (!canEmbedLyrics(track)) return false
+        val saved = query("SELECT text FROM lyrics WHERE path = ?", track.path) { it.getString(1) }.firstOrNull()
+        if (saved != expected) return false
+        embedLyrics(track, saved)
+        saveLyrics(track, null)
+        return true
+    }
+
+    @Synchronized
     fun embedLyrics(track: Track, text: String) {
         require(canEmbedLyrics(track)) { tr("Этот формат не поддерживает запись текста в файл.") }
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_LYRICS_BYTES) { tr("Размер текста песни превышает 1 МБ.") }
@@ -236,6 +256,16 @@ class MusicLibrary(dataDir: Path) : AutoCloseable {
         val cleaned = playlistName(name)
         execute("INSERT INTO playlists(name) VALUES (?)", cleaned)
         return query("SELECT last_insert_rowid()") { it.getLong(1) }.single()
+    }
+
+    @Synchronized
+    internal fun createPlaylist(name: String, paths: List<String>): Long {
+        var id = 0L
+        transaction {
+            id = createPlaylist(name)
+            paths.forEach { addToPlaylist(id, it) }
+        }
+        return id
     }
 
     @Synchronized

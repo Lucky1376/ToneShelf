@@ -41,7 +41,10 @@ import kotlinx.coroutines.async
 import kotlin.math.abs
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.ArtworkQuality
+import pixelplayer.desktop.ArtistPhotoSource
 import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.online.ArtistImage
+import pixelplayer.desktop.online.ArtworkCredit
 
 internal val Blossom = RoundedStarShape(10, .145, -9f)
 internal val SoftCorner = RoundedCornerShape(24.dp)
@@ -51,7 +54,7 @@ internal val LocalArtworkRevision = staticCompositionLocalOf { 0L }
 internal val LocalArtworkQuality = staticCompositionLocalOf { ArtworkQuality.BALANCED }
 internal val artworkLoader = ArtworkLoader()
 
-internal data class CoverData(val image: ImageBitmap, val hue: Float?)
+internal data class CoverData(val image: ImageBitmap, val hue: Float?, val credit: ArtworkCredit? = null)
 
 @Composable
 internal fun rememberArtwork(
@@ -80,17 +83,26 @@ internal fun rememberArtistArtwork(
     size: ArtworkSize = ArtworkSize.THUMBNAIL,
 ): CoverData? {
     val revision = LocalArtworkRevision.current
-    val enabled = model.state.value.artistArtworkOnline
+    val state = model.state.value
+    val enabled = state.artistArtworkOnline
+    val wikimedia = enabled && state.artistPhotoSource == ArtistPhotoSource.WIKIMEDIA
     val key = artistArtworkKey(artistKey, revision, enabled, fallbackTrack, size, LocalArtworkQuality.current)
     var cover by remember(model, key) { mutableStateOf(artworkLoader.preview(key)) }
     LaunchedEffect(model, key) {
+        if (wikimedia && cover == null && artworkLoader.cached(key) == null) {
+            cover = artworkLoader.load(key.copy(path = "local-artist:$artistKey")) {
+                model.manualArtistArtwork(artistKey) ?: model.cachedDeezerArtistArtwork(artistName)
+            }
+        }
         cover = loadArtistArtwork(model, artistKey, artistName, fallbackTrack, enabled, key)
     }
     return cover
 }
 
 internal suspend fun loadArtwork(model: PlayerModel, track: Track, key: ArtworkKey, prefetch: Boolean = false): CoverData? =
-    artworkLoader.load(key, prefetch) { model.artwork(track) ?: key.artistFallback?.let { model.artistArtwork(it) } }
+    artworkLoader.loadWithCredit(key, prefetch, online = key.artistFallback != null) {
+        model.artwork(track)?.let { ArtistImage(it) } ?: key.artistFallback?.let { model.artistArtwork(it) }
+    }
 
 internal fun artistArtworkKey(artistKey: String, revision: Long, enabled: Boolean, track: Track?, size: ArtworkSize, quality: ArtworkQuality) =
     ArtworkKey("artist:$artistKey", revision, "$enabled:${track?.path.orEmpty()}", size, quality)
@@ -98,10 +110,10 @@ internal fun artistArtworkKey(artistKey: String, revision: Long, enabled: Boolea
 internal suspend fun loadArtistArtwork(
     model: PlayerModel, artistKey: String, artistName: String, fallback: Track?, enabled: Boolean,
     key: ArtworkKey, prefetch: Boolean = false,
-): CoverData? = artworkLoader.load(key, prefetch) {
-    model.manualArtistArtwork(artistKey)
+): CoverData? = artworkLoader.loadWithCredit(key, prefetch, online = enabled) {
+    model.manualArtistArtwork(artistKey)?.let { ArtistImage(it) }
         ?: artistName.takeIf { enabled }?.let { model.artistArtwork(it) }
-        ?: fallback?.let { model.artwork(it) }
+        ?: fallback?.let { model.artwork(it) }?.let { ArtistImage(it) }
 }
 
 internal suspend fun warmInitialCovers(model: PlayerModel) = kotlinx.coroutines.coroutineScope {

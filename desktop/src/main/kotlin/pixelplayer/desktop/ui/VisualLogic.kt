@@ -4,6 +4,7 @@ import java.awt.Color
 import java.awt.image.BufferedImage
 import kotlin.math.min
 import kotlin.math.roundToInt
+import pixelplayer.desktop.library.LyricLine
 
 internal fun lyricIndex(timestamps: List<Long>, position: Long): Int {
     var start = 0
@@ -13,6 +14,24 @@ internal fun lyricIndex(timestamps: List<Long>, position: Long): Int {
         if (timestamps[mid] <= position) start = mid + 1 else end = mid
     }
     return start - 1
+}
+
+internal fun timedLyricsWithInstrumentalRows(lyrics: List<LyricLine>, start: Long): List<LyricLine> {
+    val firstTime = lyrics.firstOrNull()?.timeMs ?: return lyrics
+    return buildList {
+        if (firstTime - start >= 1_000) add(LyricLine(start, ""))
+        lyrics.forEachIndexed { index, line ->
+            add(line)
+            val next = lyrics.getOrNull(index + 1) ?: return@forEachIndexed
+            val nextTime = next.timeMs ?: return@forEachIndexed
+            val lastWord = line.words.maxOfOrNull { it.timeMs } ?: return@forEachIndexed
+            val gapStart = lastWord + 2_500
+            if (next.text.isNotBlank() && gapStart > (line.timeMs ?: return@forEachIndexed) &&
+                nextTime - gapStart >= 4_000) {
+                add(LyricLine(gapStart, ""))
+            }
+        }
+    }
 }
 
 /** Select the most common chromatic family, not the most saturated single pixel. */

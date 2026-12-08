@@ -4,10 +4,12 @@ import pixelplayer.desktop.i18n.tr
 
 import java.io.IOException
 import java.net.URI
+import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +35,8 @@ object MusicBrainz {
 
     internal fun lookup(title: String, artist: String, album: String, durationMs: Long, base: URI): List<MusicBrainzMatch> =
         MusicBrainzClient(base).lookup(title, artist, album, durationMs)
+
+    internal fun artistWikidataId(name: String, mbid: String?): String? = client.artistWikidataId(name, mbid)
 }
 
 internal class MusicBrainzUnavailable(val retryAt: Instant) :
@@ -47,22 +51,62 @@ internal class MusicBrainzClient(private val base: URI) {
         if (title.isBlank() || artist.isBlank()) return emptyList()
         val query = "recording:\"${escapeLucene(title)}\" AND artist:\"${escapeLucene(artist)}\""
         val url = appendUrl(base, "/ws/2/recording", mapOf("query" to query, "fmt" to "json", "limit" to "12"))
+        return rank(request(url), artist, album, durationMs)
+    }
+
+    fun artistWikidataId(name: String, mbid: String?): String? {
+        val artistId = mbid ?: findArtistId(name) ?: return null
+        if (!musicBrainzId.matches(artistId)) return null
+        val artist = artistRequest("/ws/2/artist/$artistId", mapOf("fmt" to "json", "inc" to "url-rels"))
+        return artist.arrayAt("relations").filterIsInstance<JsonObject>()
+            .filter { it.stringAt("type") == "wikidata" }
+            .mapNotNull { it.objectAt("url")?.stringAt("resource") }
+            .mapNotNull { wikidataArtistUrl.matchEntire(it)?.groupValues?.get(1) }
+            .distinct().singleOrNull()
+    }
+
+    private fun findArtistId(name: String): String? {
+        val quoted = "\"${escapeLucene(name)}\""
+        val search = artistRequest("/ws/2/artist",
+            mapOf("query" to "artist:$quoted OR alias:$quoted", "fmt" to "json", "limit" to "25"))
+        val expected = normalizedArtistName(name)
+        return search.arrayAt("artists").filterIsInstance<JsonObject>()
+            .filter { artist ->
+                val names = listOfNotNull(artist.stringAt("name")) +
+                    artist.arrayAt("aliases").filterIsInstance<JsonObject>().mapNotNull { it.stringAt("name") }
+                names.any { normalizedArtistName(it) == expected }
+            }
+            .mapNotNull { it.stringAt("id") }.distinct().singleOrNull()
+    }
+
+    private fun artistRequest(path: String, parameters: Map<String, String>): JsonObject {
+        val url = appendUrl(base, path, parameters)
+        return try {
+            request(url)
+        } catch (e: MusicBrainzUnavailable) {
+            val wait = Duration.between(Instant.now(), e.retryAt).coerceAtLeast(Duration.ZERO)
+            if (wait > Duration.ofSeconds(3)) throw e
+            TimeUnit.MILLISECONDS.sleep(wait.toMillis() + 100)
+            request(url)
+        }
+    }
+
+    private fun request(url: URI): JsonObject {
         lock.lockInterruptibly()
-        val response = try {
+        return try {
             retryAt?.takeIf { it.isAfter(Instant.now()) }?.let { throw MusicBrainzUnavailable(it) }
             lastRequestAt?.let {
                 val wait = MIN_INTERVAL - (System.nanoTime() - it)
                 if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
             }
             lastRequestAt = System.nanoTime()
-            requestRecordings(url)
+            readJson(url)
         } finally {
             lock.unlock()
         }
-        return rank(response, artist, album, durationMs)
     }
 
-    private fun requestRecordings(url: URI): JsonObject {
+    private fun readJson(url: URI): JsonObject {
         val response = send(Endpoint(url), accept = "application/json")
         return response.body().use { body ->
             when (val status = response.statusCode()) {
@@ -141,8 +185,13 @@ internal class MusicBrainzClient(private val base: URI) {
     companion object {
         private val MIN_INTERVAL = TimeUnit.MILLISECONDS.toNanos(1100)
         private const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+        private val musicBrainzId = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+        private val wikidataArtistUrl = Regex("https?://www\\.wikidata\\.org/wiki/(Q[1-9][0-9]*)/?")
     }
 }
+
+internal fun normalizedArtistName(name: String): String =
+    Normalizer.normalize(name.trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
 internal fun musicBrainzRetryDelay(header: String?, now: Instant): Duration {
     val value = header?.trim().orEmpty()

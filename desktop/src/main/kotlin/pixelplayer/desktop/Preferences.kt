@@ -8,6 +8,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import pixelplayer.desktop.i18n.AppLanguage
+import pixelplayer.desktop.online.LyricsProvider
+import pixelplayer.desktop.online.AiSettings
 
 @Serializable
 internal data class Preferences(
@@ -37,6 +39,13 @@ internal data class Preferences(
     val language: AppLanguage = AppLanguage.SYSTEM,
     val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
     val notifyUpdatesAtStartup: Boolean = true,
+    val lyricsProviders: Set<LyricsProvider> = setOf(LyricsProvider.LRCLIB),
+    val openAiUrl: String = "",
+    val openAiModel: String = "",
+    val aiSettings: AiSettings? = null,
+    val dailyMixDay: String? = null,
+    val dailyMixPaths: List<String> = emptyList(),
+    val artistPhotoSource: ArtistPhotoSource = ArtistPhotoSource.DEEZER,
 )
 
 internal class PreferencesStore(private val path: Path) {

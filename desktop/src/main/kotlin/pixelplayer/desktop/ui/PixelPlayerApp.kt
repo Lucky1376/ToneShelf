@@ -41,7 +41,6 @@ import pixelplayer.desktop.SettingsSection
 import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
-import pixelplayer.desktop.library.groupLibrary
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
@@ -68,12 +67,28 @@ internal fun PixelPlayerApp(
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
+    onStartupPrepared: () -> Unit,
 ) {
     val state by model.state.collectAsState()
     val updateNotice by updates.notice.collectAsState()
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
+    var startupPage by remember { mutableStateOf<PageEntry?>(null) }
+    var startupPrepared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        for (destination in listOf(Page.Library, Page.Search, Page.Stats, Page.Settings)) {
+            startupPage = PageEntry(destination, "startup-${destination.name}")
+            withFrameNanos { }
+            withFrameNanos { }
+        }
+        startupPage = null
+        withFrameNanos { }
+        withFrameNanos { }
+        startupPrepared = true
+        onStartupPrepared()
+    }
     var nextRoute by remember { mutableIntStateOf(0) }
     val pageState = rememberSaveableStateHolder()
     var stage by remember { mutableStateOf(Stage.Now) }
@@ -135,7 +150,7 @@ internal fun PixelPlayerApp(
     LaunchedEffect(navigationEvents) {
         navigationEvents.collect { direction -> if (direction < 0) navigateBack() else if (direction > 0) navigateForward() }
     }
-    val grouping = remember(state.tracks) { groupLibrary(state.tracks) }
+    val grouping = model.libraryGroups
     val current = state.current
     val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
     val currentArtists = remember(current, grouping) {
@@ -186,9 +201,12 @@ internal fun PixelPlayerApp(
                 val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
                 SideEffect { windowUsesDock = wide }
                 val compact = maxWidth < 850.dp
-                val showStage = wide || playerOnly
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
+                )
+                val showStage = wide || playerOnly || expansion > .01f
+                val dockSide by animateFloatAsState(
+                    if (state.appearance.playerOnLeft) 1f else 0f, spatialMotion(animated), label = "Side of player",
                 )
                 val dockScale by animateFloatAsState(
                     state.appearance.playerHeightPercent / 100f,
@@ -202,9 +220,10 @@ internal fun PixelPlayerApp(
                         val dockedWidth = (stageSpace * .33f).coerceIn(310.dp, 438.dp)
                         val fullWidth = stageSpace.coerceAtMost(1130.dp)
                         val startWidth = if (wide) dockedWidth else (fullWidth * .92f)
-                        val factor = expansion.coerceIn(0f, 1.035f)
+                        val factor = expansion.coerceIn(-.035f, 1.035f)
                         val panelWidth = (startWidth + (fullWidth - startWidth) * factor).coerceIn(0.dp, stageSpace)
-                        val startX = if (wide) stageSpace - dockedWidth else (stageSpace - startWidth) / 2f
+                        val side = dockSide.coerceIn(0f, 1f)
+                        val startX = if (wide) (stageSpace - dockedWidth) * (1f - side) else (stageSpace - startWidth) / 2f
                         val fullX = (stageSpace - fullWidth) / 2f
                         val panelX = (startX + (fullX - startX) * factor).coerceIn(0.dp, stageSpace - panelWidth)
                         val capsuleHeight = PlaybackCapsuleHeight + PlaybackCapsuleGap
@@ -222,12 +241,15 @@ internal fun PixelPlayerApp(
                         val pageWidth = if (wide) stageSpace - dockedWidth - 20.dp else stageSpace
                         ContentVisibility(
                             !playerOnly,
-                            modifier = Modifier.width(pageWidth).fillMaxHeight(),
+                            modifier = Modifier.offset(x = if (wide) (dockedWidth + 20.dp) * side else 0.dp)
+                                .width(pageWidth).fillMaxHeight(),
                             enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             AnimatedContent(
-                                page, modifier = Modifier.fillMaxSize(),
-                                transitionSpec = { routeEnter(animated) togetherWith routeExit(animated) },
+                                startupPage ?: page, modifier = Modifier.fillMaxSize(),
+                                transitionSpec = {
+                                    routeEnter(animated && startupPrepared) togetherWith routeExit(animated && startupPrepared)
+                                },
                                 label = "Page",
                                 contentKey = { it.key },
                             ) { selected ->
@@ -235,7 +257,8 @@ internal fun PixelPlayerApp(
                                     Box(Modifier.fillMaxSize().clipToBounds()) {
                                         when (selected.page) {
                                             Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it }, openLibrary = ::openLibrary)
-                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
+                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary,
+                                                autofocus = startupPrepared)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
@@ -259,7 +282,7 @@ internal fun PixelPlayerApp(
                         }
                     }
                     ContentVisibility(
-                        !showStage && state.current != null,
+                        !wide && !playerOnly && state.current != null,
                         enter = if (animated) expandVertically(spatialMotion(true)) + fadeIn() else EnterTransition.None,
                         exit = if (animated) shrinkVertically(spatialMotion(true)) + fadeOut() else ExitTransition.None,
                     ) {

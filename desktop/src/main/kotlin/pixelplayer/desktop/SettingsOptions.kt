@@ -20,6 +20,7 @@ data class AppearanceSettings(
     val artworkQuality: ArtworkQuality = ArtworkQuality.BALANCED,
     val minimizeBehavior: MinimizeBehavior = MinimizeBehavior.TASKBAR,
     val customAccentRgb: Int? = null,
+    val playerOnLeft: Boolean = false,
 ) {
     val activeCustomAccentRgb: Int? get() = customAccentRgb.takeUnless { albumColors }
 
@@ -57,6 +58,11 @@ data class ArtistHeroView(
 enum class ArtworkQuality { ECONOMY, BALANCED, ORIGINAL }
 
 @Serializable
+enum class ArtistPhotoSource(val label: String) {
+    DEEZER("Deezer"), WIKIMEDIA("Wikimedia Commons"),
+}
+
+@Serializable
 enum class PlayerAlignment { TOP, CENTER, BOTTOM }
 
 @Serializable
@@ -75,6 +81,9 @@ data class PlaybackSettings(
     val lyricsMotion: Boolean = true,
     val lyricsBlur: Boolean = false,
     val lyricsBlurStrength: Float = 1f,
+    val lyricsDistanceBlur: Boolean = false,
+    val lyricsSpinArtwork: Boolean = false,
+    val lyricsBlurNearLines: Int = 2,
 ) {
     fun normalized(): PlaybackSettings = copy(
         seekStepSeconds = seekStepSeconds.takeIf { it in seekSteps } ?: 5,
@@ -84,12 +93,14 @@ data class PlaybackSettings(
         lyricsBlurStrength = if (lyricsBlurStrength.isFinite()) {
             lyricsBlurStrength.coerceIn(lyricsBlurAmounts.start, lyricsBlurAmounts.endInclusive)
         } else 1f,
+        lyricsBlurNearLines = lyricsBlurNearLines.coerceIn(lyricsBlurNearLineRange),
     )
 
     companion object {
         val seekSteps = listOf(5, 10, 15, 30)
         val lyricsFontSizes = 16f..42f
         val lyricsBlurAmounts = 0.1f..2f
+        val lyricsBlurNearLineRange = 0..8
     }
 }
 
@@ -111,7 +122,8 @@ internal enum class SettingsSection(private val sourceTitle: String, private val
     APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "акцент", "свой цвет", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
     PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
     EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "бас", "громкость", "стерео", "рок", "джаз"),
-    LYRICS("Тексты песен", "Размер текста, автопрокрутка и LRCLIB", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие"),
+    LYRICS("Тексты песен", "Размер текста, автопрокрутка и источники поиска", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие"),
+    AI("Интеграция с ИИ", "Провайдер, промпты и настройки генерации", "OpenAI", "модель", "токен", "API"),
     BACKUP("Резервная копия", "Сохранение и восстановление данных", "импорт", "экспорт", "zip"),
     ABOUT("О приложении", "Версия, обновления и лицензия", BuildInfo.NAME, "GitHub", "версия", "обновления");
 

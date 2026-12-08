@@ -18,7 +18,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.luminance
@@ -159,19 +158,12 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     var showSplash by remember { mutableStateOf(true) }
     var splashEntranceDone by remember { mutableStateOf(false) }
     var coversReady by remember { mutableStateOf(false) }
-    var contentLaidOut by remember { mutableStateOf(false) }
     var contentReady by remember { mutableStateOf(false) }
     val modelReady by model.startupReady.collectAsState()
     LaunchedEffect(modelReady) {
         if (!modelReady) return@LaunchedEffect
         withTimeoutOrNull(1600) { warmInitialCovers(model) }
         coversReady = true
-    }
-    LaunchedEffect(contentLaidOut) {
-        if (!contentLaidOut) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        contentReady = true
     }
     val geometry = remember { java.util.concurrent.atomic.AtomicReference(saved) }
     LaunchedEffect(windowState) {
@@ -283,7 +275,7 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (modelReady && coversReady && splashEntranceDone) {
-                    Box(Modifier.fillMaxSize().onGloballyPositioned { contentLaidOut = true }) {
+                    Box(Modifier.fillMaxSize()) {
                         PixelPlayerApp(model, updates,
                             onInstallerStarted = {
                                 runCatching { geometryStore.save(geometry.get()) }
@@ -291,7 +283,7 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
                             },
                             fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
                             onExitFullscreen = { setFullscreen(false) }, logo = icon,
-                            navigationEvents = navigationEvents)
+                            navigationEvents = navigationEvents, onStartupPrepared = { contentReady = true })
                     }
                 }
                 if (showSplash) PixelTheme(startup.theme, null, startup.appearance.activeCustomAccentRgb) {

@@ -1,6 +1,9 @@
 package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.i18n.tr
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,9 +56,13 @@ import kotlinx.coroutines.launch
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.online.LyricsSearchResult
+import pixelplayer.desktop.online.LyricsProvider
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () -> Unit) = key(track.path) {
+internal fun LyricsSearchDialog(
+    model: PlayerModel, track: Track, synchronizedOnly: Boolean = false, onDismiss: () -> Unit,
+) = key(track.path, synchronizedOnly) {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(track.artist) }
@@ -65,6 +74,10 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
     var searching by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf(emptySet<LyricsProvider>()) }
+    var responses by remember { mutableStateOf(emptyMap<LyricsProvider, String>()) }
+    var providerCount by remember { mutableStateOf(0) }
+    var searchNumber by remember { mutableStateOf(0) }
     val text = if (synced) selected?.synced else selected?.plain
 
     LaunchedEffect(model, track.path) { canEmbed = model.canEmbedLyrics(track) }
@@ -76,13 +89,26 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
 
     fun search() {
         if (title.isBlank() || searching || saving) return
+        pending = model.activeLyricsProviders()
+        if (pending.isEmpty()) {
+            error = tr("Включи хотя бы один источник текстов в настройках.")
+            return
+        }
+        providerCount = pending.size
+        searchNumber++
+        responses = emptyMap()
         searching = true
         error = null
         selected = null
         results = null
         scope.launch {
             try {
-                results = model.searchLyrics(title, artist)
+                model.searchLyrics(title, artist) { provider, matches, failure ->
+                    val visible = if (synchronizedOnly) matches.filter { it.synced != null } else matches
+                    pending = pending - provider
+                    responses = responses + (provider to (failure ?: tr("Результатов: {0}", visible.size)))
+                    results = (results.orEmpty() + visible).distinctBy { it.provider to it.id }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -93,9 +119,10 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
         }
     }
 
+    LaunchedEffect(synchronizedOnly) { if (synchronizedOnly) search() }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(tr("Поиск текста в LRCLIB")) },
+        title = { Text(tr("Поиск текста песни")) },
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -132,12 +159,34 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                 OutlinedButton(onClick = ::search, enabled = title.isNotBlank() && !searching && !saving) {
                     Text(tr("Найти"))
                 }
-                if (searching || saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                key(searchNumber) {
+                    if (providerCount > 0) {
+                        val done = providerCount - pending.size
+                        val progress by animateFloatAsState(
+                            targetValue = done.toFloat() / providerCount,
+                            animationSpec = tween(420, easing = FastOutSlowInEasing),
+                            label = "lyricsSearchProgress",
+                        )
+                        LinearWavyProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            amplitude = { 1f },
+                            wavelength = 24.dp,
+                            waveSpeed = if (searching) 20.dp else 0.dp,
+                        )
+                        Text(tr("Источники: {0} из {1}", done, providerCount))
+                    }
+                }
+                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                for (provider in LyricsProvider.entries) {
+                    val status = responses[provider] ?: if (provider in pending) tr("Поиск…") else continue
+                    Text("${provider.label} · $status", style = MaterialTheme.typography.bodySmall)
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 results?.let { matches ->
-                    if (matches.isEmpty()) {
+                    if (matches.isEmpty() && !searching) {
                         Text(tr("Совпадений нет. Попробуй изменить название или исполнителя."))
-                    } else {
+                    } else if (matches.isNotEmpty()) {
                         Text(tr("Совпадения · {0}", matches.size), style = MaterialTheme.typography.labelLarge)
                         LyricsMatches(matches, selected, !saving, ::select)
                     }
@@ -159,8 +208,10 @@ internal fun LyricsSearchDialog(model: PlayerModel, track: Track, onDismiss: () 
                             shape = CircleShape,
                         )
                     }
-                    key(result.id, synced) {
-                        val preview = text ?: if (result.instrumental) tr("Инструментальная композиция") else tr("Текст недоступен")
+                    key(result.provider, result.id, synced) {
+                        val displayText = if (synced && text?.trimStart()?.startsWith('<') == true) result.plain else text
+                        val preview = displayText
+                            ?: if (result.instrumental) tr("Инструментальная композиция") else tr("Текст недоступен")
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -227,8 +278,9 @@ private fun LyricsMatches(
 ) {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
-            items(results, key = { it.id }) { result ->
+            items(results, key = { "${it.provider.name}:${it.id}" }) { result ->
                 val details = listOfNotNull(
+                    result.provider.label,
                     result.artist.takeIf(String::isNotBlank),
                     result.album.takeIf(String::isNotBlank),
                     result.durationMs?.let {
@@ -236,7 +288,7 @@ private fun LyricsMatches(
                         "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
                     },
                     when {
-                        result.synced != null -> tr("Синхронный")
+                        result.synced != null -> null
                         result.plain != null -> tr("Обычный")
                         result.instrumental -> tr("Инструментал")
                         else -> null
@@ -245,14 +297,24 @@ private fun LyricsMatches(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .selectable(selected?.id == result.id, enabled = enabled, role = Role.RadioButton) { select(result) }
+                        .selectable(selected == result, enabled = enabled, role = Role.RadioButton) { select(result) }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected?.id == result.id, enabled = enabled, onClick = null)
-                    Column {
-                        Text(result.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    RadioButton(selected = selected == result, enabled = enabled, onClick = null)
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(result.title, Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (result.synced != null) {
+                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
+                                    Text(tr("Синхронный"), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                        }
                         if (details.isNotBlank()) {
                             Text(
                                 details,

@@ -16,6 +16,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import pixelplayer.desktop.audio.AudioEffectsSettings
@@ -26,6 +31,10 @@ import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackEdits
 import pixelplayer.desktop.library.parseLyrics
+import pixelplayer.desktop.library.dailyMix
+import pixelplayer.desktop.library.LibraryGroups
+import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.library.groupLibrary
 import pixelplayer.desktop.library.probeFileInfo
 import pixelplayer.desktop.library.MAX_ARTWORK_BYTES
 import pixelplayer.desktop.ui.prepareArtistImage
@@ -33,8 +42,19 @@ import pixelplayer.desktop.online.MusicServer
 import pixelplayer.desktop.online.MusicBrainz
 import pixelplayer.desktop.online.MusicBrainzMatch
 import pixelplayer.desktop.online.DeezerArtistArt
+import pixelplayer.desktop.online.ArtistImage
+import pixelplayer.desktop.online.WikimediaArtistArt
+import pixelplayer.desktop.online.normalizedArtistName
 import pixelplayer.desktop.online.OnlineLyrics
 import pixelplayer.desktop.online.LyricsSearchResult
+import pixelplayer.desktop.online.LyricsProvider
+import pixelplayer.desktop.online.AiPlaylist
+import pixelplayer.desktop.online.AiConnection
+import pixelplayer.desktop.online.AiProvider
+import pixelplayer.desktop.online.AiSettings
+import pixelplayer.desktop.online.OpenAiPlaylists
+import pixelplayer.desktop.online.openAiBase
+import pixelplayer.desktop.platform.WindowsSecret
 import pixelplayer.desktop.online.RemoteTrack
 import pixelplayer.desktop.online.ServerKind
 import java.nio.file.Files
@@ -48,11 +68,16 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val library by lazy { MusicLibrary(dataDir) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
+    private fun aiSecret(provider: AiProvider) = WindowsSecret(dataDir.resolve(
+        if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
+    ))
     private val engine = AudioEngine()
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
     val state = mutable.asStateFlow()
+    internal var libraryGroups = LibraryGroups(emptyList(), emptyList(), emptyMap())
+        private set
     private val startupComplete = MutableStateFlow(false)
     val startupReady = startupComplete.asStateFlow()
     private val ui get() = mutable.value
@@ -69,6 +94,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var previousPosition: Long? = null
     private var lastSave: Preferences? = null
     private var ready = false
+    private var dailyMixDate: LocalDate? = null
+    private var dailyMixLibrary: List<Track>? = null
     private var closed = false
 
     init {
@@ -112,6 +139,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 val prefs = withContext(disk) { storage.read() }
                 applyPreferences(prefs)
                 ready = true
+                refreshDailyMix()
                 if (initialInput != null) {
                     if (withContext(disk) { Files.isDirectory(initialInput) }) {
                         withContext(disk) { library.scan(initialInput) }
@@ -142,16 +170,23 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 if (++ticks % 4 == 0 && ready) persistAsync()
             }
         }
+        scope.launch {
+            while (true) {
+                delay(60_000)
+                if (ready && dailyMixDate != LocalDate.now()) libraryAction(false) { refreshDailyMix() }
+            }
+        }
     }
 
-    fun play(track: Track, context: List<Track> = emptyList()) {
+    fun play(track: Track, context: List<Track> = emptyList(), shuffle: Boolean = ui.shuffle) {
         if (ui.current?.path == track.path && context.isEmpty()) {
             togglePlayback()
             return
         }
         (context + track).forEach { known[it.path] = it }
         storeListening()
-        queue.start(track.path, context.map(Track::path), ui.shuffle)
+        queue.start(track.path, context.map(Track::path), shuffle)
+        mutable.update { it.copy(shuffle = shuffle) }
         startKnown(track.path)
     }
 
@@ -190,9 +225,14 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             seek(0)
             return
         }
-        val previous = queue.back() ?: return seek(0)
+        if (!previousTrack()) seek(0)
+    }
+
+    internal fun previousTrack(): Boolean {
+        val previous = queue.back() ?: return false
         storeListening()
         startKnown(previous)
+        return true
     }
 
     fun seek(ms: Long) {
@@ -336,8 +376,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         libraryAction { refreshCollections() }
     }
 
-    fun createPlaylist(name: String) = libraryAction {
-        val id = withContext(disk) { library.createPlaylist(name) }
+    fun createPlaylist(name: String, paths: List<String> = emptyList()) = libraryAction {
+        val entries = paths.map(::playlistEntry)
+        val id = withContext(disk) { library.createPlaylist(name, entries) }
         mutable.update { it.copy(selectedPlaylist = id) }
         refreshCollections()
     }
@@ -354,13 +395,30 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun addToPlaylist(id: Long, track: Track) = libraryAction {
-        withContext(disk) { library.addToPlaylist(id, track.path) }
+        val entry = playlistEntry(track.path)
+        withContext(disk) { library.addToPlaylist(id, entry) }
         refreshCollections()
     }
 
     fun removeFromPlaylist(id: Long, track: Track) = libraryAction {
-        withContext(disk) { library.removeFromPlaylist(id, track.path) }
+        val entry = playlistEntry(track.path)
+        withContext(disk) { library.removeFromPlaylist(id, entry) }
         refreshCollections()
+    }
+
+    private fun playlistEntry(path: String) = remote[path]?.localKey ?: path
+
+    internal suspend fun tracksInPlaylist(id: Long): List<Track> {
+        val saved = withContext(disk) { library.playlistTracks(id) }
+        val connected = ui.serverTracks.associateBy { playlistEntry(it.path) }
+        return saved.mapNotNull { track ->
+            if (track.path.startsWith("pixelplayer:server-track:")) connected[track.path] else track
+        }
+    }
+
+    internal fun playPlaylist(id: Long, shuffle: Boolean) = libraryAction {
+        val tracks = tracksInPlaylist(id)
+        tracks.firstOrNull()?.let { play(if (shuffle) tracks.random() else it, tracks, shuffle) }
     }
 
     fun importPlaylist(path: Path) = libraryAction {
@@ -389,16 +447,44 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 
-    suspend fun artistArtwork(name: String): ByteArray? {
-        if (!ui.artistArtworkOnline || name.isBlank()) return null
-        return withContext(Dispatchers.IO) {
-            try {
-                DeezerArtistArt.lookup(name, dataDir.resolve("artist-art"))?.let(Files::readAllBytes)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+    internal suspend fun artistArtwork(name: String): ArtistImage? {
+        val state = ui
+        if (!state.artistArtworkOnline || name.isBlank()) return null
+        val photo = try {
+            when (state.artistPhotoSource) {
+                ArtistPhotoSource.DEEZER -> runInterruptible(Dispatchers.IO) {
+                    DeezerArtistArt.lookup(name, dataDir.resolve("artist-art"))?.let { ArtistImage(Files.readAllBytes(it)) }
+                }
+                ArtistPhotoSource.WIKIMEDIA -> {
+                    val normalized = normalizedArtistName(name)
+                    val candidates = libraryGroups.artists.firstOrNull { normalizedArtistName(it.name) == normalized }?.tracks.orEmpty()
+                    val ids = withContext(disk) {
+                        candidates.asSequence()
+                            .filter { it.artistCredits().singleOrNull()?.let(::normalizedArtistName) == normalized }
+                            .take(16)
+                            .mapNotNull { library.musicBrainz(it.path)?.artistIds?.singleOrNull() }
+                            .toSet()
+                    }
+                    if (ids.size > 1) null else runInterruptible(Dispatchers.IO) {
+                        WikimediaArtistArt.lookup(name, ids.singleOrNull(), dataDir.resolve("artist-art-wikimedia"))
+                    }
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return photo ?: if (state.artistPhotoSource == ArtistPhotoSource.WIKIMEDIA) {
+            cachedDeezerArtistArtwork(name)?.let { ArtistImage(it) }
+        } else null
+    }
+
+    internal suspend fun cachedDeezerArtistArtwork(name: String): ByteArray? = withContext(Dispatchers.IO) {
+        try {
+            DeezerArtistArt.cachedPhoto(name, dataDir.resolve("artist-art"))?.let(Files::readAllBytes)
+        } catch (_: java.io.IOException) {
+            null
         }
     }
 
@@ -454,6 +540,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     fun applyMetadataMatch(track: Track, match: MusicBrainzMatch) = libraryAction {
         withContext(disk) { library.saveMusicBrainz(track.path, match.recordingId, match.releaseId, match.artistIds) }
+        if (ui.artistArtworkOnline && ui.artistPhotoSource == ArtistPhotoSource.WIKIMEDIA) {
+            mutable.update { it.copy(artworkRevision = it.artworkRevision + 1) }
+        }
         dismissMetadataMatches()
         notify(tr("Идентификаторы MusicBrainz сохранены"))
     }
@@ -473,6 +562,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun setPlayback(value: PlaybackSettings) = mutable.update { it.copy(playback = value.normalized()) }
+    internal fun resizeLyrics(step: Float) = mutable.update {
+        it.copy(playback = it.playback.copy(lyricsFontSizeSp = it.playback.lyricsFontSizeSp + step).normalized())
+    }
     internal fun updateLibrarySection(id: String, edit: (LibrarySectionSettings) -> LibrarySectionSettings) {
         mutable.update { it.copy(libraryBrowsing = it.libraryBrowsing.updateSection(id, edit)) }
     }
@@ -494,7 +586,84 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun setLyricsOnline(enabled: Boolean) = mutable.update { it.copy(lyricsOnline = enabled) }
-    fun setArtistArtworkOnline(enabled: Boolean) = mutable.update { it.copy(artistArtworkOnline = enabled) }
+    fun setLyricsProvider(provider: LyricsProvider, enabled: Boolean) = mutable.update {
+        it.copy(lyricsProviders = if (enabled) it.lyricsProviders + provider else it.lyricsProviders - provider)
+    }
+
+    internal suspend fun saveAi(settings: AiSettings, token: String) {
+        val connection = settings.connection
+        val provider = settings.provider
+        val url = connection.url.trim().takeIf(String::isNotBlank)?.let(::openAiBase)?.toString().orEmpty()
+        val prior = ui.aiSettings.connections[provider]?.url
+        val secret = aiSecret(provider)
+        val cleanToken = token.trim()
+        require(cleanToken.length <= 2048 && cleanToken.none(Char::isISOControl)) {
+            tr("Проверь формат токена API.")
+        }
+        withContext(disk) {
+            if (url.isEmpty()) secret.clear()
+            else if (cleanToken.isNotEmpty()) secret.write(url, cleanToken)
+            else if (prior != url) secret.clear()
+        }
+        val connections = ui.aiSettings.connections + (provider to AiConnection(url, connection.model.trim()))
+        mutable.update { it.copy(aiSettings = settings.copy(connections = connections).normalized()) }
+        persistAsync()
+    }
+
+    internal suspend fun storedAiToken(provider: AiProvider, address: String): String? {
+        val base = runCatching { openAiBase(address) }.getOrNull() ?: return null
+        return withContext(disk) { aiSecret(provider).read(base.toString()) }
+    }
+
+    internal suspend fun aiModels(provider: AiProvider, address: String, token: String, timeoutSeconds: Int): List<String> =
+        openAiClient(provider, address, token, timeoutSeconds).models()
+
+    internal suspend fun generateAiPlaylist(provider: AiProvider, wish: String, progress: (Int) -> Unit): AiPlaylist {
+        val state = ui
+        val catalog = state.aiCatalog
+        check(catalog.isNotEmpty()) { tr("Сначала добавь музыку в медиатеку.") }
+        val settings = state.aiSettings.copy(provider = provider)
+        val connection = settings.connection
+        check(connection.model.isNotBlank()) { tr("Выбери модель в настройках ИИ.") }
+        val candidates = settings.candidates(wish, catalog, state.dailyMix)
+        val serverKeys = remote.mapValues { it.value.localKey }
+        val playlist = openAiClient(provider, connection.url, "", settings.requestTimeoutSeconds).generate(
+            connection.model, wish, candidates, progress, settings,
+        ) { batch ->
+            withContext(disk) {
+                batch.mapNotNull { track ->
+                    val lyrics = library.lyricsForAi(serverKeys[track.path]?.let { track.copy(path = it) } ?: track)
+                        ?: return@mapNotNull null
+                    val text = parseLyrics(lyrics).joinToString("\n") { it.text }.trim()
+                    if (text.isEmpty()) null else track.path to text.take(2400)
+                }.toMap()
+            }
+        }
+        return playlist.copy(tracks = playlist.tracks.map { track ->
+            serverKeys[track.path]?.let { track.copy(path = it) } ?: track
+        })
+    }
+
+    private suspend fun openAiClient(
+        provider: AiProvider, address: String, suppliedToken: String, timeoutSeconds: Int,
+    ): OpenAiPlaylists {
+        val base = openAiBase(address)
+        val token = suppliedToken.trim().takeIf(String::isNotBlank)
+            ?: withContext(disk) { aiSecret(provider).read(base.toString()) }
+        check(!token.isNullOrBlank() && token.length <= 2048 && token.none(Char::isISOControl)) {
+            tr("Введи токен API для этого адреса.")
+        }
+        return OpenAiPlaylists(base, token, timeoutSeconds)
+    }
+    fun setArtistArtworkOnline(enabled: Boolean) {
+        mutable.update { it.copy(artistArtworkOnline = enabled, artworkRevision = it.artworkRevision + 1) }
+        persistAsync()
+    }
+
+    fun setArtistPhotoSource(source: ArtistPhotoSource) {
+        mutable.update { it.copy(artistPhotoSource = source, artworkRevision = it.artworkRevision + 1) }
+        persistAsync()
+    }
     fun setNotifyUpdatesAtStartup(enabled: Boolean) = mutable.update { it.copy(notifyUpdatesAtStartup = enabled) }
 
     internal fun setArtistHeroView(artistKey: String, view: ArtistHeroView) {
@@ -509,9 +678,62 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         mutable.update { it.copy(effects = settings) }
     }
 
-    suspend fun searchLyrics(title: String, artist: String): List<LyricsSearchResult> {
-        check(ui.lyricsOnline) { tr("Включи поиск текстов через LRCLIB в настройках.") }
-        return runInterruptible(Dispatchers.IO) { OnlineLyrics.search(title, artist) }
+    fun activeLyricsProviders(): Set<LyricsProvider> = ui.lyricsProviders.takeIf { ui.lyricsOnline }.orEmpty()
+
+    suspend fun searchLyrics(
+        title: String, artist: String,
+        onResult: (LyricsProvider, List<LyricsSearchResult>, String?) -> Unit,
+    ) = coroutineScope {
+        activeLyricsProviders().map { provider ->
+            async {
+                val matches = try {
+                    withTimeout(15_000) {
+                        runInterruptible(Dispatchers.IO) { OnlineLyrics.search(provider, title, artist) }
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    onResult(provider, emptyList(), tr("Сервер не ответил вовремя"))
+                    return@async
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onResult(provider, emptyList(), e.message ?: tr("Не удалось выполнить поиск."))
+                    return@async
+                }
+                onResult(provider, matches, null)
+            }
+        }.awaitAll()
+    }
+
+    fun embedSavedLyrics() {
+        if (ui.lyricsWriting) return
+        mutable.update { it.copy(lyricsWriting = true) }
+        libraryAction(false) {
+            try {
+                val pending = withContext(disk) { library.savedLyricsFiles() }
+                var saved = 0
+                var skipped = 0
+                mutable.update { it.copy(lyricsWriteProgress = 0 to pending.size) }
+                pending.forEachIndexed { index, (track, text) ->
+                    val written = withContext(disk) {
+                        try {
+                            library.embedSavedLyrics(track, text)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                    if (written) {
+                        saved++
+                        if (ui.current?.path == track.path) loadLyrics(track)
+                    } else skipped++
+                    mutable.update { it.copy(lyricsWriteProgress = index + 1 to pending.size) }
+                }
+                notify(tr("Тексты записаны: {0} · пропущено: {1}", saved, skipped))
+            } finally {
+                mutable.update { it.copy(lyricsWriting = false, lyricsWriteProgress = null) }
+            }
+        }
     }
 
     suspend fun canEmbedLyrics(track: Track): Boolean =
@@ -552,6 +774,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         listeningMs = 0L
         refreshLibrary()
         applyPreferences(prefs)
+        refreshDailyMix()
         persistAsync()
         notify(tr("Резервная копия восстановлена"))
     }
@@ -583,6 +806,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         server?.close()
         server = null
         mutable.update { it.copy(serverLabel = null, serverTracks = emptyList()) }
+        libraryAction(false) { refreshCollections() }
         rebuildQueue()
     }
 
@@ -613,6 +837,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
         results.forEach { known[it.path] = it }
         mutable.update { it.copy(serverTracks = results) }
+        libraryAction(false) { refreshCollections() }
         rebuildQueue()
     }
 
@@ -658,26 +883,47 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private suspend fun refreshLibrary() {
-        val (tracks, folders) = withContext(disk) { library.tracks() to library.folders() }
+        val (tracks, folders, groups) = withContext(disk) {
+            val catalog = library.tracks()
+            Triple(catalog, library.folders(), groupLibrary(catalog))
+        }
         val old = ui.tracks.mapTo(HashSet(), Track::path)
         val removed = old - tracks.mapTo(HashSet(), Track::path) - external.keys - setOfNotNull(ui.current?.path)
         removed.forEach { known.remove(it) }
         queue.removeAll { it in removed }
         tracks.forEach { known[it.path] = it }
         known.putAll(external.filterKeys { path -> tracks.none { it.path == path } })
+        libraryGroups = groups
         mutable.update { it.copy(tracks = tracks, folders = folders, current = it.current?.let { current -> known[current.path] ?: current }) }
         refreshCollections()
         val artworkKeys = withContext(disk) { library.artistArtworkKeys() }
         mutable.update { it.copy(customArtistArtworkKeys = artworkKeys) }
         refreshStats()
+        if (ready) refreshDailyMix()
         rebuildQueue()
+    }
+
+    private suspend fun refreshDailyMix() {
+        val day = LocalDate.now()
+        val state = ui
+        if (dailyMixDate == day && dailyMixLibrary == state.tracks) return
+        val mix = withContext(disk) {
+            val since = day.minusDays(89).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            dailyMix(state.tracks, state.favorites, library.listeningStats(since), state.recentTracks, day)
+        }
+        if (state.tracks == ui.tracks) {
+            dailyMixDate = day
+            dailyMixLibrary = state.tracks
+            mutable.update { it.copy(dailyMix = mix) }
+        }
     }
 
     private suspend fun refreshCollections() {
         val selected = ui.selectedPlaylist
-        val (favorites, playlists, tracks) = withContext(disk) {
-            Triple(library.favorites(), library.playlists(), selected?.let(library::playlistTracks).orEmpty())
+        val (favorites, playlists) = withContext(disk) {
+            library.favorites() to library.playlists()
         }
+        val tracks = selected?.let { tracksInPlaylist(it) }.orEmpty()
         mutable.update {
             it.copy(favorites = favorites, playlists = playlists, playlistTracks = if (selected == it.selectedPlaylist) tracks else it.playlistTracks)
         }
@@ -728,6 +974,13 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     private fun applyPreferences(prefs: Preferences) {
         useAppLanguage(prefs.language)
+        val restoredMix = if (prefs.dailyMixDay == LocalDate.now().toString()) {
+            val catalog = ui.tracks.associateBy(Track::path)
+            prefs.dailyMixPaths.distinct().take(30).mapNotNull(catalog::get)
+        } else emptyList()
+        val hasMix = restoredMix.isNotEmpty()
+        dailyMixDate = if (hasMix) LocalDate.now() else null
+        dailyMixLibrary = if (hasMix) ui.tracks else null
         queue.clear()
         lyricsOffsets.clear()
         prefs.lyricsOffsets.forEach { (key, value) -> lyricsOffsets[key] = value.coerceIn(-30_000L, 30_000L) }
@@ -742,11 +995,19 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 audio = AudioState(source = track?.path, durationMs = track?.durationMs ?: 0L, positionMs = position),
                 lyricsOnline = prefs.lyricsOnline, lyricsText = "", lyrics = emptyList(),
                 artistArtworkOnline = prefs.artistArtworkOnline,
+                artistPhotoSource = prefs.artistPhotoSource,
+                artworkRevision = it.artworkRevision + if (it.artistArtworkOnline != prefs.artistArtworkOnline ||
+                    it.artistPhotoSource != prefs.artistPhotoSource) 1 else 0,
                 appearance = prefs.appearance.normalized(), playback = prefs.playback.normalized(),
                 libraryBrowsing = prefs.libraryBrowsing,
                 language = prefs.language,
                 artistHeroViews = prefs.artistHeroViews,
                 notifyUpdatesAtStartup = prefs.notifyUpdatesAtStartup,
+                lyricsProviders = prefs.lyricsProviders,
+                aiSettings = (prefs.aiSettings ?: AiSettings(connections = mapOf(
+                    AiProvider.OPENAI to AiConnection(prefs.openAiUrl, prefs.openAiModel),
+                ))).normalized(),
+                dailyMix = restoredMix,
                 lyricsOffsetMs = track?.let { lyricsOffsets[lyricsSource(it).path] } ?: 0L, fileInfo = null,
             )
         }
@@ -787,6 +1048,13 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             language = state.language,
             artistHeroViews = state.artistHeroViews,
             notifyUpdatesAtStartup = state.notifyUpdatesAtStartup,
+            lyricsProviders = state.lyricsProviders,
+            openAiUrl = state.aiSettings.connections[AiProvider.OPENAI]?.url.orEmpty(),
+            openAiModel = state.aiSettings.connections[AiProvider.OPENAI]?.model.orEmpty(),
+            aiSettings = state.aiSettings,
+            dailyMixDay = dailyMixDate?.toString(),
+            dailyMixPaths = state.dailyMix.map(Track::path),
+            artistPhotoSource = state.artistPhotoSource,
         )
     }
 

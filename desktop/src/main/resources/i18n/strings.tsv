@@ -436,7 +436,16 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Форма обложки	Cover shape	封面形状
 Форма шкалы перемотки в большом плеере.	The shape of the rewind scale in a large player.	大型播放器中倒带刻度的形状。
 Формат {0}	Format {0}	格式 {0}
-Фото исполнителей из Deezer	Artist images from Deezer	从 Deezer 获取艺人照片
+Фото исполнителей из интернета	Online artist photos	在线艺人照片
+Источник фотографий	Photo source	照片来源
+Открыть источник фото	Open photo source	打开照片来源
+Вращать диск в тексте	Spin the disc in lyrics	在歌词中旋转唱片
+Найти синхронизированный текст	Find synced lyrics	搜索同步歌词
+Сторона плеера	Player side	播放器位置
+Строки дальше от текущей размываются сильнее.	Lines farther from the current line are blurred more.	离当前行越远，歌词越模糊。
+Усиливать размытие вдали	Blur distant lines more	增强远处歌词的模糊效果
+Строк до усиления размытия	Lines before blur increases	增强模糊前的行数
+Инструментальный фрагмент	Instrumental passage	伴奏片段
 Фото исполнителя	Photo of the artist	艺术家的照片
 Хип-хоп	Hip-hop	嘻哈
 Цвета альбома	Album colors	相册颜色
@@ -566,3 +575,108 @@ ToneShelf уже открыт.	ToneShelf is already open.	ToneShelf 已打开。
 Релиз на GitHub	Release on GitHub	GitHub 发布页面
 Сообщать о новой версии при запуске	Notify me about updates on startup	启动时提醒更新
 ToneShelf проверит GitHub при запуске.	ToneShelf will check GitHub for updates on startup.	ToneShelf 启动时会在 GitHub 检查更新。
+Windows не удалось открыть защищённое хранилище токена.	Windows could not open secure token storage.	Windows 无法打开安全令牌存储。
+Базовый адрес API	API base URL	API 基础地址
+Введи токен API для этого адреса.	Enter the API token for this address.	请输入此地址的 API 令牌。
+Включи хотя бы один источник текстов в настройках.	Enable at least one lyrics source in Settings.	请在设置中启用至少一个歌词来源。
+Вставить стандартный	Use default	使用默认地址
+Загрузить модели	Load models	加载模型
+Записать	Write	写入
+Записать сохранённые тексты в файлы?	Write saved lyrics to files?	将已保存的歌词写入文件？
+Запросов выполнено: {0}	Requests complete: {0}	已完成 {0} 个请求
+ИИ	AI	人工智能
+ИИ вернул пустой ответ.	The AI returned an empty response.	AI 返回了空响应。
+ИИ вернул результат в неподдерживаемом формате.	The AI response has an unsupported format.	AI 返回的格式不受支持。
+ИИ не нашёл подходящих треков.	The AI found no matching tracks.	AI 没有找到匹配的曲目。
+Источники: {0} из {1}	Sources: {0} of {1}	来源：{0}/{1}
+Какой плейлист собрать?	What playlist would you like?	想创建怎样的歌单？
+Микс дня	Daily mix	每日精选
+Модель	Model	模型
+Названия, исполнители и другие теги {0} треков будут отправлены на {1}.	Titles, artists and other tags for {0} tracks will be sent to {1}.	将把 {0} 首曲目的标题、艺人及其他标签发送到 {1}。
+Настройки OpenAI сохранены.	OpenAI settings saved.	OpenAI 设置已保存。
+Настройки подключения для создания плейлистов	Connection settings for playlist generation	歌单生成连接设置
+Не удалось выполнить запрос OpenAI.	The OpenAI request failed.	OpenAI 请求失败。
+Плейлист от ИИ	AI playlist	AI 歌单
+Подобрать треки	Find tracks	挑选曲目
+Поиск текста песни	Find song lyrics	查找歌词
+Поиск текстов в интернете	Online lyrics search	在线歌词搜索
+Поиск…	Searching…	正在搜索…
+Проверь формат токена API.	Check the API token format.	请检查 API 令牌格式。
+Пустое поле сохраняет токен для текущего адреса.	Leave blank to keep the token for the current address.	留空可保留当前地址的令牌。
+Размер текста, автопрокрутка и источники поиска	Lyrics size, auto-scroll and search sources	歌词大小、自动滚动和搜索来源
+Разовая запись сохранённых текстов	Write saved lyrics to files	将已保存的歌词写入文件
+Результатов: {0}	Results: {0}	结果：{0}
+Сервер не вернул модели.	The server returned no models.	服务器未返回模型。
+Сначала добавь музыку в медиатеку.	Add music to your library first.	请先向媒体库添加音乐。
+Тексты в аудиофайлах	Lyrics in audio files	音频文件中的歌词
+Тексты записаны: {0} · пропущено: {1}	Lyrics written: {0} · skipped: {1}	已写入歌词：{0} · 已跳过：{1}
+Тексты из памяти плеера заменят встроенные тексты в поддерживаемых аудиофайлах.	Saved lyrics will replace embedded lyrics in supported audio files.	保存的歌词将替换受支持音频文件中的内嵌歌词。
+Токен API	API token	API 令牌
+Укажи адрес HTTPS или локальный HTTP без параметров.	Enter an HTTPS or local HTTP address without parameters.	请输入不含参数的 HTTPS 或本地 HTTP 地址。
+Укажи адрес, токен и модель в настройках OpenAI.	Set an address, token and model in OpenAI settings.	请在 OpenAI 设置中填写地址、令牌并选择模型。
+Укажи модель OpenAI в настройках.	Choose a model in OpenAI settings.	请在 OpenAI 设置中选择模型。
+Файлы: {0} из {1}	Files: {0} of {1}	文件：{0}/{1}
+модель	model	模型
+токен	token	令牌
+{0} треков → {1}	{0} tracks → {1}	{0} 首曲目 → {1}
+Веб-поиск о треках	Web search for tracks	联网查找曲目信息
+Выбери модель в настройках ИИ.	Choose a model in AI settings.	请在 AI 设置中选择模型。
+Данные и расход токенов	Data and token usage	数据与令牌用量
+Добавить альбом, год, длительность и другие теги.	Include album, year, duration and other tags.	包括专辑、年份、时长和其他标签。
+Добавлять до 2400 символов из тегов или базы плеера.	Include up to 2,400 characters from tags or the player database.	从标签或播放器数据库附上最多 2400 个字符。
+Добавь LRC, введи текст вручную или найди его в интернете.	Add an LRC file, enter lyrics manually or find them online.	添加 LRC 文件、手动输入歌词或在线搜索。
+Дополнительно — альбом, исполнитель альбома, год, композитор, длительность и номера диска и трека.	Also: album, album artist, year, composer, duration, disc and track numbers.	另含专辑、专辑艺人、年份、作曲家、时长、碟片号和曲目号。
+Дополнительные инструкции	Additional instructions	附加指令
+Интеграция с ИИ	AI integration	AI 集成
+Источники веб-поиска	Web sources	网络来源
+Лимит токенов ответа	Output token limit	输出令牌上限
+Модель может использовать названия и имена исполнителей при веб-поиске.	The model may use track titles and artist names in web searches.	模型可能使用标题和艺人名字进行网络搜索。
+Найти текст	Find lyrics	查找歌词
+Например, чередуй знакомых и новых исполнителей	For example, alternate familiar and new artists	例如交替选择熟悉和新发现的艺人
+Настройки ИИ сохранены.	AI settings saved.	AI 设置已保存。
+Не удалось выполнить запрос к ИИ.	The AI request failed.	AI 请求失败。
+Некоторые модели принимают только значения по умолчанию.	Some models accept only default sampling values.	某些模型只接受默认采样值。
+Ответ достиг лимита токенов. Увеличь лимит или сократи подборку.	The response reached the token limit. Increase the limit or request a shorter playlist.	回复已达到令牌上限。请提高上限或缩短歌单。
+Ошибка веб-поиска. Проверь поддержку Responses API и web_search у выбранной модели.	Web search failed. Check whether the endpoint and model support Responses API and web_search.	网络搜索失败。请检查端点和模型是否支持 Responses API 和 web_search。
+Параметры генерации	Generation parameters	生成参数
+Плеер отбирает треки локально и отправляет только кандидатов.	The player ranks tracks locally and sends only the shortlist.	播放器在本地排序，只发送入选曲目。
+Подключение	Connection	连接
+Поиск модели	Search models	搜索模型
+Показать	Show	显示
+При наличии — до 2400 символов текста на трек из тегов или базы плеера.	Up to 2,400 characters of saved or embedded lyrics per track, when available.	若存在歌词，每首歌附上已保存或内嵌歌词的前 2400 个字符。
+Модель · {0}	Model · {0}	模型 · {0}
+Не удалось прочитать сохранённый токен.	Could not read the saved token.	无法读取已保存的令牌。
+Таймаут запроса	Request timeout	请求超时
+ИИ не ответил за {0} с. Увеличь таймаут в настройках.	The AI did not respond within {0} s. Increase the timeout in Settings.	AI 未在 {0} 秒内响应。请在设置中延长超时时间。
+Новый промпт	New prompt	新提示词
+Название промпта	Prompt name	提示词名称
+Текст промпта	Prompt text	提示词内容
+Добавить промпт	Add prompt	添加提示词
+Следуй запросу слушателя и избегай однообразной подборки.	Follow the listener's request closely and avoid repetitive selections.	遵循听众的要求，避免曲目选择过于单一。
+Предлагай новые находки и разных исполнителей, если они подходят под запрос. Избегай нескольких треков с одного альбома.	Favor discoveries and varied artists where they fit the request. Avoid choosing several tracks from the same album.	在符合要求的情况下，优先推荐新发现和不同的艺人。避免从同一张专辑选择多首曲目。
+Подбирай соседние треки по жанру, эпохе и настроению, опираясь на метаданные. Делай переходы плавными.	Order compatible neighboring songs by genre, era and mood inferred from their metadata. Make transitions gradual.	根据元数据所体现的曲风、年代和情绪排列相邻曲目，使过渡平滑。
+Провайдер, промпты и настройки генерации	Provider, prompts and generation settings	服务提供商、提示词和生成设置
+Расширенные метаданные	Extended metadata	扩展元数据
+Режим экономии	Token saving mode	令牌节省模式
+Свои параметры модели	Custom sampling	自定义采样
+Свой системный промпт	Custom system prompt	自定义系统提示词
+Системный промпт	System prompt	系统提示词
+Скрыть	Hide	隐藏
+Совместимый с OpenAI	OpenAI-compatible	兼容 OpenAI
+Твой запрос и системный промпт. Для трека — временный ID, название, исполнитель и жанр.	Your request and system prompt. Per track: temporary ID, title, artist and genre.	发送你的请求和系统提示词，以及各首曲目的临时 ID、标题、艺人和流派。
+Температура	Temperature	温度
+Требуется модель и сервер с поддержкой Responses API и web_search.	Requires a model and endpoint that support Responses API and web_search.	需要支持 Responses API 和 web_search 的端点与模型。
+Треков для ИИ	Tracks sent to the model	发送给模型的曲目数
+Укажи адрес, токен и модель в настройках ИИ.	Set the address, token and model in AI settings.	请在 AI 设置中填写地址、令牌并选择模型。
+Что отправится	Data sent to the model	发送给模型的数据
+Штраф за повтор темы	Presence penalty	话题重复惩罚
+Штраф за частые повторы	Frequency penalty	频率惩罚
+По запросу	Follow the request	遵循请求
+Новые находки	Discover music	发现音乐
+Плавные переходы	Smooth transitions	流畅过渡
+Свой промпт	Custom prompt	自定义提示词
+Поддержка веб-поиска зависит от модели и сервера.	Web search support depends on the model and endpoint.	网络搜索支持取决于模型和端点。
+Рекомендую для большинства подборок · веб-поиск	Recommended for most playlists · web search	适合大多数歌单 · 支持网络搜索
+Экономный вариант для простых запросов · веб-поиск	Low-cost choice for simple requests · web search	简单请求的低成本选择 · 支持网络搜索
+Быстрая подборка с учётом нескольких условий · веб-поиск	Fast selection with several constraints · web search	快速处理多个筛选条件 · 支持网络搜索
+Дороже, подходит для сложных запросов · веб-поиск	Higher-cost choice for complex requests · web search	适合复杂请求的较高成本选择 · 支持网络搜索

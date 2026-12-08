@@ -128,7 +128,9 @@ internal fun DesktopSplash(
                     while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                 }
             }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+            .graphicsLayer {
+                compositingStrategy = if (reveal.value > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            },
     ) {
         val t = blend.value
         val r = reveal.value

@@ -31,6 +31,14 @@ class SettingsOptionsTest {
     }
 
     @Test
+    fun `lyric blur distance preserves old profiles and stays within the slider range`() {
+        val legacy = Json.decodeFromString<PlaybackSettings>("""{"lyricsDistanceBlur":true}""")
+        assertEquals(2, legacy.lyricsBlurNearLines)
+        assertEquals(0, legacy.copy(lyricsBlurNearLines = -2).normalized().lyricsBlurNearLines)
+        assertEquals(8, legacy.copy(lyricsBlurNearLines = 12).normalized().lyricsBlurNearLines)
+    }
+
+    @Test
     fun `appearance backups restore defaults and keep geometry within player bounds`() {
         val saved = Json.decodeFromString<AppearanceSettings>("""{"artworkShape":"BLOSSOM","artworkPetalCount":51,"dockHeightDp":500}""").normalized()
         assertEquals(ArtworkShape.BLOSSOM, saved.artworkShape)

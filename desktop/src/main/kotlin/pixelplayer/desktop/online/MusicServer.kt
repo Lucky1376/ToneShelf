@@ -420,8 +420,11 @@ private val onlineClient: HttpClient = HttpClient.newBuilder()
     .followRedirects(HttpClient.Redirect.NEVER)
     .build()
 
-internal fun json(endpoint: Endpoint, post: String? = null, notFoundIsEmpty: Boolean = false): JsonObject {
-    val response = send(endpoint, if (post == null) "GET" else "POST", post = post, accept = "application/json")
+internal fun json(
+    endpoint: Endpoint, post: String? = null, notFoundIsEmpty: Boolean = false,
+    timeout: Duration = onlineRequestTimeout,
+): JsonObject {
+    val response = send(endpoint, if (post == null) "GET" else "POST", post = post, accept = "application/json", timeout = timeout)
     response.body().use { body ->
         if (notFoundIsEmpty && response.statusCode() == 404) return JsonObject(emptyMap())
         if (response.statusCode() != 200) throw IOException(tr("Сервер ответил с ошибкой HTTP {0}", response.statusCode()))
@@ -436,6 +439,7 @@ internal fun json(endpoint: Endpoint, post: String? = null, notFoundIsEmpty: Boo
 }
 
 private const val MAX_JSON_BYTES = 16 * 1024 * 1024
+private val onlineRequestTimeout = Duration.ofSeconds(35)
 
 internal fun send(
     endpoint: Endpoint,
@@ -443,14 +447,17 @@ internal fun send(
     range: String? = null,
     post: String? = null,
     accept: String? = null,
+    timeout: Duration = onlineRequestTimeout,
+    referer: String? = null,
 ): HttpResponse<InputStream> {
     val request = HttpRequest.newBuilder(endpoint.uri)
-        .timeout(Duration.ofSeconds(35))
+        .timeout(timeout)
         .header("User-Agent", "${BuildInfo.NAME}/${BuildInfo.version} (+${BuildInfo.REPOSITORY})")
         .method(method, if (post == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(post))
     endpoint.authorization?.let { request.header("Authorization", it) }
     range?.let { request.header("Range", it) }
     accept?.let { request.header("Accept", it) }
+    referer?.let { request.header("Referer", it) }
     if (post != null) request.header("Content-Type", "application/json")
     return try {
         onlineClient.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())

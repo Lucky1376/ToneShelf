@@ -21,4 +21,5 @@ data class LibrarySectionSettings(
     val query: String = "",
     val sort: String = "Title",
     val descending: Boolean = false,
+    val tiles: Boolean = true,
 )

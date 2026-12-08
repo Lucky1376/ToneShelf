@@ -6,6 +6,7 @@ import java.awt.Cursor
 import java.awt.Dialog
 import java.awt.Dimension
 import java.awt.EventQueue
+import java.awt.Font
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.GraphicsEnvironment
@@ -183,7 +184,7 @@ private class TrayButton(
         preferredSize = Dimension(154, 38)
         maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
         foreground = palette.text
-        font = font.deriveFont(13f)
+        font = Font("Segoe UI", Font.PLAIN, 14)
         isOpaque = false
         isContentAreaFilled = false
         isFocusPainted = false
@@ -215,7 +216,13 @@ private class TrayButton(
                 drawLine(13, y - 2, 27, y - 2)
             }
         }
-        super.paintComponent(graphics)
+        val text = graphics.create() as Graphics2D
+        try {
+            text.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            super.paintComponent(text)
+        } finally {
+            text.dispose()
+        }
     }
 }
 
