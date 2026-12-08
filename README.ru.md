@@ -9,9 +9,9 @@
 <!-- badges:top -->
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.2.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.3.0"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 11"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 2"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
 </p>
 
@@ -59,10 +59,10 @@
 
 | Пакет | Как использовать |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 1"></a> | Запустите установщик. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Установите через Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.2.0/ToneShelf-0.2.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
-| [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0) | Скачайте исходники релиза. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 0"></a> | Запустите установщик. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Установите через Windows Installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
+| [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0) | Скачайте исходники релиза. |
 
 <!-- /badges:packages -->
 
