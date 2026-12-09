@@ -692,3 +692,73 @@ Windows не удалось открыть защищённое хранилищ
 Экономный вариант для простых запросов · веб-поиск	Low-cost choice for simple requests · web search	简单请求的低成本选择 · 支持网络搜索
 Быстрая подборка с учётом нескольких условий · веб-поиск	Fast selection with several constraints · web search	快速处理多个筛选条件 · 支持网络搜索
 Дороже, подходит для сложных запросов · веб-поиск	Higher-cost choice for complex requests · web search	适合复杂请求的较高成本选择 · 支持网络搜索
+Учётная запись и поиск музыки	Account and music search	账户和音乐搜索
+Учётная запись	Account	账户
+Подключён аккаунт {0}	Connected as {0}	已连接账户 {0}
+Искать в Soulseek	Search Soulseek	搜索 Soulseek
+Запросы из общего поиска также отправляются в сеть Soulseek.	Queries from the main search are also sent to the Soulseek network.	主搜索中的查询也会发送到 Soulseek 网络。
+Первый вход со свободным именем создаёт аккаунт Soulseek.	Signing in with an unused name creates a Soulseek account.	使用未被占用的用户名首次登录会创建 Soulseek 账户。
+Soulseek передаёт пароль без шифрования. Используй отдельный пароль.	Soulseek sends the password without encryption. Use a unique password.	Soulseek 会以未加密的方式发送密码。请使用独立密码。
+Войти или создать аккаунт	Sign in or create an account	登录或创建账户
+Отключить аккаунт	Disconnect account	断开账户
+Проверь имя пользователя и пароль Soulseek.	Check your Soulseek username and password.	请检查 Soulseek 用户名和密码。
+Подключи аккаунт Soulseek в настройках.	Connect a Soulseek account in Settings.	请在设置中连接 Soulseek 账户。
+Не удалось связаться с Soulseek. Попробуй ещё раз.	Unable to reach Soulseek. Try again.	无法连接 Soulseek。请重试。
+Это имя уже занято или пароль неверный.	This username is taken or the password is incorrect.	该用户名已被占用或密码错误。
+Soulseek не принимает это имя пользователя.	Soulseek did not accept this username.	Soulseek 不接受此用户名。
+Soulseek отклонил вход. Проверь имя пользователя и пароль.	Soulseek rejected the login. Check your username and password.	Soulseek 拒绝了登录。请检查用户名和密码。
+Введи хотя бы 3 символа для поиска в Soulseek.	Enter at least 3 characters to search Soulseek.	请输入至少 3 个字符以搜索 Soulseek。
+Ищем в Soulseek…	Searching Soulseek…	正在搜索 Soulseek…
+В Soulseek совпадений нет	No Soulseek matches	未找到 Soulseek 匹配项
+Повторить	Try again	重试
+Скачать	Download	下载
+Папка загрузок	Download folder	下载文件夹
+Выбрать папку	Choose folder	选择文件夹
+Выбери папку, чтобы скачивать треки из Soulseek.	Choose a folder to download tracks from Soulseek.	请选择用于保存 Soulseek 曲目的文件夹。
+Выбери папку загрузок в настройках Soulseek.	Choose a download folder in Soulseek settings.	请在 Soulseek 设置中选择下载文件夹。
+Папка загрузок Soulseek недоступна.	The Soulseek download folder is unavailable.	Soulseek 下载文件夹不可用。
+Ожидание передачи Soulseek…	Waiting for the Soulseek transfer…	正在等待 Soulseek 传输…
+Скачивание · {0}%	Downloading · {0}%	正在下载 · {0}%
+Поиск Soulseek продолжится после загрузки.	Soulseek search will resume after the download.	下载完成后将继续 Soulseek 搜索。
+Трек сохранён: {0}	Track saved: {0}	曲目已保存：{0}
+Пользователь Soulseek недоступен.	The Soulseek user is unavailable.	Soulseek 用户当前不可用。
+Пользователь Soulseek отклонил загрузку.	The Soulseek user rejected the download.	Soulseek 用户拒绝了下载。
+Пользователь Soulseek не начал передачу.	The Soulseek user did not start the transfer.	Soulseek 用户未启动传输。
+Размер файла изменился. Найди трек ещё раз.	The file size changed. Search for the track again.	文件大小已更改。请重新搜索曲目。
+Не удалось скачать трек из Soulseek.	Unable to download the track from Soulseek.	无法从 Soulseek 下载曲目。
+Онлайн-сервисы	Online services	在线服务
+Поиск, воспроизведение и загрузки	Search, playback and downloads	搜索、播放和下载
+Искать в JioSaavn	Search JioSaavn	搜索 JioSaavn
+Запросы из общего поиска отправляются в каталог JioSaavn.	Queries from the main search are sent to the JioSaavn catalog.	主搜索中的查询会发送到 JioSaavn 曲库。
+Выбери папку, чтобы скачивать треки из JioSaavn.	Choose a folder to download tracks from JioSaavn.	请选择用于保存 JioSaavn 曲目的文件夹。
+Выбери папку загрузок в настройках JioSaavn.	Choose a download folder in JioSaavn settings.	请在 JioSaavn 设置中选择下载文件夹。
+Папка загрузок JioSaavn недоступна.	The JioSaavn download folder is unavailable.	JioSaavn 下载文件夹不可用。
+Не удалось скачать аудио JioSaavn.	Unable to download JioSaavn audio.	无法下载 JioSaavn 音频。
+Не удалось воспроизвести аудио JioSaavn.	Unable to play JioSaavn audio.	无法播放 JioSaavn 音频。
+Введи хотя бы 3 символа для поиска в JioSaavn.	Enter at least 3 characters to search JioSaavn.	请输入至少 3 个字符以搜索 JioSaavn。
+Каталог JioSaavn недоступен.	The JioSaavn catalog is unavailable.	JioSaavn 曲库不可用。
+Ищем в JioSaavn…	Searching JioSaavn…	正在搜索 JioSaavn…
+В JioSaavn совпадений нет	No JioSaavn matches	未找到 JioSaavn 匹配项
+Загрузка JioSaavn · {0}	Downloading from JioSaavn · {0}	正在从 JioSaavn 下载 · {0}
+Предпросмотр обложки	Artwork preview	封面预览
+Встроенная обложка будет удалена.	The embedded artwork will be removed.	将移除内嵌封面。
+Дополнительно	Additional details	其他信息
+Альтернативное подключение	Alternative connection	备用连接
+Использовать прокси	Use a proxy	使用代理
+Прокси применяется к Soulseek и JioSaavn.	The proxy applies to Soulseek and JioSaavn.	代理适用于 Soulseek 和 JioSaavn。
+Адрес прокси	Proxy address	代理地址
+Адрес	Host	地址
+Порт	Port	端口
+Логин	Username	用户名
+Если прокси не требует входа, оставь логин и пароль пустыми.	Leave the username and password blank if your proxy requires no sign-in.	如果代理无需登录，请将用户名和密码留空。
+Проверь адрес, порт и данные для входа.	Check the address, port and sign-in details.	请检查地址、端口和登录信息。
+Не удалось сохранить настройки прокси.	Could not save proxy settings.	无法保存代理设置。
+Микс дня от ИИ	AI Daily Mix	AI 每日混音
+Составить с ИИ	Create with AI	使用 AI 创建
+Подобрать заново	Generate again	重新生成
+Составить микс	Create mix	创建混音
+Составь микс дня до 30 треков из медиатеки. Чередуй исполнителей и подбери порядок для цельного прослушивания.	Make a Daily Mix of up to 30 library tracks. Vary the artists and put the tracks in a coherent listening order.	从曲库中挑选最多 30 首曲目制作每日混音。交替安排不同的艺人，并以连贯的顺序排列曲目。
+День сменился. Запусти подборку для нового дня.	The date changed. Generate a mix for the new day.	日期已变更，请为新的一天生成混音。
+Обложки JioSaavn в поиске	JioSaavn covers in search	JioSaavn 搜索结果封面
+Загружать обложки для найденных треков.	Load covers for tracks in the search results.	加载搜索结果中曲目的封面。
+Загрузка аудио…	Buffering audio…	正在缓冲音频…

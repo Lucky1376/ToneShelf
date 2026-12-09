@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.async
+import pixelplayer.desktop.audio.isNetworkAudio
 import kotlin.math.abs
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.ArtworkQuality
@@ -100,7 +101,7 @@ internal fun rememberArtistArtwork(
 }
 
 internal suspend fun loadArtwork(model: PlayerModel, track: Track, key: ArtworkKey, prefetch: Boolean = false): CoverData? =
-    artworkLoader.loadWithCredit(key, prefetch, online = key.artistFallback != null) {
+    artworkLoader.loadWithCredit(key, prefetch, online = key.artistFallback != null || pixelplayer.desktop.online.isJioSaavnStream(track.path)) {
         model.artwork(track)?.let { ArtistImage(it) } ?: key.artistFallback?.let { model.artistArtwork(it) }
     }
 
@@ -123,7 +124,13 @@ internal suspend fun warmInitialCovers(model: PlayerModel) = kotlinx.coroutines.
             loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.HERO, ArtworkQuality.ORIGINAL))
         }
     }
-    snapshot.tracks.take(8).map { track ->
+    val cardTracks = (snapshot.dailyMix.take(5) + snapshot.recentTracks.take(6)).distinctBy(Track::path)
+    cardTracks.filterNot { it.path.isNetworkAudio() }.forEach { track ->
+        async {
+            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.CARD, snapshot.appearance.artworkQuality))
+        }
+    }
+    snapshot.tracks.take(10).forEach { track ->
         async {
             loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.THUMBNAIL, snapshot.appearance.artworkQuality))
         }

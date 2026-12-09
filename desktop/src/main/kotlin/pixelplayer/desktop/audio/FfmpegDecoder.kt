@@ -3,9 +3,14 @@ package pixelplayer.desktop.audio
 import pixelplayer.desktop.i18n.tr
 
 import java.io.IOException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyStore
+import java.util.Base64
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import org.bytedeco.ffmpeg.ffmpeg
 import org.bytedeco.ffmpeg.ffprobe
 import org.bytedeco.javacpp.Loader
@@ -52,7 +57,10 @@ internal class DecodeResources : AutoCloseable {
     }
 }
 
-internal class FfmpegDecoder : DecoderFactory {
+internal class FfmpegDecoder(
+    private val allowSequentialSeek: (String) -> Boolean = { false },
+    private val resolveNetworkInput: (String) -> String = { it },
+) : DecoderFactory {
     private val decoderPath by lazy { Loader.load(ffmpeg::class.java) }
     private val probePath by lazy { Loader.load(ffprobe::class.java) }
     private val durations = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
@@ -61,7 +69,7 @@ internal class FfmpegDecoder : DecoderFactory {
 
     override fun open(source: String, startMs: Long, resources: DecodeResources): PcmStream {
         val isNetwork = source.startsWith("https://", true) || source.startsWith("http://", true)
-        val input = if (isNetwork) source else try {
+        val input = if (isNetwork) resolveNetworkInput(source) else try {
             Path.of(source).toAbsolutePath().normalize().also {
                 if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
             }.toString()
@@ -69,22 +77,58 @@ internal class FfmpegDecoder : DecoderFactory {
             throw IOException(tr("Неверный путь к аудиофайлу."))
         }
         val inputOptions = if (isNetwork) {
-            listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000") +
-                if (input.startsWith("https://", true)) listOf("-tls_verify", "1") else emptyList()
+            buildList {
+                addAll(listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000"))
+                if (input.startsWith("https://", true)) {
+                    val host = URI(input).host ?: throw IOException("Missing media hostname")
+                    addAll(listOf("-tls_verify", "1", "-verifyhost", host, "-ca_file", tlsAuthorities.toString()))
+                }
+            }
         } else listOf("-protocol_whitelist", "file")
         val duration = synchronized(durations) { durations[input] } ?: probe(input, inputOptions, resources).also {
             if (it > 0) synchronized(durations) { durations[input] = it }
         }
 
-        val command = buildList {
-            addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
-            addAll(inputOptions)
-            if (startMs > 0) addAll(listOf("-ss", "${startMs / 1000}.${(startMs % 1000).toString().padStart(3, '0')}"))
-            addAll(listOf("-i", input, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
-                "-ar", "$PCM_RATE", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
+        val offset = listOf("-ss", "${startMs / 1000}.${(startMs % 1000).toString().padStart(3, '0')}")
+        fun start(sequential: Boolean): ProcessPcm {
+            val command = buildList {
+                addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
+                addAll(inputOptions)
+                if (sequential) addAll(listOf("-seekable", "0"))
+                if (startMs > 0 && !sequential) addAll(offset)
+                addAll(listOf("-i", input))
+                if (sequential) addAll(offset)
+                addAll(listOf("-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
+                    "-ar", "$PCM_RATE", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
+            }
+            val process = resources.start(ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD))
+            return ProcessPcm(duration, process, resources)
         }
-        val process = resources.start(ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD))
-        return ProcessPcm(duration, process, resources)
+        val first = start(sequential = false)
+        if (!isNetwork || startMs <= 0 || (duration > 0 && startMs >= duration) || !allowSequentialSeek(source)) return first
+
+        return object : PcmStream {
+            override val durationMs = duration
+            private var stream = first
+            private var checkSeek = true
+
+            override fun read(buffer: ByteArray, limit: Int): Int {
+                if (!checkSeek) return stream.read(buffer, limit)
+                checkSeek = false
+                val count = try {
+                    stream.read(buffer, limit)
+                } catch (_: IOException) {
+                    0
+                }
+                if (count > 0) return count
+                // Some media servers serve the file from byte zero but reject FFmpeg's seek request.
+                stream.close()
+                stream = start(sequential = true)
+                return stream.read(buffer, limit)
+            }
+
+            override fun close() = stream.close()
+        }
     }
 
     private fun probe(input: String, options: List<String>, resources: DecodeResources): Long {
@@ -130,4 +174,20 @@ internal class FfmpegDecoder : DecoderFactory {
             }
         }
     }
+}
+
+// The bundled FFmpeg uses OpenSSL and needs the same trust anchors as the Java downloader.
+private val tlsAuthorities: Path by lazy {
+    val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+        init(null as KeyStore?)
+    }
+    val certificates = trust.trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.asList() }
+    if (certificates.isEmpty()) throw IOException("No trusted media certificates are available")
+    val base64 = Base64.getMimeEncoder(64, byteArrayOf(10))
+    val pem = certificates.joinToString("\n", postfix = "\n") {
+        "-----BEGIN CERTIFICATE-----\n${base64.encodeToString(it.encoded)}\n-----END CERTIFICATE-----"
+    }
+    val file = Files.createTempFile("toneshelf-ca-", ".pem")
+    file.toFile().deleteOnExit()
+    Files.writeString(file, pem)
 }

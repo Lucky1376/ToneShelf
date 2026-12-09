@@ -23,6 +23,7 @@ data class AudioState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val playing: Boolean = false,
+    val buffering: Boolean = false,
 )
 
 sealed interface AudioEvent {
@@ -33,10 +34,12 @@ sealed interface AudioEvent {
     data class Failed(override val source: String, val message: String) : AudioEvent
 }
 
+internal fun String.isNetworkAudio() = startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true)
+
 /** FFmpeg decoding and device writes stay off the UI thread. One output serves each automatic queue run. */
 class AudioEngine internal constructor(
     private val decoder: DecoderFactory,
-    private val outputProvider: AudioOutputProvider,
+    private val outputProvider: AudioOutputProvider = SystemAudioOutputs,
 ) : AutoCloseable {
     constructor() : this(FfmpegDecoder(), SystemAudioOutputs)
 
@@ -183,7 +186,7 @@ class AudioEngine internal constructor(
         active?.close()
         val session = Session(next?.let(::Next), targetId, recovering, useDefault)
         active = session
-        mutableState.value = AudioState(source, offset, duration, playing)
+        mutableState.value = AudioState(source, offset, duration, playing, buffering = source.isNetworkAudio())
         monitor.notifyAll()
         outputWorker.execute { if (!session.cancelled) stream(session, source, offset) }
     }
@@ -280,6 +283,7 @@ class AudioEngine internal constructor(
 
                         val count = track.read(pcm, limit.toInt() * PCM_FRAME_BYTES)
                         if (count == PcmBuffer.WAITING) {
+                            if (track.source.isNetworkAudio()) showBuffering(session, true)
                             track.waitForData(limit.toInt() * PCM_FRAME_BYTES)
                             continue
                         }
@@ -329,6 +333,7 @@ class AudioEngine internal constructor(
                         if (!awaitPlaying(session, updateOutput)) return
                         processor.apply(pcm, count, volume, effects)
                         output.write(pcm, count)
+                        if (track.source.isNetworkAudio()) showBuffering(session, false)
                         writtenFrames += count / PCM_FRAME_BYTES
                         val positionUpdate = System.nanoTime()
                         if (positionUpdate - lastPositionUpdate >= 50_000_000) {
@@ -383,12 +388,19 @@ class AudioEngine internal constructor(
         }
     }
 
+    private fun showBuffering(session: Session, buffering: Boolean) = synchronized(monitor) {
+        if (active === session && mutableState.value.buffering != buffering) {
+            mutableState.value = mutableState.value.copy(buffering = buffering)
+        }
+    }
+
     private fun transition(session: Session, next: Next, from: String, track: Track, hasOverlap: Boolean): Boolean =
         synchronized(monitor) {
             if (active !== session || (!hasOverlap && session.next !== next)) return@synchronized false
             if (session.next === next) session.next = null
             // Buffered audio may still be playing the previous track for at most one device buffer.
-            mutableState.value = mutableState.value.copy(source = track.source, positionMs = 0, durationMs = track.durationMs)
+            mutableState.value = mutableState.value.copy(source = track.source, positionMs = 0,
+                durationMs = track.durationMs, buffering = false)
             eventChannel.trySend(AudioEvent.Transitioned(from, track.source))
             true
         }
@@ -401,6 +413,7 @@ class AudioEngine internal constructor(
             val duration = last.durationMs.takeIf { it > 0 } ?: endPosition ?: 0
             mutableState.value = last.copy(
                 playing = false,
+                buffering = false,
                 durationMs = duration,
                 positionMs = endPosition?.coerceAtMost(duration) ?: last.positionMs,
             )

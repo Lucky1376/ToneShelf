@@ -5,6 +5,8 @@ import pixelplayer.desktop.i18n.tr
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -17,10 +19,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.min
 
 internal val LocalPixelMotion = staticCompositionLocalOf { true }
@@ -73,6 +79,30 @@ internal fun playerArtworkEdge(width: Float, height: Float, controlsHeight: Floa
 internal fun Modifier.pressMotion(interaction: MutableInteractionSource, compress: Float = .91f): Modifier {
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(if (pressed) compress else 1f, spatialMotion(LocalPixelMotion.current), label = "Press")
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
+@Composable
+internal fun Modifier.transportPress(interaction: MutableInteractionSource): Modifier {
+    if (!LocalPixelMotion.current) return this
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(interaction) {
+        interaction.interactions.collectLatest { event ->
+            when (event) {
+                is PressInteraction.Press -> scale.animateTo(.89f, tween(65))
+                is PressInteraction.Release -> {
+                    // A quick click can finish before the press animation advances a frame.
+                    scale.snapTo(scale.value.coerceAtMost(.93f))
+                    scale.animateTo(1.028f, tween(125, easing = FastOutSlowInEasing))
+                    scale.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
+                }
+                is PressInteraction.Cancel -> scale.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+            }
+        }
+    }
     return graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value

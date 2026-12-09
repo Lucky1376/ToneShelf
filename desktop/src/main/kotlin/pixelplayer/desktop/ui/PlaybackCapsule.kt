@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.online.isJioSaavnStream
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -127,7 +129,7 @@ internal fun PlaybackCapsule(
                     }
                 }
             }
-            if (track != null && state.serverTracks.none { it.path == track.path }) {
+            if (track != null && !isJioSaavnStream(track.path) && state.serverTracks.none { it.path == track.path }) {
                 ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(36.dp), tint = tint) { editTrack(track) }
             }
             CapsuleToggle(Glyph.Lyrics, lyricsLabel, stage == Stage.Lyrics, enabled = track != null, action = openLyrics)

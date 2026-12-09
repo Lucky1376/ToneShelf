@@ -3,6 +3,7 @@ package pixelplayer.desktop.audio
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -12,6 +13,29 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AudioEngineTest {
+    @Test
+    fun `network audio stays buffering until the output receives samples`() = runBlocking {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val tracks = DecoderFactory { _, _, _ ->
+            check(release.await(5, TimeUnit.SECONDS))
+            object : PcmStream {
+                override val durationMs = 10_000L
+                override fun read(buffer: ByteArray, limit: Int): Int = limit
+                override fun close() = Unit
+            }
+        }
+        AudioEngine(tracks) { MemoryOutput() }.use { engine ->
+            try {
+                engine.play("https://example.test/stream.m4a")
+                assertTrue(engine.state.value.buffering)
+            } finally {
+                release.countDown()
+            }
+            val audible = withTimeout(5_000) { engine.state.first { !it.buffering } }
+            assertTrue(audible.playing)
+        }
+    }
+
     @Test
     fun `output keeps receiving samples while the decoder is stalled`() {
         val stalled = java.util.concurrent.CountDownLatch(1)

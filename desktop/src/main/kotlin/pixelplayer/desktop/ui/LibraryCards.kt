@@ -148,35 +148,59 @@ internal fun GenreTile(title: String, tracks: List<Track>, model: PlayerModel, o
 }
 
 @Composable
-internal fun DailyMixFeature(tracks: List<Track>, model: PlayerModel) {
+internal fun DailyMixFeature(tracks: List<Track>, model: PlayerModel, fromAi: Boolean, generateWithAi: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp))
         .background(Brush.horizontalGradient(listOf(colors.tertiaryContainer, colors.secondaryContainer)))) {
         val wide = maxWidth >= 500.dp
-        val edge = (maxWidth * .25f).coerceIn(80.dp, 174.dp)
-        val artwork = remember(tracks) { tracks.distinctBy { it.album.ifBlank { it.path } }.take(3) }
+        val edge = (maxWidth * .22f).coerceIn(66.dp, 168.dp)
+        val artwork = remember(tracks) {
+            (tracks.distinctBy { it.album.ifBlank { it.path } to it.artist } + tracks).distinctBy(Track::path).take(5)
+        }
         Row(Modifier.fillMaxWidth().padding(if (wide) 24.dp else 15.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(tr("Микс дня"), style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+                Text(if (fromAi) tr("Микс дня от ИИ") else tr("Микс дня"),
+                    style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
                     color = colors.onTertiaryContainer)
                 Text(tr("Треков · {0}", tracks.size), style = MaterialTheme.typography.labelLarge, color = colors.onTertiaryContainer)
                 PlaylistControls(true, { model.playCollection(tracks) },
                     { model.playCollection(tracks, shuffle = true) })
+                if (generateWithAi != null) {
+                    TextButton(onClick = generateWithAi) {
+                        Text(if (fromAi) tr("Подобрать заново") else tr("Составить с ИИ"))
+                    }
+                }
             }
-            Box(Modifier.width(edge * 1.55f).height(edge + 20.dp), contentAlignment = Alignment.Center) {
-                artwork.reversed().forEachIndexed { index, track ->
-                    val shape = if (index == artwork.lastIndex) Blossom else RoundedCornerShape(25.dp)
-                    val shift = if (index == artwork.lastIndex) 0.dp else edge * (if (index == 0) .28f else -.28f)
-                    Cover(rememberArtwork(model, track, size = ArtworkSize.CARD),
-                        Modifier.offset(x = shift).rotate(if (shift.value < 0f) -13f else 13f)
-                            .size(if (shift.value == 0f) edge else edge * .82f)
-                            .border(2.dp, colors.tertiaryContainer, shape), shape, track)
+            Box(Modifier.width(edge * 1.9f).height(edge * 1.54f), contentAlignment = Alignment.Center) {
+                for (index in artwork.indices.reversed()) {
+                    val track = artwork[index]
+                    val shape = when (index) {
+                        0 -> Blossom
+                        3 -> CircleShape
+                        else -> RoundedCornerShape(edge * if (index % 2 == 0) .18f else .10f)
+                    }
+                    val (x, y, angle) = DailyMixCoverPlacement[index]
+                    Box(Modifier.offset(edge * x, edge * y).rotate(angle)
+                        .size(edge * if (index == 0) .86f else .66f)
+                        .clip(shape).background(colors.surfaceContainerLowest)
+                        .border(1.5.dp, lerp(colors.onSurface, colors.surfaceContainerHigh, .48f), shape)
+                        .padding(if (wide) 4.dp else 3.dp)) {
+                        Cover(rememberArtwork(model, track, size = ArtworkSize.CARD), Modifier.fillMaxSize(), shape, track)
+                    }
                 }
             }
         }
     }
 }
+
+private val DailyMixCoverPlacement = listOf(
+    Triple(.01f, .01f, -8f),
+    Triple(-.48f, -.23f, -16f),
+    Triple(.48f, .29f, 19f),
+    Triple(-.40f, .28f, 13f),
+    Triple(.44f, -.27f, 11f),
+)
 
 @Composable
 internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerModel, recommendations: Boolean = false) {

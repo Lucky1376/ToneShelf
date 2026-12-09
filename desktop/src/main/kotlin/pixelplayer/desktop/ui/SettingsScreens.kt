@@ -36,10 +36,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.nio.file.Path
+import java.nio.file.Files
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
 import javax.swing.filechooser.FileNameExtensionFilter
+import javax.swing.JFileChooser
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,9 +66,12 @@ import pixelplayer.desktop.audio.EqualizerPreset
 import pixelplayer.desktop.i18n.AppLanguage
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackEdits
+import pixelplayer.desktop.library.MAX_ARTWORK_BYTES
+import pixelplayer.desktop.library.readFolderArtwork
 import pixelplayer.desktop.online.MusicBrainz
 import pixelplayer.desktop.online.MusicBrainzMatch
 import pixelplayer.desktop.online.MusicBrainzUnavailable
+import pixelplayer.desktop.online.OnlineServiceProxy
 import pixelplayer.desktop.online.ServerKind
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.update.UpdateController
@@ -81,6 +86,7 @@ internal fun SettingsPage(
     initialSection: SettingsSection? = null,
 ) {
     var section by remember(resetKey) { mutableStateOf(initialSection) }
+    var onlineTab by remember(resetKey) { mutableStateOf(OnlineSettingsTab.Soulseek) }
     var search by remember(resetKey) { mutableStateOf("") }
     var serverDialog by remember { mutableStateOf(false) }
     var folderToRemove by remember { mutableStateOf<String?>(null) }
@@ -165,6 +171,23 @@ internal fun SettingsPage(
                 if (selected == SettingsSection.PLAYBACK) item { PlaybackOptions(state, model) }
                     if (selected == SettingsSection.EQUALIZER) item { EqualizerOptions(state, model) }
                     if (selected == SettingsSection.LYRICS) item { LyricsOptions(state, model) }
+                    if (selected == SettingsSection.ONLINE_SERVICES) {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OnlineSettingsTab.entries.forEach { tab ->
+                                    Pill(tab.label(), onlineTab == tab) { onlineTab = tab }
+                                }
+                            }
+                        }
+                        when (onlineTab) {
+                            OnlineSettingsTab.Soulseek -> {
+                                item { SoulseekOptions(state, model) }
+                                item { SoulseekDownloadOptions(state, model) }
+                            }
+                            OnlineSettingsTab.JioSaavn -> item { JioSaavnOptions(state, model) }
+                            OnlineSettingsTab.Proxy -> item { OnlineProxyOptions(state, model) }
+                        }
+                    }
                     if (selected == SettingsSection.LIBRARY) item {
                         SettingsCard(tr("Серверная медиатека")) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -264,7 +287,6 @@ internal fun SettingsPage(
     }
     if (serverDialog) ServerDialog(model) { serverDialog = false }
 }
-
 @Composable
 private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
     val glyph = when (category) {
@@ -275,6 +297,7 @@ private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
         SettingsSection.EQUALIZER -> Glyph.Stats
         SettingsSection.LYRICS -> Glyph.Lyrics
         SettingsSection.AI -> Glyph.Playlist
+        SettingsSection.ONLINE_SERVICES -> Glyph.Search
         SettingsSection.BACKUP -> Glyph.Download
         SettingsSection.ABOUT -> Glyph.More
     }
@@ -682,6 +705,168 @@ private fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T)
     }
 }
 
+private enum class OnlineSettingsTab {
+    Soulseek, JioSaavn, Proxy;
+
+    fun label() = if (this == Proxy) tr("Подключение") else name
+}
+
+@Composable
+private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
+    val revision = state.onlineServiceProxyRevision
+    val saved = remember(revision) { state.onlineServiceProxy?.let(OnlineServiceProxy::parse)?.uri }
+    val savedPassword = remember(revision) { model.storedOnlineProxyPassword() }
+    var enabled by remember(revision) { mutableStateOf(state.useOnlineServiceProxy) }
+    var scheme by remember(revision) { mutableStateOf(saved?.scheme?.lowercase() ?: "socks5") }
+    var address by remember(revision) { mutableStateOf(saved?.host?.removeSurrounding("[", "]").orEmpty()) }
+    var port by remember(revision) { mutableStateOf(saved?.port?.toString().orEmpty()) }
+    var login by remember(revision) { mutableStateOf(state.onlineServiceProxyUsername) }
+    var password by remember(revision) { mutableStateOf(savedPassword) }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val draft = OnlineServiceProxy.fromFields(scheme, address, port, login, password)
+    val blank = address.isBlank() && port.isBlank() && login.isBlank() && password.isEmpty()
+    val changed = enabled != state.useOnlineServiceProxy || draft?.uri != saved ||
+        login.trim() != state.onlineServiceProxyUsername || password != savedPassword
+    SettingsCard(tr("Альтернативное подключение")) {
+        SettingsSwitch(tr("Использовать прокси"), tr("Прокси применяется к Soulseek и JioSaavn."),
+            enabled) { enabled = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("SOCKS5", scheme == "socks5") { scheme = "socks5" }
+            Pill("HTTP", scheme == "http") { scheme = "http" }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsField(address, { address = it }, tr("Адрес"), Modifier.weight(1f), enabled = !saving, hint = "127.0.0.1")
+            SettingsField(port, { port = it.filter(Char::isDigit).take(5) }, tr("Порт"), Modifier.width(110.dp),
+                enabled = !saving, hint = if (scheme == "socks5") "1080" else "8080")
+        }
+        SettingsField(login, { login = it }, tr("Логин"), enabled = !saving)
+        key(revision) {
+            SettingsField(password, { password = it }, tr("Пароль"), enabled = !saving, secret = true,
+                explanation = tr("Если прокси не требует входа, оставь логин и пароль пустыми."))
+        }
+        if (!blank && draft == null) {
+            Text(tr("Проверь адрес, порт и данные для входа."), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
+        if (saveError) Text(tr("Не удалось сохранить настройки прокси."), color = MaterialTheme.colorScheme.error)
+        Button(enabled = !saving && (changed || blank && saved != null) && (draft != null || blank && !enabled), onClick = {
+            saveError = false
+            saving = true
+            scope.launch {
+                try {
+                    model.setOnlineServiceProxy(enabled, draft)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    saveError = true
+                } finally {
+                    saving = false
+                }
+            }
+        }) { Text(tr("Сохранить")) }
+    }
+}
+
+@Composable
+private fun SoulseekOptions(state: PlayerState, model: PlayerModel) {
+    val account = state.soulseekUsername
+    val transfer by model.soulseekDownload.collectAsState()
+    var username by remember(account) { mutableStateOf(account.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun submit(action: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+                password = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: tr("Не удалось связаться с Soulseek. Попробуй ещё раз.")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    SettingsCard(tr("Учётная запись")) {
+        if (account != null) {
+            Text(tr("Подключён аккаунт {0}", account), style = MaterialTheme.typography.titleSmall)
+            SettingsSwitch(
+                tr("Искать в Soulseek"),
+                tr("Запросы из общего поиска также отправляются в сеть Soulseek."),
+                state.soulseekSearch, model::setSoulseekSearch,
+            )
+        } else {
+            Text(tr("Первый вход со свободным именем создаёт аккаунт Soulseek."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SettingsField(username, { username = it }, tr("Имя пользователя"), enabled = !busy && transfer == null)
+        SettingsField(password, { password = it }, tr("Пароль"), enabled = !busy && transfer == null, secret = true,
+            explanation = tr("Soulseek передаёт пароль без шифрования. Используй отдельный пароль."))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy && transfer == null && username.isNotBlank() && password.isNotBlank(),
+                onClick = { submit { model.connectSoulseek(username, password) } }) {
+                Text(tr("Войти или создать аккаунт"))
+            }
+            if (account != null) {
+                TextButton(enabled = !busy && transfer == null, onClick = { submit { model.disconnectSoulseek() } }) {
+                    Text(tr("Отключить аккаунт"))
+                }
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun SoulseekDownloadOptions(state: PlayerState, model: PlayerModel) {
+    val transfer by model.soulseekDownload.collectAsState()
+    DownloadFolderOptions(state.soulseekDownloadFolder, tr("Выбери папку, чтобы скачивать треки из Soulseek."),
+        transfer == null, model::setSoulseekDownloadFolder)
+}
+
+@Composable
+private fun JioSaavnOptions(state: PlayerState, model: PlayerModel) {
+    val transfer by model.jioSaavnDownload.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        SettingsCard("JioSaavn") {
+            SettingsSwitch(tr("Искать в JioSaavn"), tr("Запросы из общего поиска отправляются в каталог JioSaavn."),
+                state.jioSaavnSearch, model::setJioSaavnSearch)
+            SettingsSwitch(tr("Обложки JioSaavn в поиске"), tr("Загружать обложки для найденных треков."),
+                state.jioSaavnSearchArtwork, model::setJioSaavnSearchArtwork)
+        }
+        DownloadFolderOptions(state.jioSaavnDownloadFolder, tr("Выбери папку, чтобы скачивать треки из JioSaavn."),
+            transfer == null, model::setJioSaavnDownloadFolder)
+    }
+}
+
+@Composable
+private fun DownloadFolderOptions(folder: String?, hint: String, enabled: Boolean, change: (Path?) -> Unit) {
+    val title = tr("Папка загрузок")
+    SettingsCard(title) {
+        Text(folder ?: hint,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(enabled = enabled, onClick = {
+                choosePath(title, JFileChooser.DIRECTORIES_ONLY)?.let(change)
+            }) { Text(tr("Выбрать папку")) }
+            if (folder != null) {
+                TextButton(enabled = enabled, onClick = { change(null) }) {
+                    Text(tr("Сбросить"))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -798,6 +983,22 @@ internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) 
     var comment by remember(track.path) { mutableStateOf(track.comment) }
     var picture by remember(track.path) { mutableStateOf<Path?>(null) }
     var removePicture by remember(track.path) { mutableStateOf(false) }
+    val original = rememberArtwork(model, track, size = ArtworkSize.THUMBNAIL)
+    val preview = key(track.path, picture, removePicture) {
+        produceState<Pair<Boolean, CoverData?>>(false to null) {
+            val selected = picture
+            val cover = runInterruptible(Dispatchers.IO) {
+                val bytes = runCatching {
+                    if (selected != null) {
+                        Files.newInputStream(selected).use { it.readNBytes(MAX_ARTWORK_BYTES + 1) }
+                            .takeIf { it.size <= MAX_ARTWORK_BYTES }
+                    } else if (removePicture) readFolderArtwork(Path.of(track.path)) else null
+                }.getOrNull()
+                bytes?.let { decodeCover(it, ArtworkSize.THUMBNAIL) }
+            }
+            value = true to cover
+        }
+    }
     var metadataMatches by remember(track.path) { mutableStateOf<List<MusicBrainzMatch>?>(null) }
     var metadataError by remember(track.path) { mutableStateOf<String?>(null) }
     var retryAt by remember(track.path) { mutableStateOf<Instant?>(null) }
@@ -842,59 +1043,88 @@ internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) 
     AlertDialog(
         onDismissRequest = dismiss, title = { Text(tr("Теги трека")) },
         text = {
-            Column(
-                Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                EditField(tr("Название"), title, { title = it })
-                EditField(tr("Исполнитель"), artist, { artist = it })
-                EditField(tr("Альбом"), album, { album = it })
-                EditField(tr("Исполнитель альбома"), albumArtist, { albumArtist = it })
-                EditField(tr("Жанр"), genre, { genre = it })
-                EditField(tr("Год"), year, { year = it })
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    EditField(tr("Дорожка"), number, { number = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f))
-                    EditField(tr("Диск"), disc, { disc = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f))
-                }
-                EditField(tr("Композитор"), composer, { composer = it })
-                EditField(tr("Комментарий"), comment, { comment = it })
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(tr("Выбрать обложку"), picture != null, compact = true) {
-                        choosePath(tr("Изображение обложки"), filter = FileNameExtensionFilter(tr("Изображения"), "png", "jpg", "jpeg"))?.let {
-                            picture = it
-                            removePicture = false
+            Column(Modifier.heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Cover(if (picture != null || removePicture) preview.value.second else original,
+                            Modifier.size(100.dp).semantics { contentDescription = tr("Предпросмотр обложки") }, track = track)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(title.ifBlank { track.title }, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(picture?.fileName?.toString() ?: artist, style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (picture != null && preview.value.first && preview.value.second == null) {
+                                Text(tr("Не удалось открыть выбранное изображение."),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Pill(tr("Выбрать обложку"), picture != null, compact = true) {
+                                    choosePath(tr("Изображение обложки"),
+                                        filter = FileNameExtensionFilter(tr("Изображения"), "png", "jpg", "jpeg"))?.let {
+                                        picture = it
+                                        removePicture = false
+                                    }
+                                }
+                                if (picture != null || removePicture) {
+                                    Pill(tr("Сбросить"), false, compact = true) {
+                                        picture = null
+                                        removePicture = false
+                                    }
+                                } else {
+                                    Pill(tr("Убрать обложку"), false, compact = true) { removePicture = true }
+                                }
+                            }
                         }
                     }
-                    Pill(tr("Убрать обложку"), removePicture, compact = true) {
-                        removePicture = !removePicture
-                        if (removePicture) picture = null
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (removePicture) Text(tr("Встроенная обложка будет удалена."), style = MaterialTheme.typography.bodySmall)
+                    SettingsCard(tr("Трек")) {
+                        SettingsField(title, { title = it }, tr("Название"))
+                        SettingsField(artist, { artist = it }, tr("Исполнитель"))
                     }
-                }
-                picture?.let { Text(it.fileName.toString(), style = MaterialTheme.typography.bodySmall) }
-                TextButton(
-                    onClick = ::lookup,
-                    enabled = !metadataLoading && retrySeconds == 0L && title.isNotBlank() && artist.isNotBlank(),
-                ) {
-                    Text(when {
-                        metadataLoading -> tr("Поиск в MusicBrainz…")
-                        retrySeconds > 0L -> tr("Можно повторить через {0} с", retrySeconds)
-                        else -> tr("Поиск в MusicBrainz")
-                    })
-                }
-                metadataError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                metadataMatches?.let { matches ->
-                    if (matches.isEmpty()) Text(tr("Совпадений в MusicBrainz нет"), style = MaterialTheme.typography.bodySmall)
-                    matches.take(6).forEach { match ->
-                        TextButton(onClick = {
-                            model.applyMetadataMatch(track, match)
-                            dismiss()
-                        }) { Text(listOf(match.title, match.artist, match.album).filter(String::isNotBlank).joinToString(" · ")) }
+                    SettingsCard(tr("Альбом")) {
+                        SettingsField(album, { album = it }, tr("Альбом"))
+                        SettingsField(albumArtist, { albumArtist = it }, tr("Исполнитель альбома"))
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            SettingsField(year, { year = it }, tr("Год"), Modifier.weight(1f))
+                            SettingsField(number, { number = it.filter(Char::isDigit).take(4) }, tr("Дорожка"), Modifier.weight(1f))
+                            SettingsField(disc, { disc = it.filter(Char::isDigit).take(4) }, tr("Диск"), Modifier.weight(1f))
+                        }
+                    }
+                    SettingsCard(tr("Дополнительно")) {
+                        SettingsField(genre, { genre = it }, tr("Жанр"))
+                        SettingsField(composer, { composer = it }, tr("Композитор"))
+                        SettingsField(comment, { comment = it }, tr("Комментарий"), multiline = true)
+                    }
+                    TextButton(
+                        onClick = ::lookup,
+                        enabled = !metadataLoading && retrySeconds == 0L && title.isNotBlank() && artist.isNotBlank(),
+                    ) {
+                        Text(when {
+                            metadataLoading -> tr("Поиск в MusicBrainz…")
+                            retrySeconds > 0L -> tr("Можно повторить через {0} с", retrySeconds)
+                            else -> tr("Поиск в MusicBrainz")
+                        })
+                    }
+                    metadataError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    metadataMatches?.let { matches ->
+                        if (matches.isEmpty()) Text(tr("Совпадений в MusicBrainz нет"), style = MaterialTheme.typography.bodySmall)
+                        matches.take(6).forEach { match ->
+                            TextButton(onClick = {
+                                model.applyMetadataMatch(track, match)
+                                dismiss()
+                            }) { Text(listOf(match.title, match.artist, match.album).filter(String::isNotBlank).joinToString(" · ")) }
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(enabled = title.isNotBlank(), onClick = {
+            Button(enabled = title.isNotBlank() && (picture == null || preview.value.second != null), onClick = {
                 model.updateTags(track, TrackEdits(title.trim(), artist.trim(), album.trim(), genre.trim(), disc.toIntOrNull() ?: 0,
                     number.toIntOrNull() ?: 0, albumArtist.trim(), year.trim(), composer.trim(), comment.trim(), picture, removePicture))
                 dismiss()
@@ -902,9 +1132,4 @@ internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) 
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
     )
-}
-
-@Composable
-private fun EditField(label: String, value: String, change: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
-    OutlinedTextField(value, change, modifier, singleLine = true, label = { Text(label) })
 }

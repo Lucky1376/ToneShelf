@@ -30,14 +30,23 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
@@ -51,6 +60,9 @@ import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.searchLibrary
 import pixelplayer.desktop.library.suggestHomeTracks
+import pixelplayer.desktop.online.SoulseekMatch
+import pixelplayer.desktop.online.JioSaavnMatch
+import pixelplayer.desktop.online.AiProvider
 
 @Composable
 internal fun HomePage(
@@ -63,6 +75,10 @@ internal fun HomePage(
 ) {
 
     val tracks = state.tracks
+    val aiProviders by produceState(emptyList<AiProvider>(), model, state.aiSettings, state.aiCredentialRevision) {
+        value = model.availableAiProviders(state.aiSettings)
+    }
+    var aiMixDialog by remember { mutableStateOf(false) }
     val current = state.current
     val groups = model.libraryGroups
     val recent = state.recentTracks
@@ -95,7 +111,8 @@ internal fun HomePage(
             }
         }
         if (state.dailyMix.isNotEmpty()) item("home-daily-mix") {
-            DailyMixFeature(state.dailyMix, model)
+            DailyMixFeature(state.dailyMix, model, state.dailyMixFromAi,
+                if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
         }
         if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model) }
         if (suggestions.isNotEmpty()) item("home-suggestions") {
@@ -124,6 +141,7 @@ internal fun HomePage(
             HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model)
         }
     }
+    if (aiMixDialog && aiProviders.isNotEmpty()) AiDailyMixDialog(state, model, aiProviders) { aiMixDialog = false }
 }
 
 @Composable
@@ -835,9 +853,32 @@ internal fun SearchPage(
     state: PlayerState, model: PlayerModel, focus: FocusRequester, edit: (Track) -> Unit, onOpen: (LibraryDestination) -> Unit,
     autofocus: Boolean = true,
 ) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density * state.searchScale, density.fontScale)) {
+        SearchContents(state, model, focus, edit, onOpen, autofocus)
+    }
+}
+
+@Composable
+private fun SearchContents(
+    state: PlayerState, model: PlayerModel, focus: FocusRequester, edit: (Track) -> Unit, onOpen: (LibraryDestination) -> Unit,
+    autofocus: Boolean,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var tabName by rememberSaveable { mutableStateOf(SearchResultTab.All.name) }
+    val soulseekUser = state.soulseekUsername.takeIf { state.soulseekSearch }
+    val transfer by model.soulseekDownload.collectAsState()
+    val jioDownload by model.jioSaavnDownload.collectAsState()
+    val proxy = state.onlineServiceProxyRevision.takeIf { state.useOnlineServiceProxy }
+    val tabs = SearchResultTab.entries.filter {
+        when (it) {
+            SearchResultTab.Soulseek -> soulseekUser != null
+            SearchResultTab.JioSaavn -> state.jioSaavnSearch
+            else -> true
+        }
+    }
     val selected = SearchResultTab.valueOf(tabName)
+        .takeIf { it in tabs } ?: SearchResultTab.All
     val scroll = rememberLazyListState()
     val updateQuery: (String) -> Unit = { value ->
         if (value != query) {
@@ -854,7 +895,50 @@ internal fun SearchPage(
     val tracks = results.tracks.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
     val albums = results.albums.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
     val artists = results.artists.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
-    Column(Modifier.fillMaxSize()) {
+    val songQuery = query.trim().take(512).takeIf { it.length >= 3 }
+    val sharedSearch = selected == SearchResultTab.All || selected == SearchResultTab.Tracks
+    val soulseekQuery = songQuery.takeIf { soulseekUser != null && (sharedSearch || selected == SearchResultTab.Soulseek) }
+    val jioQuery = songQuery.takeIf { state.jioSaavnSearch && (sharedSearch || selected == SearchResultTab.JioSaavn) }
+    var jioRetry by remember(jioQuery) { mutableIntStateOf(0) }
+    var jioMatches by remember(jioQuery, jioRetry, proxy) { mutableStateOf<List<JioSaavnMatch>?>(null) }
+    var jioError by remember(jioQuery, jioRetry, proxy) { mutableStateOf(false) }
+    LaunchedEffect(jioQuery, jioRetry, proxy) {
+        if (jioQuery == null) return@LaunchedEffect
+        delay(400)
+        try {
+            jioMatches = model.searchJioSaavn(jioQuery)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            jioError = true
+        }
+    }
+    var retry by remember(soulseekQuery, soulseekUser) { mutableIntStateOf(0) }
+    var soulseekMatches by remember(soulseekQuery, soulseekUser, retry, proxy) { mutableStateOf<List<SoulseekMatch>?>(null) }
+    var soulseekError by remember(soulseekQuery, soulseekUser, retry, proxy) { mutableStateOf<String?>(null) }
+    LaunchedEffect(soulseekQuery, soulseekUser, retry, proxy) {
+        if (soulseekQuery == null || soulseekUser == null) return@LaunchedEffect
+        delay(850)
+        try {
+            soulseekMatches = model.searchSoulseek(soulseekUser, soulseekQuery)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            soulseekError = e.message ?: tr("Не удалось связаться с Soulseek. Попробуй ещё раз.")
+        }
+    }
+    Column(Modifier.fillMaxSize().pointerInput(model) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Scroll || !event.keyboardModifiers.isCtrlPressed) continue
+                val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: continue
+                if (delta == 0f) continue
+                event.changes.forEach { it.consume() }
+                model.setSearchScale(model.state.value.searchScale - kotlin.math.sign(delta) * .10f)
+            }
+        }
+    }) {
         ScreenTitle(tr("Поиск"))
         OutlinedTextField(
             query, updateQuery, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
@@ -864,7 +948,7 @@ internal fun SearchPage(
         if (query.isNotBlank()) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SearchResultTab.entries.forEach { option ->
+                tabs.forEach { option ->
                     Pill(option.label, selected == option, compact = true) {
                         if (option != selected) {
                             scroll.requestScrollToItem(0)
@@ -874,11 +958,47 @@ internal fun SearchPage(
                 }
             }
         }
-        if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty()) {
+        transfer?.let { active ->
+            Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = SoftCorner,
+                color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Row(Modifier.padding(start = 13.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(active.match.filename, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall)
+                        val received = active.received
+                        if (received == null) {
+                            Text(tr("Ожидание передачи Soulseek…"), style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else {
+                            val progress = (received.toDouble() / active.match.size).toFloat().coerceIn(0f, 1f)
+                            Text(tr("Скачивание · {0}%", (progress * 100).toInt()), style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+                        }
+                    }
+                    TextButton(onClick = model::cancelSoulseekDownload) { Text(tr("Отмена")) }
+                }
+            }
+        }
+        jioDownload?.let { active ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(tr("Загрузка JioSaavn · {0}", active.match.track.title), Modifier.weight(1f), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = model::cancelJioSaavnDownload) { Text(tr("Отмена")) }
+            }
+        }
+        if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
             val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
-            val detail = if (query.isBlank()) tr("Введи название композиции, альбома или исполнителя.") else tr("Попробуй другой запрос.")
+            val detail = when {
+                query.isBlank() -> tr("Введи название композиции, альбома или исполнителя.")
+                selected == SearchResultTab.Soulseek -> tr("Введи хотя бы 3 символа для поиска в Soulseek.")
+                selected == SearchResultTab.JioSaavn -> tr("Введи хотя бы 3 символа для поиска в JioSaavn.")
+                else -> tr("Попробуй другой запрос.")
+            }
             Hint(text, detail, Glyph.Search, Modifier.fillMaxWidth().weight(1f))
-        } else LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        } else LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы")) }
             itemsIndexed(albums, key = { _, album -> album.key }) { _, album ->
                 AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) }
@@ -892,12 +1012,119 @@ internal fun SearchPage(
                 TrackRow(track, state, model, { model.play(track, tracks) }, edit,
                     leading = index + 1, remote = track.path in remotePaths)
             }
+            if (jioQuery != null) {
+                val matches = jioMatches
+                item("jiosaavn-heading") { SearchResultHeading("JioSaavn") }
+                if (!matches.isNullOrEmpty() && state.jioSaavnDownloadFolder == null) item("jiosaavn-folder-hint") {
+                    Text(tr("Выбери папку загрузок в настройках JioSaavn."), Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (matches.isNullOrEmpty()) item("jiosaavn-status") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!jioError && matches == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(when {
+                            jioError -> tr("Каталог JioSaavn недоступен.")
+                            matches == null -> tr("Ищем в JioSaavn…")
+                            else -> tr("В JioSaavn совпадений нет")
+                        }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (jioError || matches != null) TextButton(onClick = { jioRetry++ }) { Text(tr("Повторить")) }
+                    }
+                }
+                itemsIndexed(matches.orEmpty(), key = { _, match -> "jiosaavn:${match.id}" }) { _, match ->
+                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val playing = state.current?.path == match.track.path && state.audio.playing
+                            FilledTonalIconButton(
+                                onClick = { model.playJioSaavn(match, matches.orEmpty()) },
+                                modifier = Modifier.size(48.dp), shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    val cover = if (state.jioSaavnSearchArtwork) rememberArtwork(model, match.track) else null
+                                    if (cover != null) {
+                                        Cover(cover, Modifier.fillMaxSize(), RoundedCornerShape(14.dp), match.track)
+                                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .46f)))
+                                    }
+                                    PixelIcon(if (playing) Glyph.Pause else Glyph.Play,
+                                        tr(if (playing) "Пауза" else "Воспроизвести"),
+                                        tint = if (cover != null) Color.White else LocalContentColor.current)
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(match.track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(match.track.artist, match.track.album).filter(String::isNotBlank).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text("JioSaavn", Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (match.id !in state.jioSaavnDownloaded) {
+                                TextButton(enabled = state.jioSaavnDownloadFolder != null && jioDownload == null,
+                                    onClick = { model.downloadJioSaavn(match) }) { Text(tr("Скачать")) }
+                            }
+                        }
+                    }
+                }
+            }
+            if (soulseekQuery != null) {
+                val matches = soulseekMatches
+                val error = soulseekError
+                item("soulseek-heading") { SearchResultHeading("Soulseek") }
+                if (!matches.isNullOrEmpty() && state.soulseekDownloadFolder == null) item("soulseek-folder-hint") {
+                    Text(tr("Выбери папку загрузок в настройках Soulseek."), Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (matches.isNullOrEmpty()) item("soulseek-status") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (matches == null && error == null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        val status = when {
+                            matches != null -> tr("В Soulseek совпадений нет")
+                            transfer != null -> tr("Поиск Soulseek продолжится после загрузки.")
+                            else -> tr("Ищем в Soulseek…")
+                        }
+                        Text(error ?: status,
+                            Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (error != null || matches != null) TextButton(onClick = { retry++ }) { Text(tr("Повторить")) }
+                    }
+                }
+                itemsIndexed(matches.orEmpty(), key = { _, match -> "soulseek:${match.user.length}:${match.user}:${match.path}" }) { _, match ->
+                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
+                                contentAlignment = Alignment.Center) {
+                                PixelIcon(Glyph.Music, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(match.filename, style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(match.user, style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                Text("Soulseek", Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(
+                                enabled = state.soulseekDownloadFolder != null && transfer == null,
+                                onClick = { model.downloadSoulseek(match) },
+                            ) { Text(tr("Скачать")) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 private enum class SearchResultTab(private val sourceLabel: String) {
-    All("Все"), Tracks("Треки"), Albums("Альбомы"), Artists("Исполнители");
+    All("Все"), Tracks("Треки"), Albums("Альбомы"), Artists("Исполнители"), Soulseek("Soulseek"), JioSaavn("JioSaavn");
 
     val label: String get() = tr(sourceLabel)
 }

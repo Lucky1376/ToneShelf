@@ -7,7 +7,9 @@ import pixelplayer.desktop.i18n.useAppLanguage
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -22,11 +24,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioEngine
 import pixelplayer.desktop.audio.AudioEvent
 import pixelplayer.desktop.audio.AudioState
+import pixelplayer.desktop.audio.FfmpegDecoder
+import pixelplayer.desktop.audio.isNetworkAudio
 import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.library.LyricsLocation
 import pixelplayer.desktop.library.Track
@@ -52,12 +58,23 @@ import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiPlaylist
 import pixelplayer.desktop.online.AiConnection
 import pixelplayer.desktop.online.AiProvider
+import pixelplayer.desktop.online.PlaylistPrompt
 import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.online.OpenAiPlaylists
 import pixelplayer.desktop.online.openAiBase
 import pixelplayer.desktop.platform.WindowsSecret
 import pixelplayer.desktop.online.RemoteTrack
 import pixelplayer.desktop.online.ServerKind
+import pixelplayer.desktop.online.SoulseekClient
+import pixelplayer.desktop.online.SoulseekLoginRejected
+import pixelplayer.desktop.online.SoulseekDownloadFailed
+import pixelplayer.desktop.online.SoulseekMatch
+import pixelplayer.desktop.online.JioSaavn
+import pixelplayer.desktop.online.JioSaavnMatch
+import pixelplayer.desktop.online.existingJioSaavnDownloads
+import pixelplayer.desktop.online.OnlineServiceProxy
+import pixelplayer.desktop.online.isJioSaavnStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
@@ -69,10 +86,30 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
+    private val soulseek = SoulseekClient()
+    private val proxySecret = WindowsSecret(dataDir.resolve("online-proxy-password.dat"))
+    @Volatile private var configuredProxy: OnlineServiceProxy? = null
+    private val serviceProxy get() = configuredProxy.takeIf { ui.useOnlineServiceProxy }
+    private fun soulseekClient() = serviceProxy?.let { SoulseekClient(proxy = it) } ?: soulseek
+    private val soulseekSecret = WindowsSecret(dataDir.resolve("soulseek-password.dat"))
+    private val soulseekSession = Mutex()
+    private val soulseekTransfer = MutableStateFlow<SoulseekTransfer?>(null)
+    internal val soulseekDownload = soulseekTransfer.asStateFlow()
+    private var soulseekDownloadJob: Job? = null
+    private val jioSaavnService = lazy { JioSaavn() }
+    private val jioSaavn by jioSaavnService
+    private val jioSaavnTransfer = MutableStateFlow<JioSaavnTransfer?>(null)
+    internal val jioSaavnDownload = jioSaavnTransfer.asStateFlow()
+    private var jioSaavnDownloadJob: Job? = null
+    @Volatile private var jioSaavnSearchMatches = emptyMap<String, JioSaavnMatch>()
+    @Volatile private var jioSaavnPlayingMatches = emptyMap<String, JioSaavnMatch>()
     private fun aiSecret(provider: AiProvider) = WindowsSecret(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
-    private val engine = AudioEngine()
+    private val engine = AudioEngine(FfmpegDecoder(allowSequentialSeek = ::isJioSaavnStream) { source ->
+        val proxy = serviceProxy
+        if (proxy != null && isJioSaavnStream(source)) jioSaavn.playbackUrl(source, proxy) else source
+    })
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
@@ -118,7 +155,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 when (event) {
                     is AudioEvent.Ended -> if (ui.current?.path == event.source) nextTrack(true)
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
-                        error(tr("Не удалось воспроизвести «{0}». {1}", ui.current?.title, event.message))
+                        error(if (isJioSaavnStream(event.source)) tr("Не удалось воспроизвести аудио JioSaavn.")
+                            else tr("Не удалось воспроизвести «{0}». {1}", ui.current?.title, event.message))
                         mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
                     }
                     is AudioEvent.Transitioned -> if (ui.current?.path == event.source) {
@@ -312,7 +350,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         restoredPosition = null
         previousTick = System.nanoTime()
         previousPosition = null
-        val audio = if (transitioned) engine.state.value else AudioState(source = path, durationMs = track.durationMs)
+        val audio = if (transitioned) engine.state.value else AudioState(source = path, durationMs = track.durationMs,
+            playing = path.isNetworkAudio(), buffering = path.isNetworkAudio())
         val offset = lyricsOffsets[lyricsSource(track).path] ?: 0L
         mutable.update {
             it.copy(current = track, audio = audio, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = offset, fileInfo = null)
@@ -325,7 +364,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     private fun loadFileInfo(track: Track) {
         fileInfoJob?.cancel()
-        if (track.path in remote) return
+        if (track.path in remote || isJioSaavnStream(track.path)) return
         fileInfoJob = scope.launch {
             val info = withContext(Dispatchers.IO) { runCatching { probeFileInfo(Path.of(track.path)) }.getOrNull() }
             if (ui.current?.path == track.path) mutable.update { it.copy(fileInfo = info) }
@@ -441,10 +480,14 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     suspend fun artwork(track: Track): ByteArray? {
         val remoteTrack = remote[track.path]
+        val onlineArtwork = jioSaavnMatch(track.path)?.artwork
         return withContext(Dispatchers.IO) {
             try {
-                if (remoteTrack == null) library.artwork(track)
-                else remoteTrack.artworkUrl?.let(ArtworkFetch::read)
+                when {
+                    isJioSaavnStream(track.path) -> onlineArtwork?.let { jioSaavn.artwork(it, serviceProxy) }
+                    remoteTrack != null -> remoteTrack.artworkUrl?.let(ArtworkFetch::read)
+                    else -> library.artwork(track)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -515,7 +558,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         if (track.path == ui.current?.path) loadLyrics(track)
     }
 
-    private fun loadLyrics(track: Track) = libraryAction(false) {
+    private fun loadLyrics(track: Track) = libraryAction(false) { readLyrics(track) }
+
+    private suspend fun readLyrics(track: Track) {
         val source = lyricsSource(track)
         val text = withContext(disk) { library.lyrics(source) }.orEmpty()
         if (ui.current?.path == track.path) showLyrics(text)
@@ -596,6 +641,237 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         it.copy(lyricsProviders = if (enabled) it.lyricsProviders + provider else it.lyricsProviders - provider)
     }
 
+    internal suspend fun connectSoulseek(username: String, password: String) = soulseekSession.withLock {
+        val user = username.trim()
+        require(user.isNotBlank() && user.encodeToByteArray().size <= 64 && user.none(Char::isISOControl) &&
+            password.isNotBlank() && password.encodeToByteArray().size <= 256 && password.none(Char::isISOControl)) {
+            tr("Проверь имя пользователя и пароль Soulseek.")
+        }
+        try {
+            soulseekClient().login(user, password)
+        } catch (e: IOException) {
+            throw IllegalStateException(soulseekError(e))
+        }
+        withContext(NonCancellable) {
+            withContext(disk) { soulseekSecret.write(user, password) }
+            mutable.update { it.copy(soulseekUsername = user, soulseekSearch = it.soulseekSearch && it.soulseekUsername == user) }
+            persistAsync()
+        }
+    }
+
+    internal suspend fun disconnectSoulseek() = soulseekSession.withLock {
+        withContext(NonCancellable) {
+            withContext(disk) { soulseekSecret.clear() }
+            mutable.update { it.copy(soulseekUsername = null, soulseekSearch = false) }
+            persistAsync()
+        }
+    }
+
+    internal fun setSoulseekSearch(enabled: Boolean) {
+        mutable.update { it.copy(soulseekSearch = enabled && it.soulseekUsername != null) }
+        persistAsync()
+    }
+
+    internal fun setSoulseekDownloadFolder(folder: Path?) {
+        mutable.update { it.copy(soulseekDownloadFolder = folder?.toAbsolutePath()?.normalize()?.toString()) }
+        persistAsync()
+    }
+
+    internal fun downloadSoulseek(match: SoulseekMatch) {
+        val folder = ui.soulseekDownloadFolder ?: return
+        val user = ui.soulseekUsername ?: return
+        if (soulseekTransfer.value != null) return
+        soulseekTransfer.value = SoulseekTransfer(match, null)
+        soulseekDownloadJob = scope.launch {
+            try {
+                val file = soulseekSession.withLock {
+                    if (ui.soulseekUsername != user || ui.soulseekDownloadFolder != folder) return@launch
+                    val password = withContext(disk) { runCatching { soulseekSecret.read(user) }.getOrNull() }
+                    checkNotNull(password) { tr("Подключи аккаунт Soulseek в настройках.") }
+                    val directory = Path.of(folder)
+                    check(withContext(disk) { Files.isDirectory(directory) }) { tr("Папка загрузок Soulseek недоступна.") }
+                    soulseekClient().download(user, password, match, directory) { received ->
+                        soulseekTransfer.value = SoulseekTransfer(match, received)
+                    }
+                }
+                notify(tr("Трек сохранён: {0}", file.fileName.toString()))
+                val libraryFolder = ui.folders.asSequence().map(Path::of)
+                    .filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
+                if (libraryFolder != null) {
+                    withContext(disk) { library.scan(libraryFolder) }
+                    refreshLibrary()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error(when (e) {
+                    is SoulseekDownloadFailed -> when (e.reason) {
+                        "offline" -> tr("Пользователь Soulseek недоступен.")
+                        "denied" -> tr("Пользователь Soulseek отклонил загрузку.")
+                        "timeout" -> tr("Пользователь Soulseek не начал передачу.")
+                        else -> tr("Размер файла изменился. Найди трек ещё раз.")
+                    }
+                    is SoulseekLoginRejected -> soulseekError(e)
+                    is IllegalStateException -> e.message ?: tr("Не удалось скачать трек из Soulseek.")
+                    else -> tr("Не удалось скачать трек из Soulseek.")
+                })
+            } finally {
+                soulseekTransfer.value = null
+            }
+        }
+    }
+
+    internal fun cancelSoulseekDownload() {
+        soulseekDownloadJob?.cancel()
+    }
+
+    internal fun setJioSaavnSearch(enabled: Boolean) {
+        mutable.update { it.copy(jioSaavnSearch = enabled) }
+        persistAsync()
+    }
+
+    internal fun setSearchScale(scale: Float) {
+        mutable.update { it.copy(searchScale = scale.coerceIn(.85f, 1.55f)) }
+        persistAsync()
+    }
+
+    internal fun setJioSaavnSearchArtwork(enabled: Boolean) {
+        mutable.update { it.copy(jioSaavnSearchArtwork = enabled) }
+        persistAsync()
+    }
+
+    internal fun storedOnlineProxyPassword() = configuredProxy?.credentials?.password.orEmpty()
+
+    internal suspend fun setOnlineServiceProxy(enabled: Boolean, proxy: OnlineServiceProxy?) = withContext(NonCancellable) {
+        if (enabled && proxy == null) return@withContext
+        val previous = serviceProxy
+        val active = proxy.takeIf { enabled }
+        withContext(disk) {
+            val credentials = proxy?.credentials
+            if (proxy != null && credentials != null) {
+                proxySecret.write("${proxy.uri}|${credentials.username}", credentials.password)
+            } else {
+                proxySecret.clear()
+            }
+        }
+        configuredProxy = proxy
+        mutable.update {
+            it.copy(onlineServiceProxy = proxy?.uri?.toString(), useOnlineServiceProxy = enabled,
+                onlineServiceProxyUsername = proxy?.credentials?.username.orEmpty(),
+                onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
+                artworkRevision = it.artworkRevision + if (previous != active) 1 else 0)
+        }
+        if (previous != serviceProxy) {
+            cancelSoulseekDownload()
+            cancelJioSaavnDownload()
+            val current = ui.current
+            if (current != null && isJioSaavnStream(current.path)) {
+                val audio = ui.audio
+                if (audio.playing) engine.play(current.path, audio.positionMs)
+                else {
+                    engine.stop()
+                    restoredPosition = audio.positionMs
+                }
+            }
+        }
+        persistAsync()
+    }
+
+    internal fun setJioSaavnDownloadFolder(folder: Path?) {
+        val directory = folder?.toAbsolutePath()?.normalize()?.toString()
+        mutable.update { it.copy(jioSaavnDownloadFolder = directory, jioSaavnDownloaded = emptySet()) }
+        val matches = (jioSaavnPlayingMatches + jioSaavnSearchMatches).values
+        scope.launch { refreshJioDownloads(matches) }
+        persistAsync()
+    }
+
+    internal suspend fun searchJioSaavn(query: String): List<JioSaavnMatch> {
+        if (!ui.jioSaavnSearch) return emptyList()
+        val matches = jioSaavn.search(query, serviceProxy)
+        refreshJioDownloads(jioSaavnPlayingMatches.values + matches)
+        jioSaavnSearchMatches = matches.associateBy { it.track.path }
+        return matches
+    }
+
+    private suspend fun refreshJioDownloads(matches: Collection<JioSaavnMatch>) {
+        val folder = ui.jioSaavnDownloadFolder
+        val previous = ui.jioSaavnDownloaded
+        val ids = matches.mapTo(hashSetOf(), JioSaavnMatch::id)
+        val saved = if (folder == null || ids.isEmpty()) emptySet() else withContext(disk) {
+            runCatching { existingJioSaavnDownloads(Path.of(folder), matches) }.getOrDefault(emptySet())
+        }
+        if (folder == ui.jioSaavnDownloadFolder) mutable.update {
+            it.copy(jioSaavnDownloaded = (it.jioSaavnDownloaded - ids) + saved + (it.jioSaavnDownloaded - previous))
+        }
+    }
+
+    internal fun jioSaavnMatch(path: String?) = jioSaavnPlayingMatches[path] ?: jioSaavnSearchMatches[path]
+
+    internal fun playJioSaavn(match: JioSaavnMatch, results: List<JioSaavnMatch>) {
+        if (ui.current?.path == match.track.path) {
+            togglePlayback()
+            return
+        }
+        jioSaavnPlayingMatches = (results + match).associateBy { it.track.path }
+        play(match.track, results.map(JioSaavnMatch::track), shuffle = false)
+    }
+
+    internal fun downloadJioSaavn(match: JioSaavnMatch) {
+        val folder = ui.jioSaavnDownloadFolder ?: return
+        if (jioSaavnTransfer.value != null || match.id in ui.jioSaavnDownloaded) return
+        jioSaavnTransfer.value = JioSaavnTransfer(match)
+        jioSaavnDownloadJob = scope.launch {
+            try {
+                val directory = Path.of(folder)
+                if (!withContext(disk) { Files.isDirectory(directory) }) {
+                    error(tr("Папка загрузок JioSaavn недоступна."))
+                    return@launch
+                }
+                val file = jioSaavn.download(match, directory, serviceProxy) { progress ->
+                    jioSaavnTransfer.value = JioSaavnTransfer(match, progress)
+                }
+                if (folder == ui.jioSaavnDownloadFolder) mutable.update {
+                    it.copy(jioSaavnDownloaded = it.jioSaavnDownloaded + match.id)
+                }
+                notify(tr("Трек сохранён: {0}", file.fileName.toString()))
+                val libraryFolder = ui.folders.asSequence().map(Path::of)
+                    .filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
+                if (libraryFolder != null) {
+                    withContext(disk) { library.scan(libraryFolder) }
+                    refreshLibrary()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error(tr("Не удалось скачать аудио JioSaavn."))
+            } finally {
+                jioSaavnTransfer.value = null
+            }
+        }
+    }
+
+    internal fun cancelJioSaavnDownload() {
+        jioSaavnDownloadJob?.cancel()
+    }
+
+    internal suspend fun searchSoulseek(user: String, query: String) = soulseekSession.withLock {
+        if (!ui.soulseekSearch || ui.soulseekUsername != user) return@withLock emptyList()
+        val password = withContext(disk) { runCatching { soulseekSecret.read(user) }.getOrNull() }
+        checkNotNull(password) { tr("Подключи аккаунт Soulseek в настройках.") }
+        try {
+            soulseekClient().search(user, password, query)
+        } catch (e: IOException) {
+            throw IllegalStateException(soulseekError(e))
+        }
+    }
+
+    private fun soulseekError(error: IOException): String = when {
+        error !is SoulseekLoginRejected -> tr("Не удалось связаться с Soulseek. Попробуй ещё раз.")
+        error.reason == "INVALIDPASS" -> tr("Это имя уже занято или пароль неверный.")
+        error.reason == "INVALIDUSERNAME" -> tr("Soulseek не принимает это имя пользователя.")
+        else -> tr("Soulseek отклонил вход. Проверь имя пользователя и пароль.")
+    }
+
     internal suspend fun saveAi(settings: AiSettings, token: String) {
         val connection = settings.connection
         val provider = settings.provider
@@ -612,7 +888,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             else if (prior != url) secret.clear()
         }
         val connections = ui.aiSettings.connections + (provider to AiConnection(url, connection.model.trim()))
-        mutable.update { it.copy(aiSettings = settings.copy(connections = connections).normalized()) }
+        mutable.update { it.copy(aiSettings = settings.copy(connections = connections).normalized(),
+            aiCredentialRevision = it.aiCredentialRevision + 1) }
         persistAsync()
     }
 
@@ -624,11 +901,39 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     internal suspend fun aiModels(provider: AiProvider, address: String, token: String, timeoutSeconds: Int): List<String> =
         openAiClient(provider, address, token, timeoutSeconds).models()
 
-    internal suspend fun generateAiPlaylist(provider: AiProvider, wish: String, progress: (Int) -> Unit): AiPlaylist {
+    internal suspend fun availableAiProviders(settings: AiSettings): List<AiProvider> =
+        AiProvider.entries.filter { provider ->
+            val connection = settings.connections[provider]
+            connection?.configured == true && runCatching { storedAiToken(provider, connection.url) }.getOrNull() != null
+        }
+
+    internal suspend fun generateAiPlaylist(provider: AiProvider, wish: String, progress: (Int) -> Unit): AiPlaylist =
+        generateAiSelection(provider, wish, forDailyMix = false, progress)
+
+    internal suspend fun generateAiDailyMix(provider: AiProvider, progress: (Int) -> Unit) {
+        val day = LocalDate.now()
+        val selection = generateAiSelection(provider,
+            tr("Составь микс дня до 30 треков из медиатеки. Чередуй исполнителей и подбери порядок для цельного прослушивания."),
+            forDailyMix = true, progress)
+        check(LocalDate.now() == day) { tr("День сменился. Запусти подборку для нового дня.") }
+        val library = ui.tracks.associateBy(Track::path)
+        val mix = selection.tracks.mapNotNull { library[it.path] }.distinctBy(Track::path).take(30)
+        check(mix.isNotEmpty()) { tr("ИИ не нашёл подходящих треков.") }
+        dailyMixDate = day
+        dailyMixLibrary = ui.tracks
+        mutable.update { it.copy(dailyMix = mix, dailyMixFromAi = true) }
+        persistAsync()
+    }
+
+    private suspend fun generateAiSelection(
+        provider: AiProvider, wish: String, forDailyMix: Boolean, progress: (Int) -> Unit,
+    ): AiPlaylist {
         val state = ui
-        val catalog = state.aiCatalog
+        val catalog = if (forDailyMix) state.tracks else state.aiCatalog
         check(catalog.isNotEmpty()) { tr("Сначала добавь музыку в медиатеку.") }
-        val settings = state.aiSettings.copy(provider = provider)
+        val settings = state.aiSettings.copy(provider = provider).let {
+            if (forDailyMix) it.copy(prompt = PlaylistPrompt.CUSTOM, systemPrompt = "", customPromptId = null) else it
+        }
         val connection = settings.connection
         check(connection.model.isNotBlank()) { tr("Выбери модель в настройках ИИ.") }
         val candidates = settings.candidates(wish, catalog, state.dailyMix)
@@ -929,15 +1234,23 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private suspend fun refreshDailyMix() {
         val day = LocalDate.now()
         val state = ui
+        if (dailyMixDate == day && state.dailyMixFromAi) {
+            val catalog = state.tracks.associateBy(Track::path)
+            val existing = state.dailyMix.mapNotNull { catalog[it.path] }
+            if (existing.isNotEmpty()) {
+                if (existing != state.dailyMix) mutable.update { it.copy(dailyMix = existing) }
+                return
+            }
+        }
         if (dailyMixDate == day && dailyMixLibrary == state.tracks) return
         val mix = withContext(disk) {
             val since = day.minusDays(89).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             dailyMix(state.tracks, state.favorites, library.listeningStats(since), state.recentTracks, day)
         }
-        if (state.tracks == ui.tracks) {
+        if (state.tracks == ui.tracks && LocalDate.now() == day && !(dailyMixDate == day && ui.dailyMixFromAi && !state.dailyMixFromAi)) {
             dailyMixDate = day
             dailyMixLibrary = state.tracks
-            mutable.update { it.copy(dailyMix = mix) }
+            mutable.update { it.copy(dailyMix = mix, dailyMixFromAi = false) }
         }
     }
 
@@ -970,7 +1283,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val elapsed = listeningMs
         listeningMs = 0
         val threshold = minOf(30_000L, (duration(track) / 2).takeIf { it > 0 } ?: 30_000L)
-        if (elapsed < 500 || track.path in remote) return null
+        if (elapsed < 500 || track.path in remote || isJioSaavnStream(track.path)) return null
         return Triple(track.path, elapsed, completed || elapsed >= threshold)
     }
 
@@ -995,8 +1308,16 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 
-    private fun applyPreferences(prefs: Preferences) {
+    private suspend fun applyPreferences(prefs: Preferences) {
         useAppLanguage(prefs.language)
+        val proxy = prefs.onlineServiceProxy?.let(OnlineServiceProxy::parse)
+        configuredProxy = proxy?.let {
+            val login = prefs.onlineServiceProxyUsername
+            val password = if (login.isEmpty()) "" else withContext(disk) {
+                runCatching { proxySecret.read("${it.uri}|$login") }.getOrNull().orEmpty()
+            }
+            it.withCredentials(login, password)
+        }
         val restoredMix = if (prefs.dailyMixDay == LocalDate.now().toString()) {
             val catalog = ui.tracks.associateBy(Track::path)
             prefs.dailyMixPaths.distinct().take(30).mapNotNull(catalog::get)
@@ -1027,16 +1348,28 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 artistHeroViews = prefs.artistHeroViews,
                 notifyUpdatesAtStartup = prefs.notifyUpdatesAtStartup,
                 lyricsProviders = prefs.lyricsProviders,
+                soulseekUsername = prefs.soulseekUsername,
+                soulseekSearch = prefs.soulseekSearch && prefs.soulseekUsername != null,
+                soulseekDownloadFolder = prefs.soulseekDownloadFolder?.takeIf(String::isNotBlank),
+                jioSaavnSearch = prefs.jioSaavnSearch,
+                jioSaavnSearchArtwork = prefs.jioSaavnSearchArtwork,
+                searchScale = prefs.searchScale.takeIf(Float::isFinite)?.coerceIn(.85f, 1.55f) ?: 1.15f,
+                jioSaavnDownloadFolder = prefs.jioSaavnDownloadFolder?.takeIf(String::isNotBlank),
+                onlineServiceProxy = proxy?.uri?.toString(),
+                onlineServiceProxyUsername = configuredProxy?.credentials?.username.orEmpty(),
+                onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
+                useOnlineServiceProxy = prefs.useOnlineServiceProxy && proxy != null,
                 aiSettings = (prefs.aiSettings ?: AiSettings(connections = mapOf(
                     AiProvider.OPENAI to AiConnection(prefs.openAiUrl, prefs.openAiModel),
                 ))).normalized(),
                 dailyMix = restoredMix,
+                dailyMixFromAi = hasMix && prefs.dailyMixFromAi,
                 lyricsOffsetMs = track?.let { lyricsOffsets[lyricsSource(it).path] } ?: 0L, fileInfo = null,
             )
         }
         if (track != null) {
             queue.restore(track.path, prefs.queue.filter { it in known }, prefs.shuffle)
-            loadLyrics(track)
+            if (ready) loadLyrics(track) else readLyrics(track)
             loadFileInfo(track)
         }
         engine.setOutputDevice(prefs.outputDeviceId)
@@ -1054,11 +1387,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     private fun snapshot(): Preferences {
         val state = ui
-        val current = state.current?.path?.takeUnless { it in remote }
+        val current = state.current?.path?.takeUnless { it in remote || isJioSaavnStream(it) }
         val fx = state.effects
         return Preferences(
             state.dark, state.volume, state.shuffle, state.repeat, current,
-            queue.upcoming.filterNot { it in remote },
+            queue.upcoming.filterNot { it in remote || isJioSaavnStream(it) },
             if (current == null || !state.playback.rememberPosition) 0 else restoredPosition ?: state.audio.positionMs,
             state.crossfadeMs, state.lyricsOnline, fx.equalizerEnabled, fx.bandLevelsDb,
             fx.bassBoostEnabled, fx.bassBoostStrength, fx.virtualizerEnabled, fx.virtualizerStrength,
@@ -1077,7 +1410,18 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             aiSettings = state.aiSettings,
             dailyMixDay = dailyMixDate?.toString(),
             dailyMixPaths = state.dailyMix.map(Track::path),
+            dailyMixFromAi = state.dailyMixFromAi,
             artistPhotoSource = state.artistPhotoSource,
+            soulseekUsername = state.soulseekUsername,
+            soulseekSearch = state.soulseekSearch,
+            soulseekDownloadFolder = state.soulseekDownloadFolder,
+            jioSaavnSearch = state.jioSaavnSearch,
+            jioSaavnSearchArtwork = state.jioSaavnSearchArtwork,
+            searchScale = state.searchScale,
+            jioSaavnDownloadFolder = state.jioSaavnDownloadFolder,
+            onlineServiceProxy = state.onlineServiceProxy,
+            onlineServiceProxyUsername = state.onlineServiceProxyUsername,
+            useOnlineServiceProxy = state.useOnlineServiceProxy,
         )
     }
 
@@ -1101,6 +1445,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val lastListening = takeListening(completed = false)
         scope.cancel()
         engine.close()
+        if (jioSaavnService.isInitialized()) jioSaavn.close()
         server?.close()
         if (ready) runCatching { storage.write(snapshot()) }
         runCatching {
@@ -1109,6 +1454,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 }
+
+internal data class SoulseekTransfer(val match: SoulseekMatch, val received: Long?)
+internal data class JioSaavnTransfer(val match: JioSaavnMatch, val progress: Float? = null)
 
 private object ArtworkFetch {
     private val client = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()

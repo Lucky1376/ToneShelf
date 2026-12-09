@@ -314,16 +314,68 @@ internal fun AiOptions(state: PlayerState, model: PlayerModel, modifier: Modifie
 }
 
 @Composable
-private fun AiProviderOptions(selected: AiProvider, enabled: Boolean, select: (AiProvider) -> Unit) {
+private fun AiProviderOptions(
+    selected: AiProvider, enabled: Boolean, choices: List<AiProvider> = AiProvider.entries, select: (AiProvider) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AiProvider.entries.forEach { provider ->
+        choices.forEach { provider ->
             FilterChip(selected = selected == provider, enabled = enabled, onClick = { select(provider) },
                 label = { Text(provider.label) }, shape = CircleShape)
         }
     }
 }
 
+@Composable
+internal fun AiDailyMixDialog(state: PlayerState, model: PlayerModel, providers: List<AiProvider>, dismiss: () -> Unit) {
+    var provider by remember(providers) {
+        mutableStateOf(state.aiSettings.provider.takeIf { it in providers } ?: providers.first())
+    }
+    var busy by remember { mutableStateOf(false) }
+    var requests by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val settings = state.aiSettings.copy(provider = provider)
+    val trackCount = if (settings.economy) minOf(settings.sampleSize, state.tracks.size) else state.tracks.size
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(tr("Микс дня от ИИ")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AiProviderOptions(provider, enabled = !busy, choices = providers) { provider = it }
+                Text(tr("{0} треков → {1}", trackCount, settings.connection.url), style = MaterialTheme.typography.labelLarge)
+                Text(tr("Модель · {0}", settings.connection.model), style = MaterialTheme.typography.bodySmall)
+                if (settings.sendsLyrics) Text(tr("При наличии — до 2400 символов текста на трек из тегов или базы плеера."),
+                    style = MaterialTheme.typography.bodySmall)
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(tr("Запросов выполнено: {0}", requests), style = MaterialTheme.typography.bodySmall)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && trackCount > 0, onClick = {
+                busy = true
+                requests = 0
+                error = null
+                scope.launch {
+                    try {
+                        model.generateAiDailyMix(provider) { requests = it }
+                        dismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: tr("Не удалось выполнить запрос к ИИ.")
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(tr("Составить микс")) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
+    )
+}
 private fun modelDescription(id: String): String? = when (id.trim().lowercase(Locale.ROOT)) {
     "gpt-6.2-sol" -> tr("Рекомендую для большинства подборок · веб-поиск")
     "gpt-6-luna" -> tr("Экономный вариант для простых запросов · веб-поиск")

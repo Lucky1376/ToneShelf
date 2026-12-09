@@ -6,11 +6,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,8 +29,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -79,6 +81,7 @@ internal fun LyricsSearchDialog(
     var responses by remember { mutableStateOf(emptyMap<LyricsProvider, String>()) }
     var providerCount by remember { mutableStateOf(0) }
     var searchNumber by remember { mutableStateOf(0) }
+    var sourcesExpanded by remember { mutableStateOf(false) }
     val text = if (synced) selected?.synced else selected?.plain
 
     LaunchedEffect(model, track.path) {
@@ -101,6 +104,7 @@ internal fun LyricsSearchDialog(
         }
         providerCount = pending.size
         searchNumber++
+        sourcesExpanded = false
         responses = emptyMap()
         searching = true
         error = null
@@ -127,11 +131,22 @@ internal fun LyricsSearchDialog(
     LaunchedEffect(synchronizedOnly) { if (synchronizedOnly) search() }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(tr("Поиск текста песни")) },
+        shape = LargeCorner,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        PixelIcon(Glyph.Lyrics, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+                Text(tr("Поиск текста песни"), style = MaterialTheme.typography.headlineSmall)
+            }
+        },
         text = {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
@@ -142,27 +157,26 @@ internal fun LyricsSearchDialog(
                     },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    SettingsField(
                         value = title,
-                        onValueChange = { title = it },
+                        edit = { title = it },
                         modifier = Modifier.weight(1f),
-                        label = { Text(tr("Название")) },
-                        singleLine = true,
+                        label = tr("Название"),
                         enabled = !searching && !saving,
-                        shape = RoundedCornerShape(18.dp),
                     )
-                    OutlinedTextField(
+                    SettingsField(
                         value = artist,
-                        onValueChange = { artist = it },
+                        edit = { artist = it },
                         modifier = Modifier.weight(1f),
-                        label = { Text(tr("Исполнитель")) },
-                        singleLine = true,
+                        label = tr("Исполнитель"),
                         enabled = !searching && !saving,
-                        shape = RoundedCornerShape(18.dp),
                     )
                 }
-                OutlinedButton(onClick = ::search, enabled = title.isNotBlank() && !searching && !saving) {
-                    Text(tr("Найти"))
+                Button(onClick = ::search, enabled = title.isNotBlank() && !searching && !saving) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PixelIcon(Glyph.Search, null, Modifier.size(18.dp))
+                        Text(tr("Найти"))
+                    }
                 }
                 key(searchNumber) {
                     if (providerCount > 0) {
@@ -172,31 +186,52 @@ internal fun LyricsSearchDialog(
                             animationSpec = tween(420, easing = FastOutSlowInEasing),
                             label = "lyricsSearchProgress",
                         )
-                        LinearWavyProgressIndicator(
-                            progress = { progress },
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            amplitude = { 1f },
-                            wavelength = 24.dp,
-                            waveSpeed = if (searching) 20.dp else 0.dp,
-                        )
-                        Text(tr("Источники: {0} из {1}", done, providerCount))
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                onClick = { sourcesExpanded = !sourcesExpanded },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tr("Источники: {0} из {1}", done, providerCount), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelLarge)
+                                    PixelIcon(Glyph.Forward, null, Modifier.size(17.dp).rotate(if (sourcesExpanded) -90f else 90f))
+                                }
+                            }
+                            if (searching || progress < .99f) {
+                                LinearWavyProgressIndicator(
+                                    progress = { progress }, modifier = Modifier.fillMaxWidth(),
+                                    amplitude = { 1f }, wavelength = 24.dp, waveSpeed = if (searching) 20.dp else 0.dp,
+                                )
+                            }
+                            if (sourcesExpanded) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    for (provider in LyricsProvider.entries) {
+                                        val status = responses[provider] ?: if (provider in pending) tr("Поиск…") else continue
+                                        Text("${provider.label} · $status", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-                for (provider in LyricsProvider.entries) {
-                    val status = responses[provider] ?: if (provider in pending) tr("Поиск…") else continue
-                    Text("${provider.label} · $status", style = MaterialTheme.typography.bodySmall)
-                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 results?.let { matches ->
                     if (matches.isEmpty() && !searching) {
                         Text(tr("Совпадений нет. Попробуй изменить название или исполнителя."))
                     } else if (matches.isNotEmpty()) {
-                        Text(tr("Совпадения · {0}", matches.size), style = MaterialTheme.typography.labelLarge)
+                        Text(tr("Совпадения · {0}", matches.size), style = MaterialTheme.typography.titleMedium)
                         LyricsMatches(matches, selected, !saving, ::select)
                     }
                 }
                 selected?.let { result ->
+                    Text(tr("Предпросмотр"), style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = synced,
@@ -218,8 +253,8 @@ internal fun LyricsSearchDialog(
                         val preview = displayText
                             ?: if (result.instrumental) tr("Инструментальная композиция") else tr("Текст недоступен")
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                         ) {
                             SelectionContainer {
                                 Text(
@@ -284,8 +319,9 @@ private fun LyricsMatches(
     enabled: Boolean,
     select: (LyricsSearchResult) -> Unit,
 ) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 182.dp).padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
             items(results, key = { "${it.provider.name}:${it.id}" }) { result ->
                 val details = listOfNotNull(
                     result.provider.label,
@@ -305,6 +341,8 @@ private fun LyricsMatches(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected == result) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainer)
                         .selectable(selected == result, enabled = enabled, role = Role.RadioButton) { select(result) }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -314,7 +352,9 @@ private fun LyricsMatches(
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text(result.title, Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                style = MaterialTheme.typography.titleSmall, color = if (selected == result)
+                                    MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (result.synced != null) {
                                 Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
                                     Text(tr("Синхронный"), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

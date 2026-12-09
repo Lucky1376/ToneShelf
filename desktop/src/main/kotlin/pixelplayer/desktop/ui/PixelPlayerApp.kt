@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -22,6 +23,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.awt.Frame
@@ -75,17 +80,34 @@ internal fun PixelPlayerApp(
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
     var startupPage by remember { mutableStateOf<PageEntry?>(null) }
+    var startupStage by remember { mutableStateOf<Stage?>(null) }
+    var startupFullscreen by remember { mutableStateOf(false) }
     var startupPrepared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        withFrameNanos { }
+        suspend fun drawFrames() { repeat(3) { withFrameNanos { } } }
+        drawFrames()
+        if (!fullscreen && model.state.value.current != null) {
+            startupFullscreen = true
+            drawFrames()
+            startupFullscreen = false
+            startupStage = Stage.Lyrics
+            drawFrames()
+            startupStage = Stage.Queue
+            drawFrames()
+            startupStage = null
+        }
         for (destination in listOf(Page.Library, Page.Search, Page.Stats, Page.Settings)) {
             startupPage = PageEntry(destination, "startup-${destination.name}")
-            withFrameNanos { }
-            withFrameNanos { }
+            drawFrames()
+            if (destination == Page.Library && model.state.value.tracks.isNotEmpty()) {
+                for (tab in listOf(LibraryTab.Albums, LibraryTab.Artists, LibraryTab.Playlists, LibraryTab.Genres)) {
+                    startupPage = PageEntry(destination, "startup-${tab.name}", LibraryDestination.Section(tab))
+                    drawFrames()
+                }
+            }
         }
         startupPage = null
-        withFrameNanos { }
-        withFrameNanos { }
+        drawFrames()
         startupPrepared = true
         onStartupPrepared()
     }
@@ -94,7 +116,7 @@ internal fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
-    val showLargeCover = fullscreen || playerOnly || windowUsesDock
+    val showLargeCover = fullscreen || startupFullscreen || startupStage != null || playerOnly || windowUsesDock
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
         quality = ArtworkQuality.ORIGINAL,
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
@@ -161,8 +183,8 @@ internal fun PixelPlayerApp(
     }
 
     LaunchedEffect(state.notice, state.error) {
-        if (state.notice != null && state.error == null) {
-            delay(4_000)
+        if (state.notice != null || state.error != null) {
+            delay(if (state.error == null) 4_000 else 6_000)
             model.dismissError()
         }
     }
@@ -171,9 +193,9 @@ internal fun PixelPlayerApp(
     CompositionLocalProvider(
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
-        LocalPixelMotion provides animated,
+        LocalPixelMotion provides (animated && startupPrepared),
     ) {
-        if (fullscreen) {
+        if (fullscreen || startupFullscreen) {
             PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
                 Box(Modifier.fillMaxSize()) {
                     ImmersivePlayer(state, model, cover, onExitFullscreen)
@@ -204,7 +226,7 @@ internal fun PixelPlayerApp(
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
-                val showStage = wide || playerOnly || expansion > .01f
+                val showStage = wide || startupStage != null || playerOnly || expansion > .01f
                 val dockSide by animateFloatAsState(
                     if (state.appearance.playerOnLeft) 1f else 0f, spatialMotion(animated), label = "Side of player",
                 )
@@ -220,7 +242,7 @@ internal fun PixelPlayerApp(
                         val dockedWidth = (stageSpace * .33f).coerceIn(310.dp, 438.dp)
                         val fullWidth = stageSpace.coerceAtMost(1130.dp)
                         val startWidth = if (wide) dockedWidth else (fullWidth * .92f)
-                        val factor = expansion.coerceIn(-.035f, 1.035f)
+                        val factor = if (startupStage != null) 1f else expansion.coerceIn(-.035f, 1.035f)
                         val panelWidth = (startWidth + (fullWidth - startWidth) * factor).coerceIn(0.dp, stageSpace)
                         val side = dockSide.coerceIn(0f, 1f)
                         val startX = if (wide) (stageSpace - dockedWidth) * (1f - side) else (stageSpace - startWidth) / 2f
@@ -243,7 +265,7 @@ internal fun PixelPlayerApp(
                             !playerOnly,
                             modifier = Modifier.offset(x = if (wide) (dockedWidth + 20.dp) * side else 0.dp)
                                 .width(pageWidth).fillMaxHeight(),
-                            enter = routeEnter(animated), exit = routeExit(animated),
+                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
                         ) {
                             AnimatedContent(
                                 startupPage ?: page, modifier = Modifier.fillMaxSize(),
@@ -271,10 +293,10 @@ internal fun PixelPlayerApp(
                         ContentVisibility(
                             showStage,
                             modifier = Modifier.offset(x = panelX, y = panelY).width(panelWidth).height(panelHeight),
-                            enter = routeEnter(animated), exit = routeExit(animated),
+                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
                         ) {
                             PlayerStage(
-                                state, model, cover, stage, { stage = it }, { editTrack = it },
+                                state, model, cover, startupStage ?: stage, { stage = it }, { editTrack = it },
                                 openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
                                 artists = currentArtists,
                                 openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
@@ -322,16 +344,47 @@ internal fun PixelPlayerApp(
 
 @Composable
 private fun BoxScope.PlayerNotice(state: PlayerState, model: PlayerModel) {
-    val message = state.error ?: state.notice ?: return
-    Snackbar(
-        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp).widthIn(max = 680.dp),
-        action = {
-            TextButton(
-                onClick = model::dismissError,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary),
-            ) { Text(tr("Закрыть")) }
-        },
-    ) { Text(message) }
+    val message = state.error?.let { it to true } ?: state.notice?.let { it to false }
+    val animated = LocalPixelMotion.current
+    AnimatedContent(
+        targetState = message,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 18.dp)
+            .widthIn(max = 470.dp),
+        transitionSpec = { (routeEnter(animated) togetherWith routeExit(animated)).using(null) },
+        label = "Player notice",
+    ) { notice ->
+        if (notice != null) {
+            val (text, error) = notice
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                shape = RoundedCornerShape(22.dp),
+                color = if (error) colors.errorContainer else colors.surfaceContainerHigh,
+                contentColor = if (error) colors.onErrorContainer else colors.onSurface,
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    Modifier.padding(start = 11.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape).clearAndSetSemantics {}
+                            .background(if (error) colors.error else colors.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (error) Text("!", color = colors.onError, style = MaterialTheme.typography.titleSmall)
+                        else PixelIcon(Glyph.Check, null, Modifier.size(16.dp), colors.onPrimaryContainer)
+                    }
+                    Text(text, Modifier.weight(1f, fill = false).padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = model::dismissError, modifier = Modifier.size(40.dp)) {
+                        PixelIcon(Glyph.Close, tr("Закрыть"), Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
