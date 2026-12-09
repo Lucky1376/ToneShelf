@@ -23,19 +23,38 @@ class PlayerVisualsTest {
         val lyrics = parseLyrics("""
             [00:05.00]<00:05.00>First <00:07.00>line
             [00:16.00]Second line
-            [00:31.00]Third line
+            [00:25.00]Third line
             [00:35.00]
             [00:38.00]Last line
         """.trimIndent())
-        val rows = timedLyricsWithInstrumentalRows(lyrics, start = -800L)
+        val rows = timedLyricsWithInstrumentalRows(lyrics, start = -800L, end = 46_200L)
         val timestamps = rows.map { assertNotNull(it.timeMs) }
         assertEquals(listOf(-800L, 9_500L, 35_000L), rows.filter { it.text.isEmpty() }.map { it.timeMs })
         assertEquals("", rows[lyricIndex(timestamps, -800L)].text)
         assertEquals("First line", rows[lyricIndex(timestamps, 5_000L)].text)
         assertEquals("", rows[lyricIndex(timestamps, 9_500L)].text)
-        assertEquals("Second line", rows[lyricIndex(timestamps, 30_999L)].text)
+        assertEquals("Second line", rows[lyricIndex(timestamps, 24_999L)].text)
         assertEquals("Last line", rows[lyricIndex(timestamps, 38_000L)].text)
-        assertEquals(lyrics, timedLyricsWithInstrumentalRows(lyrics, start = 4_800L).filterNot { it.timeMs == 9_500L })
+        assertEquals(lyrics, timedLyricsWithInstrumentalRows(lyrics, start = 4_800L, end = null).filterNot { it.timeMs == 9_500L })
+    }
+
+    @Test
+    fun `line-only lyrics get notes in a long gap and after the last line`() {
+        val lyrics = parseLyrics("""
+            [00:15.980]First line
+            [00:48.570]Second line
+            [01:11.590]Third line
+            [01:14.090]Last line
+        """.trimIndent())
+        val rows = timedLyricsWithInstrumentalRows(lyrics, start = 0L, end = 123_000L)
+        val timestamps = rows.map { assertNotNull(it.timeMs) }
+        assertEquals(listOf(0L, 19_980L, 52_570L, 78_090L), rows.filter { it.text.isEmpty() }.map { it.timeMs })
+        assertEquals("First line", rows[lyricIndex(timestamps, 19_979L)].text)
+        assertEquals("", rows[lyricIndex(timestamps, 25_000L)].text)
+        assertEquals("Second line", rows[lyricIndex(timestamps, 48_570L)].text)
+        assertEquals("Last line", rows[lyricIndex(timestamps, 78_089L)].text)
+        assertEquals("", rows[lyricIndex(timestamps, 90_000L)].text)
+        assertEquals("Last line", timedLyricsWithInstrumentalRows(lyrics, start = 0L, end = null).last().text)
     }
 
     @Test

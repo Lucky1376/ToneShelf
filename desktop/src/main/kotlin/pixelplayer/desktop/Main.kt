@@ -158,11 +158,11 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     var showSplash by remember { mutableStateOf(true) }
     var splashEntranceDone by remember { mutableStateOf(false) }
     var coversReady by remember { mutableStateOf(false) }
-    var contentReady by remember { mutableStateOf(false) }
+    var uiReady by remember { mutableStateOf(false) }
     val modelReady by model.startupReady.collectAsState()
     LaunchedEffect(modelReady) {
         if (!modelReady) return@LaunchedEffect
-        withTimeoutOrNull(1600) { warmInitialCovers(model) }
+        withTimeoutOrNull(2400) { warmInitialCovers(model) }
         coversReady = true
     }
     val geometry = remember { java.util.concurrent.atomic.AtomicReference(saved) }
@@ -274,7 +274,7 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
                 )
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (modelReady && coversReady && splashEntranceDone) {
+                if (modelReady && splashEntranceDone) {
                     Box(Modifier.fillMaxSize()) {
                         PixelPlayerApp(model, updates,
                             onInstallerStarted = {
@@ -283,11 +283,11 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
                             },
                             fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
                             onExitFullscreen = { setFullscreen(false) }, logo = icon,
-                            navigationEvents = navigationEvents, onStartupPrepared = { contentReady = true })
+                            navigationEvents = navigationEvents, onStartupPrepared = { uiReady = true })
                     }
                 }
                 if (showSplash) PixelTheme(startup.theme, null, startup.appearance.activeCustomAccentRgb) {
-                    DesktopSplash(startup.theme, startup.appearance.animations, contentReady,
+                    DesktopSplash(startup.theme, startup.appearance.animations, coversReady && uiReady,
                         onEntranceFinished = { splashEntranceDone = true }, onFinished = { showSplash = false })
                 }
             }

@@ -216,14 +216,13 @@ internal fun ArtistHero(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(onClick = { artist.tracks.firstOrNull()?.let { model.play(it, artist.tracks) } }) {
+                    Button(onClick = { model.playCollection(artist.tracks) }) {
                         PixelIcon(Glyph.Play, null, Modifier.size(19.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(tr("Играть"))
                     }
                     FilledTonalIconButton(onClick = {
-                        val shuffled = artist.tracks.shuffled()
-                        shuffled.firstOrNull()?.let { model.play(it, shuffled) }
+                        model.playCollection(artist.tracks, shuffle = true)
                     }) {
                         PixelIcon(Glyph.Shuffle, tr("Перемешать"))
                     }

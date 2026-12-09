@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MusicLibraryTest {
@@ -157,6 +158,49 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun lyricsDeletionTargetsSelectedLocationsAndPreservesSidecar() = tempProfile { dir ->
+        val source = writeWav(dir.resolve("track.wav"))
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            val track = library.readTrack(source)
+            val player = setOf(LyricsLocation.PLAYER)
+            val audioFile = setOf(LyricsLocation.AUDIO_FILE)
+            library.embedLyrics(track, "Embedded lyrics")
+            library.saveLyrics(track, "Saved lyrics")
+            assertEquals(player + audioFile, library.removableLyrics(track))
+
+            library.removeLyrics(track, player)
+            assertEquals("Embedded lyrics", library.lyrics(track))
+            assertEquals(audioFile, library.removableLyrics(track))
+
+            library.saveLyrics(track, "Saved again")
+            library.removeLyrics(track, audioFile)
+            assertNull(readEmbeddedLyrics(source))
+            assertEquals("Saved again", library.lyrics(track))
+
+            library.embedLyrics(track, "Embedded again")
+            val sidecar = dir.resolve("track.lrc").apply { writeText("Sidecar lyrics") }
+            library.removeLyrics(track, player + audioFile)
+            assertEquals(emptySet(), library.removableLyrics(track))
+            assertNull(readEmbeddedLyrics(source))
+            assertEquals("Sidecar lyrics", library.lyrics(track))
+            assertTrue(sidecar.exists())
+        }
+    }
+
+    @Test
+    fun failedAudioLyricsDeletionKeepsThePlayerCopy() = tempProfile { dir ->
+        val source = writeWav(dir.resolve("track.wav"))
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            val track = library.readTrack(source)
+            library.embedLyrics(track, "Embedded lyrics")
+            library.saveLyrics(track, "Saved lyrics")
+            Files.delete(source)
+            assertFails { library.removeLyrics(track, LyricsLocation.entries.toSet()) }
+            assertEquals("Saved lyrics", library.lyrics(track))
+        }
+    }
+
+    @Test
     fun batchWritePreservesChangedAndUnwritableLyrics() = tempProfile { dir ->
         val wav = writeWav(dir.resolve("track.wav"))
         val missing = Track(dir.resolve("unavailable.wav").toString(), "Unavailable")
@@ -240,6 +284,22 @@ class MusicLibraryTest {
             assertEquals("Sever", track.title)
             assertEquals("Polar", track.artist)
             assertTrue(track.durationMs in 100..109)
+            assertContentEquals(png, library.artwork(track))
+            assertTrue(library.canEmbedLyrics(track))
+            val lyrics = "[00:00.01]Русский текст\n" + "[00:00.02]Строка\n".repeat(5_000)
+            library.embedLyrics(track, lyrics)
+            assertEquals(lyrics.trim(), library.lyrics(track))
+            assertEquals(track, library.readTrack(source))
+            assertContentEquals(png, library.artwork(track))
+
+            val saved = "[00:00.01]Новая строка"
+            library.saveLyrics(track, saved)
+            assertTrue(library.embedSavedLyrics(track, saved))
+            assertEquals(saved, readEmbeddedLyrics(source))
+            assertTrue(library.savedLyricsFiles().isEmpty())
+            library.removeLyrics(track, setOf(LyricsLocation.AUDIO_FILE))
+            assertNull(library.lyrics(track))
+            assertEquals(track, library.readTrack(source))
             assertContentEquals(png, library.artwork(track))
         }
     }

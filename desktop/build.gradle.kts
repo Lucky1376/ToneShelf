@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "0.3.0"
+val playerVersion = "0.4.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.

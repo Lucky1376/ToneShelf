@@ -60,6 +60,20 @@ data class PlayerState(
     val lyricsWriteProgress: Pair<Int, Int>? = null,
     val dailyMix: List<Track> = emptyList(),
     val aiSettings: AiSettings = AiSettings(),
+    val aiCredentialRevision: Int = 0,
+    val soulseekUsername: String? = null,
+    val soulseekSearch: Boolean = false,
+    val soulseekDownloadFolder: String? = null,
+    val jioSaavnSearch: Boolean = false,
+    val jioSaavnSearchArtwork: Boolean = false,
+    val searchScale: Float = 1.15f,
+    val jioSaavnDownloaded: Set<String> = emptySet(),
+    val jioSaavnDownloadFolder: String? = null,
+    val onlineServiceProxy: String? = null,
+    val onlineServiceProxyUsername: String = "",
+    val onlineServiceProxyRevision: Int = 0,
+    val useOnlineServiceProxy: Boolean = false,
+    val dailyMixFromAi: Boolean = false,
 ) {
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
 }

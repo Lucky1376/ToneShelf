@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.online.isJioSaavnStream
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -58,11 +60,11 @@ internal fun PlaybackCapsule(
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val track = state.current
-    val timedLines = remember(state.lyrics) { state.lyrics.filter { it.timeMs != null } }
+    val timedLines = rememberTimedLyricRows(state)
     val timestamps = remember(timedLines) { timedLines.mapNotNull { it.timeMs } }
     val active = lyricIndex(timestamps, state.audio.positionMs - state.lyricsOffsetMs)
-    val line = timedLines.getOrNull(active)?.text?.takeIf(String::isNotBlank)
-    val snippet = line ?: track?.displayTitle() ?: tr("Сейчас играет")
+    val line = timedLines.getOrNull(active)?.text
+    val snippet = (line ?: track?.displayTitle() ?: tr("Сейчас играет")) to (line == null)
     val lyricsLabel = tr("Текст песни")
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
     val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
@@ -85,13 +87,18 @@ internal fun PlaybackCapsule(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                PixelIcon(if (line == null) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
                 AnimatedContent(
                     snippet, Modifier.weight(1f).height(lyricViewportHeight).clipToBounds(),
                     contentAlignment = Alignment.CenterStart,
                     transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
                     label = "Live lyric",
-                ) { text ->
+                ) { (text, showTrackTitle) ->
+                    if (!showTrackTitle && text.isBlank()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            InstrumentalNotes(state.audio.playing && motion && state.playback.lyricsMotion, 16.dp)
+                        }
+                        return@AnimatedContent
+                    }
                     val scroll = rememberScrollState()
                     var lineCount by remember { mutableIntStateOf(0) }
                     val overflow = scroll.maxValue
@@ -105,10 +112,14 @@ internal fun PlaybackCapsule(
                             }
                         }
                     }
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    Row(
+                        Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        PixelIcon(if (showTrackTitle) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
                         Text(
                             text,
-                            Modifier.fillMaxWidth().verticalScroll(scroll),
+                            Modifier.weight(1f).verticalScroll(scroll),
                             style = MaterialTheme.typography.labelLarge.copy(
                                 lineHeight = lyricLineHeight,
                                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -118,7 +129,7 @@ internal fun PlaybackCapsule(
                     }
                 }
             }
-            if (track != null && state.serverTracks.none { it.path == track.path }) {
+            if (track != null && !isJioSaavnStream(track.path) && state.serverTracks.none { it.path == track.path }) {
                 ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(36.dp), tint = tint) { editTrack(track) }
             }
             CapsuleToggle(Glyph.Lyrics, lyricsLabel, stage == Stage.Lyrics, enabled = track != null, action = openLyrics)

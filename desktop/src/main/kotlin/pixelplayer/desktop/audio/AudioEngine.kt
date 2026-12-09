@@ -3,9 +3,13 @@ package pixelplayer.desktop.audio
 import pixelplayer.desktop.i18n.tr
 
 import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileSystemException
+import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
 import javax.sound.sampled.LineUnavailableException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +23,7 @@ data class AudioState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val playing: Boolean = false,
+    val buffering: Boolean = false,
 )
 
 sealed interface AudioEvent {
@@ -29,10 +34,12 @@ sealed interface AudioEvent {
     data class Failed(override val source: String, val message: String) : AudioEvent
 }
 
+internal fun String.isNetworkAudio() = startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true)
+
 /** FFmpeg decoding and device writes stay off the UI thread. One output serves each automatic queue run. */
 class AudioEngine internal constructor(
     private val decoder: DecoderFactory,
-    private val outputProvider: AudioOutputProvider,
+    private val outputProvider: AudioOutputProvider = SystemAudioOutputs,
 ) : AutoCloseable {
     constructor() : this(FfmpegDecoder(), SystemAudioOutputs)
 
@@ -95,6 +102,39 @@ class AudioEngine internal constructor(
         monitor.notifyAll()
     }
 
+    internal fun replaceAudioFile(file: Path, replace: () -> Unit) {
+        try {
+            replace()
+        } catch (failure: FileSystemException) {
+            synchronized(monitor) {
+                val session = active ?: throw failure
+                val audio = mutableState.value
+                val source = audio.source ?: throw failure
+                val next = session.next?.source
+                if (!file.matchesSource(source) && !file.matchesSource(next) && !session.uses(file)) throw failure
+                val decoders = session.terminate()
+                active = null
+                mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
+                monitor.notifyAll()
+                try {
+                    if (decoders.any { !it.waitFor(1, TimeUnit.SECONDS) }) throw failure
+                    // Windows can briefly retain file handles after the decoder exits.
+                    repeat(4) {
+                        try {
+                            replace()
+                            return
+                        } catch (_: AccessDeniedException) {
+                            Thread.sleep(75)
+                        }
+                    }
+                    replace()
+                } finally {
+                    if (audio.playing) launch(source, audio.positionMs, true, next, audio.durationMs)
+                }
+            }
+        }
+    }
+
     /** Endpoint enumeration runs on the caller's background thread. */
     fun refreshOutputs() {
         val inventory = outputProvider.inventory() ?: return
@@ -146,7 +186,7 @@ class AudioEngine internal constructor(
         active?.close()
         val session = Session(next?.let(::Next), targetId, recovering, useDefault)
         active = session
-        mutableState.value = AudioState(source, offset, duration, playing)
+        mutableState.value = AudioState(source, offset, duration, playing, buffering = source.isNetworkAudio())
         monitor.notifyAll()
         outputWorker.execute { if (!session.cancelled) stream(session, source, offset) }
     }
@@ -243,6 +283,7 @@ class AudioEngine internal constructor(
 
                         val count = track.read(pcm, limit.toInt() * PCM_FRAME_BYTES)
                         if (count == PcmBuffer.WAITING) {
+                            if (track.source.isNetworkAudio()) showBuffering(session, true)
                             track.waitForData(limit.toInt() * PCM_FRAME_BYTES)
                             continue
                         }
@@ -292,6 +333,7 @@ class AudioEngine internal constructor(
                         if (!awaitPlaying(session, updateOutput)) return
                         processor.apply(pcm, count, volume, effects)
                         output.write(pcm, count)
+                        if (track.source.isNetworkAudio()) showBuffering(session, false)
                         writtenFrames += count / PCM_FRAME_BYTES
                         val positionUpdate = System.nanoTime()
                         if (positionUpdate - lastPositionUpdate >= 50_000_000) {
@@ -346,12 +388,19 @@ class AudioEngine internal constructor(
         }
     }
 
+    private fun showBuffering(session: Session, buffering: Boolean) = synchronized(monitor) {
+        if (active === session && mutableState.value.buffering != buffering) {
+            mutableState.value = mutableState.value.copy(buffering = buffering)
+        }
+    }
+
     private fun transition(session: Session, next: Next, from: String, track: Track, hasOverlap: Boolean): Boolean =
         synchronized(monitor) {
             if (active !== session || (!hasOverlap && session.next !== next)) return@synchronized false
             if (session.next === next) session.next = null
             // Buffered audio may still be playing the previous track for at most one device buffer.
-            mutableState.value = mutableState.value.copy(source = track.source, positionMs = 0, durationMs = track.durationMs)
+            mutableState.value = mutableState.value.copy(source = track.source, positionMs = 0,
+                durationMs = track.durationMs, buffering = false)
             eventChannel.trySend(AudioEvent.Transitioned(from, track.source))
             true
         }
@@ -364,6 +413,7 @@ class AudioEngine internal constructor(
             val duration = last.durationMs.takeIf { it > 0 } ?: endPosition ?: 0
             mutableState.value = last.copy(
                 playing = false,
+                buffering = false,
                 durationMs = duration,
                 positionMs = endPosition?.coerceAtMost(duration) ?: last.positionMs,
             )
@@ -378,13 +428,16 @@ class AudioEngine internal constructor(
     ) : AutoCloseable {
         @Volatile var cancelled = false
             private set
-        private val decodes = mutableSetOf<DecodeResources>()
+        private val decodes = mutableMapOf<DecodeResources, String>()
 
         @Synchronized
-        fun resources(): DecodeResources {
+        fun resources(source: String): DecodeResources {
             if (cancelled) throw InterruptedException()
-            return DecodeResources().also(decodes::add)
+            return DecodeResources().also { decodes[it] = source }
         }
+
+        @Synchronized
+        fun uses(file: Path): Boolean = decodes.values.any { file.matchesSource(it) }
 
         @Synchronized
         fun release(resources: DecodeResources) {
@@ -394,14 +447,20 @@ class AudioEngine internal constructor(
 
         @Synchronized
         override fun close() {
+            terminate()
+        }
+
+        @Synchronized
+        fun terminate(): List<Process> {
             cancelled = true
-            decodes.forEach(DecodeResources::close)
+            val processes = decodes.keys.flatMap(DecodeResources::terminate)
             decodes.clear()
+            return processes
         }
     }
 
     private inner class Track(private val session: Session, val source: String, val offsetMs: Long) : AutoCloseable {
-        private val resources = session.resources()
+        private val resources = session.resources(source)
         private val pcm = PcmBuffer()
         @Volatile var durationMs = 0L
             private set
@@ -460,3 +519,6 @@ class AudioEngine internal constructor(
         fun daemonThread(name: String) = ThreadFactory { work -> Thread(work, name).apply { isDaemon = true } }
     }
 }
+
+private fun Path.matchesSource(source: String?): Boolean =
+    source != null && runCatching { this == Path.of(source).toAbsolutePath().normalize() }.getOrDefault(false)

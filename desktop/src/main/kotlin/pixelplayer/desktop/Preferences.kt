@@ -46,6 +46,17 @@ internal data class Preferences(
     val dailyMixDay: String? = null,
     val dailyMixPaths: List<String> = emptyList(),
     val artistPhotoSource: ArtistPhotoSource = ArtistPhotoSource.DEEZER,
+    val soulseekUsername: String? = null,
+    val soulseekSearch: Boolean = false,
+    val soulseekDownloadFolder: String? = null,
+    val jioSaavnSearch: Boolean = false,
+    val jioSaavnSearchArtwork: Boolean = false,
+    val searchScale: Float = 1.15f,
+    val jioSaavnDownloadFolder: String? = null,
+    val onlineServiceProxy: String? = null,
+    val onlineServiceProxyUsername: String = "",
+    val useOnlineServiceProxy: Boolean = false,
+    val dailyMixFromAi: Boolean = false,
 )
 
 internal class PreferencesStore(private val path: Path) {

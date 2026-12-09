@@ -85,20 +85,23 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
             }
             val controls: @Composable (Modifier) -> Unit = { bounds ->
                 Column(bounds, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    transition.AnimatedContent(
-                        modifier = Modifier.fillMaxWidth().clipToBounds(),
-                        contentKey = { it.track.path },
-                        transitionSpec = { trackEnter(animate) togetherWith trackExit(animate) },
-                    ) { shown ->
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(shown.track.displayTitle(), style = MaterialTheme.typography.displaySmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(shown.track.displayArtist(), style = MaterialTheme.typography.titleLarge,
-                                color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        transition.AnimatedContent(
+                            modifier = Modifier.weight(1f).clipToBounds(),
+                            contentKey = { it.track.path },
+                            transitionSpec = { trackEnter(animate) togetherWith trackExit(animate) },
+                        ) { shown ->
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(shown.track.displayTitle(), style = MaterialTheme.typography.displaySmall,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(shown.track.displayArtist(), style = MaterialTheme.typography.titleLarge,
+                                    color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
+                        JioSaavnDownloadAction(state, model)
                     }
                     SeekBar(state, model, showFile = settings.fileInfo)
-                    Transport(state, model, if (height < 600.dp) 58.dp else 72.dp)
+                    Transport(state, model, if (height < 600.dp) 64.dp else 82.dp)
                     SecondaryControls(state, model)
                     VolumeControl(state, model, height < 600.dp)
                 }
