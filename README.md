@@ -9,8 +9,8 @@
 <!-- badges:top -->
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0"><img src="docs/badges/badge-release.svg" alt="Release: 0.3.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 25"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.svg" alt="Release: 0.4.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 26"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg" alt="Stars: 3"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.svg" alt="License: GPL-3.0+"></a>
 </p>
@@ -29,7 +29,7 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-![ToneShelf Home with the Daily Mix, recently played tracks, recommendations and Now Playing](docs/toneshelf-preview.webp)
+![ToneShelf 0.4.0 Home with the Daily Mix collage, recently played tracks and the updated Now Playing panel](docs/toneshelf-preview.webp)
 
 ## Gallery
 
@@ -42,10 +42,14 @@
 | <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="420" alt="Eight artist cards with circular, scalloped and rounded artwork"></a> | <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="420" alt="Full-window synchronized lyrics with the active line in focus"></a> |
 
 <details>
-  <summary>Compact player</summary>
+  <summary>Full-window and compact player</summary>
 
 <p align="center">
-  <a href="docs/toneshelf-compact-library.webp"><img src="docs/toneshelf-compact-library.webp" width="38%" alt="Compact ToneShelf window with the track list and mini-player"></a>
+  <a href="docs/toneshelf-player.webp"><img src="docs/toneshelf-player.webp" width="840" alt="Full-window player with album art, a wavy seek bar and the updated playback controls"></a>
+</p>
+
+<p align="center">
+  <a href="docs/toneshelf-compact-player.webp"><img src="docs/toneshelf-compact-player.webp" width="38%" alt="Compact ToneShelf Home with the Daily Mix and updated mini-player"></a>
   <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Compact ToneShelf window showing synchronized lyrics"></a>
 </p>
 
@@ -59,10 +63,10 @@ The Windows x64 packages include a Java runtime. To update an existing installat
 
 | Package | How to use it |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Run the graphical installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Install through Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 1"></a> | Extract the entire archive and run `ToneShelf.exe`. |
-| [Source ZIP](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0) | Download the source for that release. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 0"></a> | Run the graphical installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Install through Windows Installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Extract the entire archive and run `ToneShelf.exe`. |
+| [Source ZIP](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Download the source for that release. |
 
 <!-- /badges:packages -->
 
@@ -82,15 +86,21 @@ Open **Settings → About → Check for updates**. When GitHub has a newer relea
 
 ### Home and library
 
-- Start or shuffle the **Daily Mix** from Home. Recently played tracks, suggestions and albums each have their own layout.
+- Start or shuffle the **Daily Mix** from Home. Its collage uses five album covers. With an AI provider configured, you can optionally generate today's mix from your library.
 - Browse artists, playlists and genres as cards or lists. Play or shuffle directly from a playlist card or its detail page. Cards show a collage of track covers and a short artist list. You can also import or export M3U playlists.
 - Explore releases by year. Set your own artist image or choose Deezer or MusicBrainz–Wikimedia Commons as a photo source.
 
 ### Playback and lyrics
 
-- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and Windows audio output selection.
+- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. The main and compact controls animate when pressed. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and Windows audio output selection.
 - Search up to seven lyrics sources. Choose providers individually and see which have finished, where each result came from and whether it has timing. Open embedded lyrics, LRC and TTML, edit timings, or write saved lyrics to supported audio files in one pass.
 - Hold **Ctrl** and scroll over the lyrics to resize them. Choose how close stronger blur starts and whether the small record spins. Animated notes appear during the intro and instrumental gaps identified by timed lyrics.
+
+### Online search
+
+- Search your library, Soulseek and JioSaavn from the same screen. Enable each service separately and use **Ctrl + mouse wheel** to resize search results.
+- Play JioSaavn results as a queue, see when a track buffers and download it from the player. Cover art in search has its own switch.
+- Choose download folders in **Settings → Online services**. Soulseek and JioSaavn can use a SOCKS5 or HTTP proxy.
 
 ### Music servers and AI playlists
 

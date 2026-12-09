@@ -9,8 +9,8 @@
 <!-- badges:top -->
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.3.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 25"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.4.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 26"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
 </p>
@@ -29,7 +29,7 @@
   <a href="#сборка-из-исходников">Сборка из исходников</a>
 </p>
 
-![Главная ToneShelf с миксом дня, недавними прослушиваниями, рекомендациями и плеером](docs/toneshelf-preview.webp)
+![Главная ToneShelf 0.4.0 с коллажем микса дня, недавними прослушиваниями и обновлённым плеером](docs/toneshelf-preview.webp)
 
 ## Галерея
 
@@ -42,10 +42,14 @@
 | <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="420" alt="Восемь карточек исполнителей с круглыми, фигурными и скруглёнными обложками"></a> | <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="420" alt="Синхронный текст на всё окно с выделенной текущей строкой"></a> |
 
 <details>
-  <summary>Компактный плеер</summary>
+  <summary>Развёрнутый и компактный плеер</summary>
 
 <p align="center">
-  <a href="docs/toneshelf-compact-library.webp"><img src="docs/toneshelf-compact-library.webp" width="38%" alt="Список треков и мини-плеер ToneShelf в узком окне"></a>
+  <a href="docs/toneshelf-player.webp"><img src="docs/toneshelf-player.webp" width="840" alt="Плеер на всё окно с обложкой, волнистой шкалой и обновлёнными кнопками управления"></a>
+</p>
+
+<p align="center">
+  <a href="docs/toneshelf-compact-player.webp"><img src="docs/toneshelf-compact-player.webp" width="38%" alt="Главная ToneShelf с миксом дня и обновлённым мини-плеером в узком окне"></a>
   <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Синхронный текст песни в узком окне ToneShelf"></a>
 </p>
 
@@ -59,10 +63,10 @@
 
 | Пакет | Как использовать |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Запустите установщик. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Установите через Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.3.0/ToneShelf-0.3.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 1"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
-| [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.3.0) | Скачайте исходники релиза. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 0"></a> | Запустите установщик. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Установите через Windows Installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
+| [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Скачайте исходники релиза. |
 
 <!-- /badges:packages -->
 
@@ -82,15 +86,21 @@ ToneShelf хранит индекс медиатеки, настройки и п
 
 ### Главная и медиатека
 
-- Запускайте **«Микс дня»** по порядку или вперемешку прямо с главной. Недавние прослушивания, рекомендации и альбомы оформлены по-разному.
+- Запускайте **«Микс дня»** по порядку или вперемешку прямо с главной. В коллаже микса пять обложек. Если настроен провайдер ИИ, можно по желанию собрать микс на сегодня из своей медиатеки.
 - Просматривайте исполнителей, плейлисты и жанры плитками или списком. Включайте и перемешивайте плейлист с карточки или изнутри. На карточке видны коллаж из обложек и краткий список исполнителей. Плейлисты можно импортировать и экспортировать в M3U.
 - Смотрите релизы исполнителя по годам. Установите своё фото или выберите источник фотографий Deezer или Wikimedia Commons через MusicBrainz.
 
 ### Плеер и тексты
 
-- Размещайте плеер слева или справа. Разворачивайте его на всё окно или сужайте окно до мини-плеера. Перетяните обложку вбок и отпустите, чтобы сменить трек. Есть воспроизведение без пауз, плавные переходы, десятиполосный эквалайзер и выбор аудиовыхода Windows.
+- Размещайте плеер слева или справа. Разворачивайте его на всё окно или сужайте окно до мини-плеера. Кнопки в обоих режимах анимируются при нажатии. Перетяните обложку вбок и отпустите, чтобы сменить трек. Есть воспроизведение без пауз, плавные переходы, десятиполосный эквалайзер и выбор аудиовыхода Windows.
 - Ищите тексты по семи источникам с отдельными переключателями. Видно, какие источники ответили, откуда пришёл результат и есть ли у него тайминги. Можно открывать встроенные тексты, LRC и TTML, править синхронизацию и записывать сохранённые тексты в поддерживаемые аудиофайлы за один проход.
 - Меняйте размер текста через **Ctrl + колесо мыши**. Настройте, через сколько строк начнётся усиленное размытие и будет ли вращаться маленькая пластинка. Во вступлении и на инструментальных паузах, определяемых по таймингам, появляются анимированные ноты.
+
+### Онлайн-поиск
+
+- Ищите музыку в медиатеке, Soulseek и JioSaavn с одного экрана. Каждый сервис включается отдельно. **Ctrl + колесо мыши** меняет масштаб результатов.
+- Запускайте результаты JioSaavn по очереди, следите за буферизацией и скачивайте текущий трек из плеера. Подгрузка обложек в поиске включается отдельно.
+- Выбирайте папки для загрузок в разделе **Настройки → Онлайн-сервисы**. Для Soulseek и JioSaavn можно настроить SOCKS5- или HTTP-прокси.
 
 ### Музыкальные серверы и плейлисты от ИИ
 
