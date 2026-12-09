@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.svg" alt="Release: 0.4.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 26"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 33"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg" alt="Stars: 3"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.svg" alt="License: GPL-3.0+"></a>
 </p>
@@ -63,9 +63,9 @@ The Windows x64 packages include a Java runtime. To update an existing installat
 
 | Package | How to use it |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 0"></a> | Run the graphical installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 0"></a> | Install through Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 0"></a> | Extract the entire archive and run `ToneShelf.exe`. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Run the graphical installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Install through Windows Installer. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 1"></a> | Extract the entire archive and run `ToneShelf.exe`. |
 | [Source ZIP](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Download the source for that release. |
 
 <!-- /badges:packages -->
