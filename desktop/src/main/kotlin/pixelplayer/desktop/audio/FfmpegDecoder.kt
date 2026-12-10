@@ -69,9 +69,10 @@ internal class FfmpegDecoder(
     }
 
     override fun open(source: String, startMs: Long, resources: DecodeResources): PcmStream {
-        val isNetwork = source.startsWith("https://", true) || source.startsWith("http://", true)
-        val input = if (isNetwork) resolveNetworkInput(source) else try {
-            Path.of(source).toAbsolutePath().normalize().also {
+        val resolved = if (source.isNetworkAudio()) resolveNetworkInput(source) else source
+        val isNetwork = resolved.isNetworkAudio()
+        val input = if (isNetwork) resolved else try {
+            Path.of(resolved).toAbsolutePath().normalize().also {
                 if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
             }.toString()
         } catch (_: IllegalArgumentException) {

@@ -263,12 +263,18 @@ class MusicServerTest {
                 check(media.headers().firstValue("Content-Range").orElse("") == "bytes 1-2/4")
                 check(get(checkNotNull(track.artworkUrl)).body() == "cover")
                 val dir = Files.createTempDirectory("pixelplayer-online-test")
+                check(MusicServer.downloadedFile(track, dir) == null)
                 val file = server.download(track, dir)
                 try {
                     check(file.fileName.toString().endsWith(".flac"))
                     check(Files.readString(file) == "flac")
                     check(server.download(track, dir) == file)
                     check(requests.count { it.endsWith("/Download") } == 1)
+                    check(MusicServer.downloadedFile(track, dir) == file)
+                    check(MusicServer.downloadedFile(tracks.last(), dir) == null)
+                    Files.delete(file)
+                    check(MusicServer.downloadedFile(track, dir) == null)
+                    check(get(track.streamUrl).body() == "flac")
                 } finally {
                     Files.deleteIfExists(file)
                     Files.deleteIfExists(dir)

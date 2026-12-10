@@ -93,6 +93,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
+    private val serverDownloads = dataDir.resolve("downloads")
     private val navidromeSecret = credentialStore(dataDir.resolve("navidrome-connection.dat"))
     private val soulseek = SoulseekClient()
     private val proxySecret = credentialStore(dataDir.resolve("online-proxy-password.dat"))
@@ -123,7 +124,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         allowSequentialSeek = ::isJioSaavnStream,
         strictInput = { it in remote },
     ) { source ->
-        if (isJioSaavnStream(source)) serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source else source
+        val downloaded = remote[source]?.let { MusicServer.downloadedFile(it, serverDownloads) }
+        when {
+            downloaded != null -> downloaded.toString()
+            isJioSaavnStream(source) -> serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source
+            else -> source
+        }
     })
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
@@ -1248,9 +1254,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun download(track: Track) = serverAction {
         val connection = server ?: return@serverAction
         val item = remote[track.path] ?: return@serverAction
-        val directory = dataDir.resolve("downloads")
-        withContext(Dispatchers.IO) { connection.download(item, directory) }
-        withContext(disk) { library.scan(directory) }
+        withContext(Dispatchers.IO) { connection.download(item, serverDownloads) }
+        withContext(disk) { library.scan(serverDownloads) }
         refreshLibrary()
         notify(tr("Трек добавлен в локальную библиотеку"))
     }

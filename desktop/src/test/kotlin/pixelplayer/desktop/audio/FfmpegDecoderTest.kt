@@ -53,6 +53,25 @@ class FfmpegDecoderTest {
     }
 
     @Test
+    fun `a server track resolved to a downloaded file decodes locally`() {
+        val file = Files.createTempFile("toneshelf-offline-", ".wav")
+        try {
+            Files.write(file, wav(ByteArray(PCM_RATE * PCM_FRAME_BYTES)))
+            val source = "http://127.0.0.1:1/track"
+            val decoder = FfmpegDecoder(resolveNetworkInput = { file.toString() })
+            DecodeResources().use { resources ->
+                decoder.open(source, 300, resources).use { stream ->
+                    assertEquals(1000L, stream.durationMs)
+                    val samples = ByteArray(PCM_CHUNK_BYTES)
+                    assertEquals(samples.size, stream.read(samples, samples.size))
+                }
+            }
+        } finally {
+            deleteFixture(file)
+        }
+    }
+
+    @Test
     fun `truncated server audio fails instead of reaching a normal end`() {
         val second = PCM_RATE * PCM_FRAME_BYTES
         val data = wav(ByteArray(second * 5))

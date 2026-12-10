@@ -14,6 +14,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -38,7 +39,7 @@ enum class ServerKind { SUBSONIC, JELLYFIN }
 
 class RemoteTrack internal constructor(
     val id: String,
-    internal val localKey: String,
+    internal val downloadKey: String,
     val title: String,
     val artist: String,
     val album: String,
@@ -49,7 +50,9 @@ class RemoteTrack internal constructor(
     val format: String,
     val streamUrl: String,
     val artworkUrl: String?,
-)
+) {
+    internal val localKey get() = "pixelplayer:server-track:$downloadKey"
+}
 
 internal data class RemotePlaylist(val id: String, val name: String, val trackIds: List<String>)
 
@@ -75,7 +78,7 @@ class MusicServer private constructor(
         return backend.catalog().map { entry ->
             RemoteTrack(
                 id = entry.id,
-                localKey = "pixelplayer:server-track:" + sha256("$downloadNamespace\n${entry.id}"),
+                downloadKey = sha256("$downloadNamespace\n${entry.id}"),
                 title = entry.title,
                 artist = entry.artist,
                 album = entry.album,
@@ -104,17 +107,8 @@ class MusicServer private constructor(
             tr("Эта композиция относится к другому подключению")
         }
         Files.createDirectories(directory)
+        downloadedFile(track, directory)?.let { return it }
         val extension = audioExtension(track.format.substringBefore(','))
-        val identity = sha256("$downloadNamespace\n${track.id}")
-        if (extension != null) {
-            val knownPath = directory.resolve("$identity.$extension")
-            if (isCompleteFile(knownPath)) return knownPath
-        } else {
-            Files.newDirectoryStream(directory, "$identity.*").use { files ->
-                files.firstOrNull { audioExtension(it.fileName.toString().substringAfterLast('.')) != null && isCompleteFile(it) }
-                    ?.let { return it }
-            }
-        }
         val partial = Files.createTempFile(directory, ".downloading-", ".part")
         try {
             val response = send(backend.download(track.id))
@@ -134,7 +128,7 @@ class MusicServer private constructor(
                     throw IOException(tr("Сервер прислал неполный файл"))
                 }
             }
-            val destination = directory.resolve("$identity.$fileExtension")
+            val destination = directory.resolve("${track.downloadKey}.$fileExtension")
             replaceFile(partial, destination)
             return destination
         } finally {
@@ -211,6 +205,27 @@ class MusicServer private constructor(
     }
 
     companion object {
+        internal fun downloadedFile(track: RemoteTrack, directory: Path): Path? {
+            val key = track.downloadKey
+            val extension = audioExtension(track.format.substringBefore(','))
+            if (extension != null) {
+                val path = directory.resolve("$key.$extension")
+                if (isCompleteFile(path)) return path
+            }
+            if (!Files.isDirectory(directory)) return null
+            return try {
+                Files.newDirectoryStream(directory, "$key.*").use { files ->
+                    files.firstOrNull {
+                        audioExtension(it.fileName.toString().substringAfterLast('.')) != null && isCompleteFile(it)
+                    }
+                }
+            } catch (_: IOException) {
+                null
+            } catch (_: DirectoryIteratorException) {
+                null
+            }
+        }
+
         fun connect(kind: ServerKind, baseUrl: String, username: String, password: String): MusicServer {
             require(username.isNotBlank()) { tr("Укажи имя пользователя") }
             val origin = serverBase(baseUrl)
@@ -233,7 +248,11 @@ class MusicServer private constructor(
         private val ENDING_FILE_EXTENSION = Regex("""\.([a-zA-Z0-9]{2,5})(?=[";]|$)""")
 
         private fun audioExtension(value: String) = value.trim().lowercase(Locale.ROOT).takeIf { it in AUDIO_SUFFIXES }
-        private fun isCompleteFile(path: Path) = Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) > 0
+        private fun isCompleteFile(path: Path): Boolean = try {
+            Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.isReadable(path) && Files.size(path) > 0
+        } catch (_: IOException) {
+            false
+        }
         private fun contentType(response: HttpResponse<InputStream>) =
             response.headers().firstValue("Content-Type").orElse("application/octet-stream")
                 .substringBefore(';').trim().lowercase(Locale.ROOT)
