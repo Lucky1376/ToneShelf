@@ -39,6 +39,7 @@ data class PlayerState(
     val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
     val serverBusy: Boolean = false,
+    val serverPlaylistDownload: ServerPlaylistDownload? = null,
     val navidromeRemembered: Boolean = false,
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
@@ -81,6 +82,8 @@ data class PlayerState(
 }
 
 data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>)
+
+data class ServerPlaylistDownload(val playlistId: String, val finished: Int, val total: Int)
 
 data class SongFileInfo(
     val codec: String,

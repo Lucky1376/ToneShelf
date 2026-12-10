@@ -369,6 +369,10 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Синхронный	Synced	同步
 Системная	System	系统
 Скачать для офлайн	Download for offline	离线下载
+Скачать все треки	Download all tracks	下载所有曲目
+Загрузка треков · {0}/{1}	Downloading tracks · {0}/{1}	正在下载曲目 · {0}/{1}
+Доступно офлайн · {0} треков	Available offline · {0} tracks	可离线播放 · {0} 首曲目
+Не удалось скачать {0} из {1} треков. {2}	Could not download {0} of {1} tracks. {2}	无法下载 {1} 首曲目中的 {0} 首。{2}
 Скруглённая	Rounded square	圆角方形
 Слева	Left	左
 Следующий трек	Next track	下一曲

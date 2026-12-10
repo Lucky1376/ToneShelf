@@ -1218,9 +1218,42 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val connection = server ?: return@serverAction
         val item = remote[track.path] ?: return@serverAction
         withContext(Dispatchers.IO) { connection.download(item, serverDownloads) }
+        indexServerDownloads()
+        notify(tr("Трек добавлен в локальную библиотеку"))
+    }
+
+    internal fun downloadServerPlaylist(id: String) = serverAction {
+        val connection = server ?: return@serverAction
+        val playlist = ui.serverPlaylists.firstOrNull { it.id == id } ?: return@serverAction
+        val items = playlist.tracks.distinctBy(Track::path).mapNotNull { remote[it.path] }
+        if (items.isEmpty()) return@serverAction
+
+        val progress = ServerPlaylistDownload(id, 0, items.size)
+        mutable.update { it.copy(serverPlaylistDownload = progress) }
+        var available = 0
+        var firstFailure: IOException? = null
+        try {
+            for ((index, item) in items.withIndex()) {
+                try {
+                    withContext(Dispatchers.IO) { connection.download(item, serverDownloads) }
+                    available++
+                } catch (e: IOException) {
+                    if (firstFailure == null) firstFailure = e
+                }
+                mutable.update { it.copy(serverPlaylistDownload = progress.copy(finished = index + 1)) }
+            }
+            if (available > 0) indexServerDownloads()
+            val failure = firstFailure
+            if (failure == null) notify(tr("Доступно офлайн · {0} треков", available))
+            else error(tr("Не удалось скачать {0} из {1} треков. {2}", items.size - available, items.size, failure.message.orEmpty()))
+        } finally {
+            mutable.update { it.copy(serverPlaylistDownload = null) }
+        }
+    }
+
+    private suspend fun indexServerDownloads() {
         withContext(disk) { library.scan(serverDownloads) }
         refreshLibrary()
-        notify(tr("Трек добавлен в локальную библиотеку"))
     }
 
     private fun replaceRemote(tracks: List<RemoteTrack>) {

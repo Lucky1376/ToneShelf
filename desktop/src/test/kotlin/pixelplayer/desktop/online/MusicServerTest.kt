@@ -3,6 +3,7 @@ package pixelplayer.desktop.online
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.URI
@@ -18,6 +19,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.Dispatchers
@@ -367,7 +372,61 @@ class MusicServerTest {
         }
     }
 
-    private fun subsonicPlaylistFixture(): Fixture =
+    @Test
+    fun subsonicPlaylistDownloadsInOrderAndRetriesOnlyMissingTracks() {
+        val requests = ConcurrentLinkedQueue<String>()
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val directory = Files.createTempDirectory("toneshelf-playlist-download-")
+        try {
+            subsonicPlaylistFixture { exchange ->
+                requests += exchange.query().getValue("id")
+                if (requests.size == 1) {
+                    exchange.respond(503, "Offline")
+                } else {
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { it.write(wav) }
+                }
+            }.use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy }
+                            }
+                            val id = connected.serverPlaylists.first().id
+                            model.dismissError()
+                            model.downloadServerPlaylist(id)
+                            withTimeout(10_000) {
+                                model.state.first { !it.serverBusy && it.tracks.size == 1 && it.error != null }
+                            }
+                            check(requests.toList() == listOf("b", "a"))
+                            model.dismissError()
+                            model.downloadServerPlaylist(id)
+                            val complete = withTimeout(10_000) {
+                                model.state.first { !it.serverBusy && it.tracks.size == 2 }
+                            }
+                            check(complete.error == null && complete.serverPlaylistDownload == null)
+                            check(requests.toList() == listOf("b", "a", "b"))
+                            model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun subsonicPlaylistFixture(download: (HttpExchange) -> Unit = { it.respond(404, "") }): Fixture =
         withFixture { exchange ->
             val params = exchange.query()
             val hash = MessageDigest.getInstance("MD5").digest(("fixture-navidrome-password" + params["s"]).encodeToByteArray())
@@ -386,6 +445,7 @@ class MusicServerTest {
                     "empty" -> """{"status":"ok","playlist":{"name":"Empty"}}"""
                     else -> """{"status":"failed","error":{"code":70}}"""
                 }
+                "/rest/download.view" -> return@withFixture download(exchange)
                 else -> error("Unexpected API request")
             }
             exchange.respond(200, """{"subsonic-response":$response}""")
