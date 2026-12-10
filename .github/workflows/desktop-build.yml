@@ -66,10 +66,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-      - name: Install D-Bus test tools
+      - name: Install D-Bus and graphics test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin ffmpeg
+          sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin ffmpeg libegl1 libgl1 libx11-6 libfontconfig1
       - name: Test and build application image
         run: dbus-run-session -- ./gradlew -p desktop test createDistributable packagePortableZip
       - name: Create ZIP and AppImage
@@ -85,8 +85,7 @@ jobs:
               bash .github/scripts/package_linux.sh deb "$VERSION" desktop/build/linux-out
               package="$PWD/desktop/build/linux-out/ToneShelf-$VERSION-debian-$ARCH.deb"
               test "$(dpkg-deb -f "$package" Architecture)" = "$ARCH"
-              mkdir -p /usr/share/applications
-              XDG_DATA_DIRS=/usr/share apt-get install -y --no-install-recommends "$package"
+              apt-get install -y --no-install-recommends "$package"
               desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
               /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
               profile=/root/.local/share/toneshelf
@@ -96,12 +95,14 @@ jobs:
                 stable=${VERSION%-linux.*}
                 upgrade_dir=$(mktemp -d)
                 bash .github/scripts/package_linux.sh deb "$stable" "$upgrade_dir"
-                XDG_DATA_DIRS=/usr/share apt-get install -y --no-install-recommends "$upgrade_dir/ToneShelf-$stable-debian-$ARCH.deb"
+                apt-get install -y --no-install-recommends "$upgrade_dir/ToneShelf-$stable-debian-$ARCH.deb"
                 installed=$(dpkg-query -W toneshelf | cut -f2)
                 test "$installed" = "$stable-1"
+                desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
                 test -s "$profile/preferences.json"
               fi
-              XDG_DATA_DIRS=/usr/share apt-get purge -y toneshelf
+              apt-get purge -y toneshelf
+              test ! -e /usr/share/applications/toneshelf-ToneShelf.desktop
               test -s "$profile/preferences.json"
             '
       - name: Install DEB on Ubuntu
@@ -120,8 +121,7 @@ jobs:
               bash .github/scripts/package_linux.sh rpm "$VERSION" desktop/build/linux-out
               package="$PWD/desktop/build/linux-out/ToneShelf-$VERSION-fedora-$ARCH.rpm"
               test "$(rpm -qp --qf "%{ARCH}" "$package")" = "$APPIMAGE_ARCH"
-              mkdir -p /usr/share/applications
-              XDG_DATA_DIRS=/usr/share dnf install -y "$package"
+              dnf install -y "$package"
               desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
               /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
               profile=/root/.local/share/toneshelf

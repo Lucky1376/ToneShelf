@@ -39,8 +39,29 @@ test -f "$image/lib/runtime/lib/server/libjvm.so"
 package_for_distro() {
     local distro=$1 dependencies=$2
     shift 2
+    local resources=$scratch/resources
+    local jdk
+    jdk=$(dirname "$(dirname "$(realpath "$(command -v jpackage)")")")
+    jmod extract --dir "$scratch/jmod" "$jdk/jmods/jdk.jpackage.jmod"
+    local templates=$scratch/jmod/classes/jdk/jpackage/internal/resources
+    mkdir "$resources"
+    # Install shortcuts without requiring a configured desktop during package setup.
+    if [[ $format == deb ]]; then
+        sed 's@^DESKTOP_COMMANDS_INSTALL$@install -Dm0644 /opt/toneshelf/lib/toneshelf-ToneShelf.desktop /usr/share/applications/toneshelf-ToneShelf.desktop@' \
+            "$templates/template.postinst" > "$resources/postinst"
+        sed 's@^DESKTOP_COMMANDS_UNINSTALL$@rm -f -- /usr/share/applications/toneshelf-ToneShelf.desktop@' \
+            "$templates/template.prerm" > "$resources/prerm"
+        grep -q '^install -Dm0644 ' "$resources/postinst"
+        grep -q '^rm -f -- ' "$resources/prerm"
+    else
+        sed -e 's/^DESKTOP_COMMANDS_INSTALL$/:/' \
+            -e 's/^DESKTOP_COMMANDS_UNINSTALL$/:/' \
+            -e '/^cp -r %{_sourcedir}APPLICATION_DIRECTORY\//a install -Dm0644 "%{buildroot}APPLICATION_DIRECTORY/lib/toneshelf-ToneShelf.desktop" "%{buildroot}/usr/share/applications/toneshelf-ToneShelf.desktop"' \
+            "$templates/template.spec" > "$resources/toneshelf.spec"
+        grep -q '^install -Dm0644 ' "$resources/toneshelf.spec"
+    fi
     jpackage --type "$format" --name ToneShelf --app-version "$base_version" --app-image "$image" \
-        --dest "$scratch" --linux-package-name toneshelf --linux-app-release "$revision" \
+        --dest "$scratch" --resource-dir "$resources" --linux-package-name toneshelf --linux-app-release "$revision" \
         --linux-shortcut --linux-menu-group 'AudioVideo;Audio;Player;' \
         --linux-package-deps "$dependencies" --vendor "ToneShelf contributors" \
         --description "Music player for your local collection and music servers" \
@@ -53,12 +74,12 @@ package_for_distro() {
 case $format in
     deb)
         package_for_distro debian \
-            "ca-certificates, libasound2, libfontconfig1, libfreetype6, libgl1, libx11-6, libxext6, libxi6, libxrender1, libxtst6" \
+            "ca-certificates, libasound2, libegl1, libfontconfig1, libfreetype6, libgl1, libx11-6, libxext6, libxi6, libxrender1, libxtst6" \
             --linux-deb-maintainer toneshelf@users.noreply.github.com --linux-app-category sound
         ;;
     rpm)
         package_for_distro fedora \
-            "ca-certificates, alsa-lib, fontconfig, freetype, libglvnd-glx, libX11, libXext, libXi, libXrender, libXtst" \
+            "ca-certificates, alsa-lib, fontconfig, freetype, libglvnd-egl, libglvnd-glx, libX11, libXext, libXi, libXrender, libXtst" \
             --linux-rpm-license-type GPL-3.0-or-later --linux-app-category Audio
         ;;
     portable)
@@ -84,10 +105,10 @@ Icon=toneshelf
 Categories=AudioVideo;Audio;Player;
 Terminal=false
 DESKTOP
-        curl --fail --silent --show-error --location \
+        curl --fail --silent --show-error --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 \
             "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage" \
             --output "$scratch/appimagetool"
-        curl --fail --silent --show-error --location \
+        curl --fail --silent --show-error --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 \
             "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch" \
             --output "$scratch/runtime"
         printf '%s  %s\n' "$tool_hash" "$scratch/appimagetool" "$runtime_hash" "$scratch/runtime" | sha256sum --check
