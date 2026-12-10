@@ -85,9 +85,15 @@ def replace_block(text, name, content):
 
 def refresh(root, releases, stars, repo="Lucky1376/ToneShelf"):
     published = [release for release in releases if not release["draft"] and release["published_at"]]
-    if not published:
-        raise ValueError("No published ToneShelf release")
-    latest = max(published, key=lambda release: release["published_at"])
+    windows = [
+        release for release in published
+        if any(asset["name"].lower().startswith("toneshelf-")
+               and asset["name"].lower().endswith((".exe", ".msi", "-windows-x64.zip"))
+               for asset in release["assets"])
+    ]
+    if not windows:
+        raise ValueError("No published ToneShelf release with Windows packages")
+    latest = max(windows, key=lambda release: release["published_at"])
     version = latest["tag_name"].removeprefix("ToneShelf-v").removeprefix("v")
     assets = latest["assets"]
     total = sum(asset["download_count"] for release in published for asset in release["assets"])
