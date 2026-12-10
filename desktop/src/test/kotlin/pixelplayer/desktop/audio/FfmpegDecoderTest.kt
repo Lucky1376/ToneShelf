@@ -1,5 +1,8 @@
 package pixelplayer.desktop.audio
 
+import com.sun.net.httpserver.HttpServer
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.FileSystemException
@@ -9,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.bytedeco.ffmpeg.ffmpeg
@@ -45,6 +49,41 @@ class FfmpegDecoderTest {
         } finally {
             deleteFixture(file)
             Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun `truncated server audio fails instead of reaching a normal end`() {
+        val second = PCM_RATE * PCM_FRAME_BYTES
+        val data = wav(ByteArray(second * 5))
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/track") { exchange ->
+            exchange.use {
+                it.responseHeaders.set("Content-Type", "audio/wav")
+                it.sendResponseHeaders(200, data.size.toLong())
+                it.responseBody.write(data, 0, second + 44)
+            }
+        }
+        server.start()
+        try {
+            val source = "http://127.0.0.1:${server.address.port}/track"
+            DecodeResources().use { resources ->
+                FfmpegDecoder(strictInput = { it == source }).open(source, 0, resources).use { stream ->
+                    val samples = ByteArray(PCM_CHUNK_BYTES)
+                    var decodedBytes = stream.read(samples, samples.size)
+                    assertTrue(decodedBytes > 0)
+                    assertFailsWith<IOException> {
+                        while (true) {
+                            val count = stream.read(samples, samples.size)
+                            if (count == 0) break
+                            decodedBytes += count
+                        }
+                    }
+                    assertTrue(decodedBytes <= second)
+                }
+            }
+        } finally {
+            server.stop(0)
         }
     }
 

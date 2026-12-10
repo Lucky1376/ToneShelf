@@ -116,7 +116,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
-    private val engine = AudioEngine(FfmpegDecoder(allowSequentialSeek = ::isJioSaavnStream) { source ->
+    private val engine = AudioEngine(FfmpegDecoder(
+        allowSequentialSeek = ::isJioSaavnStream,
+        strictInput = { it in remote },
+    ) { source ->
         if (isJioSaavnStream(source)) serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source else source
     })
     val audioOutputs = engine.audioOutputs
@@ -133,7 +136,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val known = mutableMapOf<String, Track>()
     private val external = mutableMapOf<String, Track>()
     private var server: MusicServer? = null
-    private var remote = emptyMap<String, RemoteTrack>()
+    @Volatile private var remote = emptyMap<String, RemoteTrack>()
     private var statsDays = 30
     private var restoredPosition: Long? = null
     private val lyricsOffsets = mutableMapOf<String, Long>()
@@ -1155,6 +1158,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         server = connection
         replaceRemote(tracks)
         mutable.update { it.copy(serverLabel = if (kind == ServerKind.SUBSONIC) "Navidrome / Subsonic" else "Jellyfin") }
+        syncServerPlaylists(connection)
     }
 
     fun disconnectServer() {
@@ -1169,7 +1173,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         paths.forEach { known.remove(it) }
         server?.close()
         server = null
-        mutable.update { it.copy(serverLabel = null, serverTracks = emptyList()) }
+        mutable.update { it.copy(serverLabel = null, serverTracks = emptyList(), serverPlaylists = emptyList()) }
         libraryAction(false) { refreshCollections() }
         rebuildQueue()
     }
@@ -1177,7 +1181,24 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     fun syncServer() = serverAction {
         val connection = server ?: return@serverAction
         val tracks = withContext(Dispatchers.IO) { connection.tracks() }
-        if (server === connection) replaceRemote(tracks)
+        if (server !== connection) return@serverAction
+        replaceRemote(tracks)
+        syncServerPlaylists(connection)
+    }
+
+    private suspend fun syncServerPlaylists(connection: MusicServer) {
+        val lists = try {
+            withContext(Dispatchers.IO) { connection.playlists() }
+        } catch (e: Exception) {
+            if (e is CancellationException || server === connection) throw e
+            return
+        }
+        if (server !== connection) return
+        val byId = ui.serverTracks.mapNotNull { track ->
+            remote[track.path]?.id?.let { it to track }
+        }.toMap()
+        val playlists = lists.map { list -> ServerPlaylist(list.id, list.name, list.trackIds.mapNotNull(byId::get)) }
+        mutable.update { it.copy(serverPlaylists = playlists) }
     }
 
     fun download(track: Track) = serverAction {
@@ -1200,7 +1221,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             Track(it.streamUrl, it.title, it.artist, it.album, it.durationMs, it.genre, it.disc, it.number)
         }
         results.forEach { known[it.path] = it }
-        mutable.update { it.copy(serverTracks = results) }
+        val byPath = results.associateBy(Track::path)
+        mutable.update { state ->
+            state.copy(
+                serverTracks = results,
+                serverPlaylists = state.serverPlaylists.map { list ->
+                    list.copy(tracks = list.tracks.mapNotNull { byPath[it.path] })
+                },
+            )
+        }
         libraryAction(false) { refreshCollections() }
         rebuildQueue()
     }

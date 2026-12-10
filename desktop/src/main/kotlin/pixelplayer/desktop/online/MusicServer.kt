@@ -51,6 +51,8 @@ class RemoteTrack internal constructor(
     val artworkUrl: String?,
 )
 
+internal data class RemotePlaylist(val id: String, val name: String, val trackIds: List<String>)
+
 /** A user-initiated session. Online URLs and credentials are only valid for this session. */
 class MusicServer private constructor(
     private val backend: ServerBackend,
@@ -86,6 +88,11 @@ class MusicServer private constructor(
                 artworkUrl = entry.coverId?.let { mediaUrl(it, backend.artwork(it), artwork = true) },
             )
         }
+    }
+
+    internal fun playlists(): List<RemotePlaylist> {
+        checkOpen()
+        return backend.playlists()
     }
 
     /** Reuses completed files across sessions and never exposes a partially downloaded track. */
@@ -258,6 +265,7 @@ private data class Entry(
 
 private interface ServerBackend {
     fun catalog(): List<Entry>
+    fun playlists(): List<RemotePlaylist> = emptyList()
     fun stream(id: String): Endpoint
     fun artwork(id: String): Endpoint
     fun download(id: String): Endpoint
@@ -315,6 +323,27 @@ private class SubsonicBackend(
             offset += albums.size
         }
         return entries.values.toList()
+    }
+
+    override fun playlists(): List<RemotePlaylist> {
+        val lists = try {
+            api("getPlaylists").objectAt("playlists")?.arrayAt("playlist").orEmpty()
+        } catch (e: SubsonicFailure) {
+            if (e.code == 20L || e.code == 50L) return emptyList()
+            throw e
+        }
+        return lists.mapNotNull { value ->
+            val list = value as? JsonObject ?: return@mapNotNull null
+            val id = list.stringAt("id") ?: return@mapNotNull null
+            val detail = try {
+                api("getPlaylist", mapOf("id" to id)).objectAt("playlist")
+            } catch (e: SubsonicFailure) {
+                if (e.code == 50L || e.code == 70L) return@mapNotNull null
+                throw e
+            } ?: return@mapNotNull null
+            val tracks = detail.arrayAt("entry").mapNotNull { (it as? JsonObject)?.stringAt("id") }
+            RemotePlaylist(id, detail.stringAt("name") ?: list.stringAt("name") ?: id, tracks)
+        }.distinctBy(RemotePlaylist::id)
     }
 
     override fun stream(id: String) = endpoint("stream", mapOf("id" to id, "format" to "raw"))

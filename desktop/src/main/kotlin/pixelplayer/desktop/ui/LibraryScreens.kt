@@ -247,6 +247,7 @@ internal sealed interface LibraryDestination {
     data class Album(val key: AlbumKey) : LibraryDestination
     data class Artist(val key: String) : LibraryDestination
     data class Playlist(val id: Long) : LibraryDestination
+    data class ServerPlaylist(val id: String) : LibraryDestination
     data class Group(val tab: LibraryTab, val key: String) : LibraryDestination
 }
 
@@ -309,7 +310,8 @@ internal fun LibraryPage(
                 else {
                     val tracks = state.playlistTracks.takeIf { state.selectedPlaylist == destination.id }.orEmpty()
                     TrackGroup(playlist.name, tracks, state, model, edit, onBack,
-                        remove = { model.removeFromPlaylist(playlist.id, it) }, playlistId = playlist.id,
+                        remove = { model.removeFromPlaylist(playlist.id, it) },
+                        playPlaylist = { model.playPlaylist(playlist.id, shuffle = it) },
                     ) {
                         var showActions by remember { mutableStateOf(false) }
                         Box {
@@ -337,6 +339,12 @@ internal fun LibraryPage(
                         }
                     }
                 }
+            }
+            is LibraryDestination.ServerPlaylist -> {
+                val playlist = state.serverPlaylists.firstOrNull { it.id == destination.id }
+                if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
+                else TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
+                    playPlaylist = { model.playCollection(playlist.tracks, shuffle = it) })
             }
             is LibraryDestination.Section -> Unit
         }
@@ -414,7 +422,12 @@ internal fun LibraryPage(
                         sort, descending, title = { it.name }, count = { it.trackCount },
                     )
                 }
-                if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
+                val serverEntries = remember(state.serverPlaylists, matcher, sort, descending) {
+                    state.serverPlaylists.filter { matcher.matches(it.name) }.sortedForDisplay(
+                        sort, descending, title = { it.name }, count = { it.tracks.size },
+                    )
+                }
+                if (entries.isEmpty() && serverEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
                 else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
                     items(entries, key = { it.id }) { list ->
                         val tracks by produceState(emptyList<Track>(), model, list, state.tracks, state.serverTracks) {
@@ -424,6 +437,14 @@ internal fun LibraryPage(
                             open = { onOpen(LibraryDestination.Playlist(list.id)) },
                             play = { model.playPlaylist(list.id, shuffle = false) },
                             shuffle = { model.playPlaylist(list.id, shuffle = true) },
+                        )
+                    }
+                    items(serverEntries, key = { "server:${it.id}" }) { list ->
+                        PlaylistCard(list.name, list.tracks.size, list.tracks, model,
+                            open = { onOpen(LibraryDestination.ServerPlaylist(list.id)) },
+                            play = { model.playCollection(list.tracks) },
+                            shuffle = { model.playCollection(list.tracks, shuffle = true) },
+                            source = state.serverLabel,
                         )
                     }
                 }
@@ -693,7 +714,8 @@ private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridStat
 @Composable
 private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
-    remove: ((Track) -> Unit)? = null, playlistId: Long? = null, actions: @Composable () -> Unit = {},
+    remove: ((Track) -> Unit)? = null, playPlaylist: ((Boolean) -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortName by rememberSaveable { mutableStateOf(LibrarySort.Original.name) }
@@ -708,7 +730,7 @@ private fun TrackGroup(
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
         }
-        if (playlistId != null) {
+        if (playPlaylist != null) {
             val colors = MaterialTheme.colorScheme
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(LargeCorner)
@@ -721,8 +743,7 @@ private fun TrackGroup(
                     val credits = remember(tracks) { playlistArtists(tracks) }
                     if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    PlaylistControls(tracks.isNotEmpty(), { model.playPlaylist(playlistId, shuffle = false) },
-                        { model.playPlaylist(playlistId, shuffle = true) })
+                    PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) })
                 }
             }
         }

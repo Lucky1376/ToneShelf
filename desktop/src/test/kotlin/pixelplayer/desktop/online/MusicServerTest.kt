@@ -308,6 +308,56 @@ class MusicServerTest {
     }
 
     @Test
+    fun subsonicPlaylistsLoadWithCatalogAndClearOnDisconnect() {
+        val directory = Files.createTempDirectory("toneshelf-subsonic-")
+        try {
+            subsonicPlaylistFixture().use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "password")
+                            val state = withTimeout(10_000) {
+                                model.state.first { it.serverLabel != null && !it.serverBusy }
+                            }
+                            check(state.error == null)
+                            check(state.playlists.isEmpty())
+                            val (mix, empty) = state.serverPlaylists
+                            check(state.serverPlaylists.size == 2 && mix.id == "mix + one")
+                            check(mix.tracks.map(Track::title) == listOf("B", "A", "B"))
+                            check(empty.id == "empty" && empty.tracks.isEmpty())
+                            model.disconnectServer()
+                            check(model.state.value.serverPlaylists.isEmpty())
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun subsonicPlaylistFixture(): Fixture =
+        withFixture { exchange ->
+            val response = when (exchange.requestURI.path) {
+                "/rest/ping.view" -> """{"status":"ok"}"""
+                "/rest/getAlbumList2.view" -> if (exchange.query()["offset"] == "0") {
+                    """{"status":"ok","albumList2":{"album":[{"id":"album"}]}}"""
+                } else """{"status":"ok","albumList2":{}}"""
+                "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}}"""
+                "/rest/getPlaylists.view" -> """{"status":"ok","playlists":{"playlist":[
+                    {"id":"mix + one","name":"Mix"},{"id":"empty","name":"Empty"},{"id":"gone","name":"Gone"}]}}"""
+                "/rest/getPlaylist.view" -> when (exchange.query()["id"]) {
+                    "mix + one" -> """{"status":"ok","playlist":{"name":"Mix","entry":[{"id":"b"},{"id":"a"},{"id":"b"}]}}"""
+                    "empty" -> """{"status":"ok","playlist":{"name":"Empty"}}"""
+                    else -> """{"status":"failed","error":{"code":70}}"""
+                }
+                else -> error("Unexpected API request")
+            }
+            exchange.respond(200, """{"subsonic-response":$response}""")
+        }
+
+    @Test
     fun lrclibSearchPreservesVersionsAndIndependentLyricsFormats() {
         withFixture { exchange ->
             val params = exchange.query()
