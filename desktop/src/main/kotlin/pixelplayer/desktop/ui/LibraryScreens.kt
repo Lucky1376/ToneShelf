@@ -344,7 +344,28 @@ internal fun LibraryPage(
                 val playlist = state.serverPlaylists.firstOrNull { it.id == destination.id }
                 if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
                 else TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
-                    playPlaylist = { model.playCollection(playlist.tracks, shuffle = it) })
+                    playPlaylist = { model.playCollection(playlist.tracks, shuffle = it) }) {
+                    val progress = state.serverPlaylistDownload?.takeIf { it.playlistId == playlist.id }
+                    if (progress != null) {
+                        Text(tr("Загрузка треков · {0}/{1}", progress.finished, progress.total),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    var showActions by remember(playlist.id) { mutableStateOf(false) }
+                    Box {
+                        ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
+                        PlayerMenu(showActions, { showActions = false }) {
+                            PlayerMenuItem(
+                                text = { Text(tr("Скачать все треки")) },
+                                leadingIcon = { PixelIcon(Glyph.Download, null) },
+                                enabled = playlist.tracks.isNotEmpty() && !state.serverBusy,
+                                onClick = {
+                                    showActions = false
+                                    model.downloadServerPlaylist(playlist.id)
+                                },
+                            )
+                        }
+                    }
+                }
             }
             is LibraryDestination.Section -> Unit
         }
@@ -1221,7 +1242,8 @@ internal fun TrackRow(
                     model.toggleFavorite(track)
                 })
                 if (!remote) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
-                if (remote) PlayerMenuItem(text = { Text(tr("Скачать для офлайн")) }, onClick = { menu = false; model.download(track) })
+                if (remote) PlayerMenuItem(text = { Text(tr("Скачать для офлайн")) }, enabled = !state.serverBusy,
+                    onClick = { menu = false; model.download(track) })
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }
