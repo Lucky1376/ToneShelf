@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "0.4.0"
+val playerVersion = "0.5.0"
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.
@@ -49,6 +49,9 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    implementation("org.commonmark:commonmark:0.30.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.30.0")
     implementation("org.bytedeco:ffmpeg:8.1.2-1.5.14")
     runtimeOnly("org.bytedeco:ffmpeg:8.1.2-1.5.14:windows-x86_64")
     runtimeOnly("org.bytedeco:javacpp:1.5.14:windows-x86_64")

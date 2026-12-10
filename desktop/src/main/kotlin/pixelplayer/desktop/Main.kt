@@ -64,6 +64,8 @@ import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
 import pixelplayer.desktop.update.GithubUpdateSource
 import pixelplayer.desktop.update.UpdateController
+import pixelplayer.desktop.update.UpdateSource
+import pixelplayer.desktop.update.loadUpdatePreview
 
 fun main(args: Array<String>) {
     val profileOverride = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
@@ -91,13 +93,19 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     application(exitProcessOnExit = false) {
     val model = remember { PlayerModel(absoluteProfile, initialInput) }
     val updateScope = rememberCoroutineScope()
-    val updates = remember(model, updateScope) {
-        UpdateController(updateScope, GithubUpdateSource(absoluteProfile.resolve("updates")), BuildInfo.version)
+    val updatePreview = remember { loadUpdatePreview() }
+    val updates = remember(updateScope, updatePreview) {
+        val github = GithubUpdateSource(absoluteProfile.resolve("updates"))
+        val source = if (updatePreview == null) github else object : UpdateSource by github {
+            override suspend fun latest(currentVersion: String) = updatePreview
+        }
+        UpdateController(updateScope, source, BuildInfo.version)
     }
     LaunchedEffect(updates) {
         model.startupReady.first { it }
         delay(1_200)
-        if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
+        if (updatePreview != null) updates.check()
+        else if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
     }
     val placement = remember { runCatching { WindowPlacement.valueOf(saved.placement) }.getOrDefault(WindowPlacement.Floating) }
     val windowState = rememberWindowState(
