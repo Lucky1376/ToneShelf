@@ -57,6 +57,7 @@ internal data class Preferences(
     val onlineServiceProxyUsername: String = "",
     val useOnlineServiceProxy: Boolean = false,
     val dailyMixFromAi: Boolean = false,
+    val navidromeRemembered: Boolean = false,
 )
 
 internal class PreferencesStore(private val path: Path) {

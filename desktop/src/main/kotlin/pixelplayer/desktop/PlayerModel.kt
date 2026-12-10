@@ -30,6 +30,8 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioEngine
 import pixelplayer.desktop.audio.AudioEvent
@@ -91,6 +93,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
+    private val navidromeSecret = credentialStore(dataDir.resolve("navidrome-connection.dat"))
     private val soulseek = SoulseekClient()
     private val proxySecret = credentialStore(dataDir.resolve("online-proxy-password.dat"))
     @Volatile private var configuredProxy: OnlineServiceProxy? = null
@@ -190,6 +193,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             try {
                 refreshLibrary()
                 val prefs = withContext(disk) { storage.read() }
+                mutable.update { it.copy(navidromeRemembered = prefs.navidromeRemembered) }
                 applyPreferences(prefs)
                 ready = true
                 refreshDailyMix()
@@ -203,6 +207,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                         play(track, listOf(track))
                     }
                 }
+                if (prefs.navidromeRemembered) restoreNavidrome()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1126,7 +1131,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun backup(path: Path) = libraryAction {
-        val prefs = snapshot()
+        val prefs = snapshot().copy(navidromeRemembered = false)
         withContext(disk) {
             BackupArchive.write(path, storage.encode(prefs), library::backup)
         }
@@ -1147,21 +1152,60 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun connectServer(kind: ServerKind, baseUrl: String, user: String, password: String) = serverAction {
-        val connection = withContext(Dispatchers.IO) { MusicServer.connect(kind, baseUrl, user, password) }
-        val tracks = try {
-            withContext(Dispatchers.IO) { connection.tracks() }
-        } catch (e: Exception) {
-            connection.close()
+        val connection = openServer(kind, baseUrl, user, password)
+        try {
+            saveNavidrome(if (kind == ServerKind.SUBSONIC) NavidromeLogin(baseUrl, user, password) else null)
+        } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            error(tr("Не удалось сохранить настройки подключения Navidrome. {0}", e.message.orEmpty()))
         }
-        disconnectServer()
-        server = connection
-        replaceRemote(tracks)
-        mutable.update { it.copy(serverLabel = if (kind == ServerKind.SUBSONIC) "Navidrome / Subsonic" else "Jellyfin") }
         syncServerPlaylists(connection)
     }
 
-    fun disconnectServer() {
+    internal fun restoreNavidrome() = serverAction {
+        val login = withContext(disk) {
+            navidromeSecret.read("navidrome")?.let { stored ->
+                runCatching { Json.decodeFromString<NavidromeLogin>(stored) }.getOrNull()
+            }
+        } ?: throw IOException(tr("Подключись к Navidrome заново, чтобы сохранить пароль."))
+        val connection = openServer(ServerKind.SUBSONIC, login.url, login.user, login.password)
+        syncServerPlaylists(connection)
+    }
+
+    private suspend fun saveNavidrome(login: NavidromeLogin?) {
+        if (login == null && !ui.navidromeRemembered) return
+        withContext(disk) {
+            if (login == null) navidromeSecret.clear()
+            else navidromeSecret.write("navidrome", Json.encodeToString(login))
+        }
+        mutable.update { it.copy(navidromeRemembered = login != null) }
+        persistAsync()
+    }
+
+    private suspend fun openServer(kind: ServerKind, baseUrl: String, user: String, password: String): MusicServer {
+        var pending: MusicServer? = null
+        try {
+            val tracks = withContext(Dispatchers.IO) {
+                MusicServer.connect(kind, baseUrl, user, password).also { pending = it }.tracks()
+            }
+            val connection = checkNotNull(pending)
+            closeServer()
+            server = connection
+            replaceRemote(tracks)
+            mutable.update { it.copy(serverLabel = if (kind == ServerKind.SUBSONIC) "Navidrome / Subsonic" else "Jellyfin") }
+            return connection
+        } finally {
+            pending?.takeUnless { it === server }?.close()
+        }
+    }
+
+    fun disconnectServer() = serverAction {
+        saveNavidrome(null)
+        closeServer()
+    }
+
+    private fun closeServer() {
         val paths = remote.keys
         if (ui.current?.path in paths) {
             engine.stop()
@@ -1490,6 +1534,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             onlineServiceProxy = state.onlineServiceProxy,
             onlineServiceProxyUsername = state.onlineServiceProxyUsername,
             useOnlineServiceProxy = state.useOnlineServiceProxy,
+            navidromeRemembered = state.navidromeRemembered,
         )
     }
 
@@ -1522,6 +1567,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 }
+
+@Serializable
+private class NavidromeLogin(val url: String, val user: String, val password: String)
 
 internal data class SoulseekTransfer(val match: SoulseekMatch, val received: Long?)
 internal data class JioSaavnTransfer(val match: JioSaavnMatch, val progress: Float? = null)

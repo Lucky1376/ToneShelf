@@ -39,6 +39,7 @@ data class PlayerState(
     val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
     val serverBusy: Boolean = false,
+    val navidromeRemembered: Boolean = false,
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
     val artistArtworkOnline: Boolean = false,
