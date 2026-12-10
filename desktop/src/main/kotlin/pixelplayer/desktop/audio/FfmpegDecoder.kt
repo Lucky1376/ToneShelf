@@ -59,6 +59,7 @@ internal class DecodeResources : AutoCloseable {
 
 internal class FfmpegDecoder(
     private val allowSequentialSeek: (String) -> Boolean = { false },
+    private val strictInput: (String) -> Boolean = { false },
     private val resolveNetworkInput: (String) -> String = { it },
 ) : DecoderFactory {
     private val decoderPath by lazy { Loader.load(ffmpeg::class.java) }
@@ -93,6 +94,8 @@ internal class FfmpegDecoder(
         fun start(sequential: Boolean): ProcessPcm {
             val command = buildList {
                 addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
+                // FFmpeg can return success after an HTTP read error if it decoded some audio.
+                if (isNetwork && strictInput(source)) add("-xerror")
                 addAll(inputOptions)
                 if (sequential) addAll(listOf("-seekable", "0"))
                 if (startMs > 0 && !sequential) addAll(offset)

@@ -36,6 +36,7 @@ data class PlayerState(
     val lyricsOnline: Boolean = false,
     val effects: AudioEffectsSettings = AudioEffectsSettings(),
     val serverTracks: List<Track> = emptyList(),
+    val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
     val serverBusy: Boolean = false,
     val notice: String? = null,
@@ -77,6 +78,8 @@ data class PlayerState(
 ) {
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
 }
+
+data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>)
 
 data class SongFileInfo(
     val codec: String,

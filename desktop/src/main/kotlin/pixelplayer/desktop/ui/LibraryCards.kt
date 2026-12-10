@@ -63,7 +63,7 @@ internal fun playlistArtists(tracks: List<Track>): String =
 @Composable
 internal fun PlaylistCard(
     name: String, trackCount: Int, tracks: List<Track>, model: PlayerModel, open: () -> Unit,
-    play: () -> Unit, shuffle: () -> Unit,
+    play: () -> Unit, shuffle: () -> Unit, source: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(26.dp)
@@ -77,6 +77,7 @@ internal fun PlaylistCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(tr("Треков · {0}", trackCount), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                if (source != null) Text(source, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 val credits = remember(tracks) { playlistArtists(tracks) }
                 if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
