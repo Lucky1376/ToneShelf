@@ -74,12 +74,12 @@ package_for_distro() {
 case $format in
     deb)
         package_for_distro debian \
-            "ca-certificates, libasound2, libegl1, libfontconfig1, libfreetype6, libgl1, libx11-6, libxext6, libxi6, libxrender1, libxtst6" \
+            "ca-certificates, libasound2, libdrm2, libegl1, libfontconfig1, libfreetype6, libgl1, libpulse0, libudev1, libva2, libva-drm2, libx11-6, libxcb1, libxcb-shm0, libxext6, libxi6, libxrender1, libxtst6" \
             --linux-deb-maintainer toneshelf@users.noreply.github.com --linux-app-category sound
         ;;
     rpm)
         package_for_distro fedora \
-            "ca-certificates, alsa-lib, fontconfig, freetype, libglvnd-egl, libglvnd-glx, libX11, libXext, libXi, libXrender, libXtst" \
+            "ca-certificates, alsa-lib, fontconfig, freetype, libdrm, libglvnd-egl, libglvnd-glx, libva, libX11, libxcb, libXext, libXi, libXrender, libXtst, pulseaudio-libs, systemd-libs" \
             --linux-rpm-license-type GPL-3.0-or-later --linux-app-category Audio
         ;;
     portable)
