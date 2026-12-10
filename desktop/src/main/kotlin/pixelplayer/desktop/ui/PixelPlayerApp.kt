@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sun.jna.Platform
 import java.awt.Frame
 import java.nio.file.Path
 import java.util.Locale
@@ -46,6 +47,7 @@ import pixelplayer.desktop.SettingsSection
 import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
@@ -542,6 +544,11 @@ internal fun choosePath(
     title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
 ): Path? {
+    val parent = Frame.getFrames().firstOrNull { it.isActive }
+    if (Platform.isLinux()) {
+        val selection = chooseLinuxPath(parent, title, mode == JFileChooser.DIRECTORIES_ONLY, save, defaultName, filter)
+        if (selection.isSuccess) return selection.getOrNull()
+    }
     val chooser = JFileChooser().apply {
         locale = currentLocale
         dialogTitle = title
@@ -549,7 +556,6 @@ internal fun choosePath(
         filter?.let { fileFilter = it }
         defaultName?.let { selectedFile = java.io.File(it) }
     }
-    val parent = Frame.getFrames().firstOrNull { it.isActive }
     val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
     if (result != JFileChooser.APPROVE_OPTION) return null
     val selected = chooser.selectedFile
