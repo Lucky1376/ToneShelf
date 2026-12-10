@@ -4,7 +4,7 @@
   <img src="docs/toneshelf-hero.svg" width="640" alt="Иллюстрированный логотип ToneShelf с пластинкой">
 </p>
 
-<p align="center">Музыкальный плеер для Windows для вашей коллекции и музыкальных серверов. На базе PixelPlayerOSS.</p>
+<p align="center">Музыкальный плеер для вашей коллекции и музыкальных серверов на Windows и Linux. На базе PixelPlayerOSS.</p>
 
 <!-- badges:top -->
 
@@ -19,6 +19,8 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases">Скачать для Windows</a>
+  ·
+  <a href="#linux">Скачать для Linux</a>
   ·
   <a href="#галерея">Галерея</a>
   ·
@@ -57,6 +59,8 @@
 
 ## Скачать
 
+### Windows
+
 В сборки для Windows x64 уже входит среда Java. Чтобы обновить установленный плеер, закройте ToneShelf и запустите новый EXE или MSI. Ниже указаны файлы текущего опубликованного релиза. [Все релизы](https://github.com/Lucky1376/ToneShelf/releases)
 
 <!-- badges:packages -->
@@ -76,11 +80,26 @@ ToneShelf хранит индекс медиатеки, настройки и п
 
 Чтобы удалить программу, закройте плеер и запустите `Uninstall ToneShelf.exe` рядом с `ToneShelf.exe` в папке установки. Windows Installer удалит программу и сохранит профиль и музыку.
 
+### Linux
+
+Выберите **amd64** для компьютеров с процессорами Intel или AMD и **arm64** для 64-битных ARM. В именах AppImage этим архитектурам соответствуют **x86_64** и **aarch64**. Во все пакеты для Linux входят Java и FFmpeg. [Все релизы](https://github.com/Lucky1376/ToneShelf/releases)
+
+| Пакет | Как использовать |
+| --- | --- |
+| DEB | Установите через APT на Debian или Ubuntu. |
+| RPM | Установите через DNF на Fedora. |
+| ZIP | Распакуйте весь архив и запустите `ToneShelf/bin/ToneShelf`. |
+| AppImage | Разрешите выполнение файла и запустите его. Если FUSE недоступен, используйте `--appimage-extract-and-run`. |
+
+Аудиоустройство выбирается в системных настройках. Для значка в трее нужна панель с поддержкой StatusNotifierItem. Выберите **Настройки → Оформление → Сворачивание окна → В трей** и нажмите **Ctrl+M**, чтобы свернуть плеер. Чтобы сохранять пароли и токены, включите службу Secret Service и установите `secret-tool` (пакет `libsecret-tools` для Debian и Ubuntu или `libsecret` для Fedora и Arch).
+
 ## Обновления
 
-Откройте **Настройки → О приложении → Проверить обновления**. Если на GitHub есть более новая версия, можно прочитать список изменений и скачать установщик. ToneShelf показывает прогресс скачивания и проверяет контрольную сумму SHA-256. По кнопке **Установить обновление** плеер закроется и запустит установщик.
+На Windows откройте **Настройки → О приложении → Проверить обновления**. Если на GitHub есть более новая версия, можно прочитать список изменений и скачать установщик. ToneShelf показывает прогресс скачивания и проверяет контрольную сумму SHA-256. По кнопке **Установить обновление** плеер закроется и запустит установщик.
 
 Переключатель **«Сообщать о новой версии при запуске»** включён по умолчанию. Его можно выключить в том же разделе и проверять обновления вручную.
+
+На Linux закройте ToneShelf и установите или распакуйте новый пакет из релиза. Сохраните профиль пользователя, чтобы оставить медиатеку и настройки.
 
 ## Возможности
 
@@ -112,6 +131,8 @@ ToneShelf использует Material 3 Expressive, поддерживает �
 
 ## Сборка из исходников
 
+### Windows
+
 Клонируйте ветку `windows` и запустите Gradle Wrapper на Windows x64 с JDK 21. Ветка `main` содержит исходный проект Android и его историю.
 
 ```powershell
@@ -127,7 +148,17 @@ cd ToneShelf
 .\gradlew.bat -p desktop "-PwixToolsetDir=C:\tools\wix" packagePortableZip packageExe packageMsi
 ```
 
-Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль для Windows использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
+### Linux
+
+Запустите Gradle Wrapper на amd64 или arm64 с JDK 21.
+
+```bash
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
+```
+
+Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль настольного приложения использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
 
 ## Лицензия и авторы
 

@@ -63,6 +63,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Введи название композиции, альбома или исполнителя.	Enter the name of the song, album or artist.	输入歌曲、专辑或艺术家的名称。
 Вверх	Up	向上
 Версия {0} для Windows	Version {0} for Windows	Windows 版 {0}
+Версия {0} для Linux	Version {0} for Linux	Linux 版 {0}
 Взять время плеера	Use playback position	使用当前播放位置
 Вид текста	Lyrics display	歌词显示
 Включи поиск текстов через LRCLIB в настройках.	Enable LRCLIB lyrics search in Settings.	请在设置中启用 LRCLIB 歌词搜索。
@@ -347,6 +348,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Сбросить	Reset	重置
 Сбросить оформление	Reset design	重置设计
 Свернуть	Minimize	最小化
+Свернуть в трей (Ctrl+M)	Minimize to tray (Ctrl+M)	最小化到托盘 (Ctrl+M)
 Свернуть плеер	Collapse player	收起播放器
 Сверху	Top	顶部
 Светлая	Light	浅色
@@ -762,3 +764,4 @@ Soulseek отклонил вход. Проверь имя пользовател
 Обложки JioSaavn в поиске	JioSaavn covers in search	JioSaavn 搜索结果封面
 Загружать обложки для найденных треков.	Load covers for tracks in the search results.	加载搜索结果中曲目的封面。
 Загрузка аудио…	Buffering audio…	正在缓冲音频…
+Хранилище паролей Linux недоступно. Разблокируй системную связку ключей и проверь, что установлен secret-tool.	The Linux password store is unavailable. Unlock your system keyring and check that secret-tool is installed.	Linux 密码存储不可用。请解锁系统密钥环并检查是否已安装 secret-tool。

@@ -723,7 +723,7 @@ private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
     var login by remember(revision) { mutableStateOf(state.onlineServiceProxyUsername) }
     var password by remember(revision) { mutableStateOf(savedPassword) }
     var saving by remember { mutableStateOf(false) }
-    var saveError by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val draft = OnlineServiceProxy.fromFields(scheme, address, port, login, password)
     val blank = address.isBlank() && port.isBlank() && login.isBlank() && password.isEmpty()
@@ -750,17 +750,18 @@ private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
             Text(tr("Проверь адрес, порт и данные для входа."), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }
-        if (saveError) Text(tr("Не удалось сохранить настройки прокси."), color = MaterialTheme.colorScheme.error)
+        saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !saving && (changed || blank && saved != null) && (draft != null || blank && !enabled), onClick = {
-            saveError = false
+            saveError = null
             saving = true
             scope.launch {
                 try {
                     model.setOnlineServiceProxy(enabled, draft)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    saveError = true
+                } catch (e: Exception) {
+                    saveError = if (e is pixelplayer.desktop.platform.SecretStorageUnavailable)
+                        e.message else tr("Не удалось сохранить настройки прокси.")
                 } finally {
                     saving = false
                 }

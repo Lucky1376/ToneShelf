@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import com.sun.jna.Platform
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -74,8 +76,13 @@ internal fun AboutPage(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AboutHero()
-            UpdateCard(update, onCheck, onDownload, onCancel, onInstall)
-            StartupUpdateToggle(notifyAtStartup, onNotifyChanged)
+            if (Platform.isWindows()) {
+                UpdateCard(update, onCheck, onDownload, onCancel, onInstall)
+                StartupUpdateToggle(notifyAtStartup, onNotifyChanged)
+            } else {
+                val uriHandler = LocalUriHandler.current
+                AboutAction(tr("Релиз на GitHub"), Glyph.Forward) { uriHandler.openUri("${BuildInfo.REPOSITORY}/releases") }
+            }
             ProjectLinks()
         }
     }
@@ -104,7 +111,7 @@ private fun AboutHero() {
                 Text(BuildInfo.NAME, style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
                 Text(tr("Музыкальный плеер для локальной медиатеки"), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    tr("Версия {0} для Windows", BuildInfo.version),
+                    tr(if (Platform.isLinux()) "Версия {0} для Linux" else "Версия {0} для Windows", BuildInfo.version),
                     modifier = Modifier.clip(CircleShape).background(colors.onPrimaryContainer.copy(alpha = .10f))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelLarge,

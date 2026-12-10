@@ -9,14 +9,14 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import pixelplayer.desktop.i18n.tr
 
-internal class WindowsSecret(private val path: Path) {
-    fun read(address: String): String? {
+internal class WindowsSecret(private val path: Path) : CredentialStore {
+    override fun read(address: String): String? {
         if (!Files.isRegularFile(path) || Files.size(path) > 16_384) return null
         val stored = transform(Files.readAllBytes(path), protect = false).decodeToString()
         return stored.substringAfter('\n', "").takeIf { stored.substringBefore('\n') == address && it.isNotBlank() }
     }
 
-    fun write(address: String, token: String) {
+    override fun write(address: String, token: String) {
         Files.createDirectories(path.parent)
         val encrypted = transform("$address\n$token".encodeToByteArray(), protect = true)
         val temp = Files.createTempFile(path.parent, "openai-", ".tmp")
@@ -28,7 +28,7 @@ internal class WindowsSecret(private val path: Path) {
         }
     }
 
-    fun clear() { Files.deleteIfExists(path) }
+    override fun clear() { Files.deleteIfExists(path) }
 
     private fun transform(bytes: ByteArray, protect: Boolean): ByteArray {
         val offset = Native.POINTER_SIZE.toLong()

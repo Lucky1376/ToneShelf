@@ -4,7 +4,7 @@
   <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf illustrated logo with a record sleeve">
 </p>
 
-<p align="center">A Windows music player for your local collection and music servers, built on PixelPlayerOSS.</p>
+<p align="center">A music player for your local collection and music servers on Windows and Linux, built on PixelPlayerOSS.</p>
 
 <!-- badges:top -->
 
@@ -19,6 +19,8 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases">Download for Windows</a>
+  ·
+  <a href="#linux">Download for Linux</a>
   ·
   <a href="#gallery">Gallery</a>
   ·
@@ -57,6 +59,8 @@
 
 ## Download
 
+### Windows
+
 The Windows x64 packages include a Java runtime. To update an existing installation, close ToneShelf and run the new EXE or MSI. The current public downloads are listed below. [Releases](https://github.com/Lucky1376/ToneShelf/releases)
 
 <!-- badges:packages -->
@@ -76,11 +80,26 @@ ToneShelf stores the library index, settings and window layout in `%LOCALAPPDATA
 
 To uninstall, close the player and run `Uninstall ToneShelf.exe` next to `ToneShelf.exe` in the installation folder. Windows Installer removes the program and keeps your profile and music.
 
+### Linux
+
+Choose **amd64** on Intel or AMD PCs and **arm64** on 64-bit ARM. In AppImage filenames these are **x86_64** and **aarch64**. Every Linux package includes Java and FFmpeg. [Releases](https://github.com/Lucky1376/ToneShelf/releases)
+
+| Package | How to use it |
+| --- | --- |
+| DEB | Install through APT on Debian or Ubuntu. |
+| RPM | Install through DNF on Fedora. |
+| ZIP | Extract the whole archive and run `ToneShelf/bin/ToneShelf`. |
+| AppImage | Mark the file executable and run it. Use `--appimage-extract-and-run` when FUSE is unavailable. |
+
+Use your desktop settings to select an audio device. For the tray icon, use a panel that supports StatusNotifierItem and choose **Settings → Appearance → Minimize window → To the system tray**. Press **Ctrl+M** to minimize the player. For saved credentials, enable a Secret Service provider and install `secret-tool` (`libsecret-tools` on Debian or Ubuntu and `libsecret` on Fedora or Arch).
+
 ## Updates
 
-Open **Settings → About → Check for updates**. When GitHub has a newer release, you can read its notes and download the installer. ToneShelf shows the download progress and checks the installer's SHA-256. Select **Install update** to close the player and start setup.
+On Windows, open **Settings → About → Check for updates**. When GitHub has a newer release, you can read its notes and download the installer. ToneShelf shows the download progress and checks the installer's SHA-256. Select **Install update** to close the player and start setup.
 
 **Notify me about updates on startup** is on by default. You can turn it off in **About** and continue to check manually.
+
+On Linux, close ToneShelf and install or extract the new package from Releases. Keep your user profile to retain the library and settings.
 
 ## Features
 
@@ -112,6 +131,8 @@ ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom a
 
 ## Build from source
 
+### Windows
+
 Clone the `windows` branch and run the Gradle wrapper on Windows x64 with JDK 21. The `main` branch holds the upstream Android project and its history.
 
 ```powershell
@@ -125,6 +146,16 @@ For distribution packages, use WiX Toolset 3.14.1. Pass the directory containing
 
 ```powershell
 .\gradlew.bat -p desktop "-PwixToolsetDir=C:\tools\wix" packagePortableZip packageExe packageMsi
+```
+
+### Linux
+
+Run the Gradle wrapper on amd64 or arm64 with JDK 21.
+
+```bash
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
 ```
 
 The outputs are under `desktop/build/compose/binaries/main/`. The desktop module uses Kotlin/JVM, Compose Multiplatform, FFmpeg and SQLite.

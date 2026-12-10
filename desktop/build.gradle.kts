@@ -9,7 +9,15 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "0.4.0"
+val playerVersion = "0.5.0"
+val osName = System.getProperty("os.name")
+val isWindows = osName.startsWith("Windows", ignoreCase = true)
+val isLinux = osName == "Linux"
+val nativeArch = when (val arch = System.getProperty("os.arch")) {
+    "amd64", "x86_64" -> "x86_64"
+    "aarch64", "arm64" -> "arm64"
+    else -> error("Unsupported CPU architecture: $arch")
+}
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
 // Each 0.1.0 preview needs its own product code to replace an earlier preview.
@@ -50,8 +58,17 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     implementation("org.bytedeco:ffmpeg:8.1.2-1.5.14")
-    runtimeOnly("org.bytedeco:ffmpeg:8.1.2-1.5.14:windows-x86_64")
-    runtimeOnly("org.bytedeco:javacpp:1.5.14:windows-x86_64")
+    implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
+    if (isWindows) {
+        require(nativeArch == "x86_64") { "Unsupported Windows architecture: $nativeArch" }
+        runtimeOnly("org.bytedeco:ffmpeg:8.1.2-1.5.14:windows-x86_64")
+        runtimeOnly("org.bytedeco:javacpp:1.5.14:windows-x86_64")
+    }
+    if (isLinux) {
+        runtimeOnly("org.bytedeco:ffmpeg:8.1.2-1.5.14:linux-$nativeArch")
+        runtimeOnly("org.bytedeco:javacpp:1.5.14:linux-$nativeArch")
+        runtimeOnly("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
+    }
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -74,10 +91,13 @@ compose.desktop {
         nativeDistributions {
             packageName = "ToneShelf"
             packageVersion = playerVersion
-            description = "Material 3 offline music player for Windows"
+            description = "Music player for your local collection and music servers"
             vendor = "ToneShelf contributors"
             licenseFile.set(rootProject.file("../LICENSE"))
             includeAllModules = true
+            linux {
+                iconFile.set(project.file("assets/toneshelf.png"))
+            }
             windows {
                 iconFile.set(project.file("assets/toneshelf.ico"))
                 upgradeUuid = windowsUpgradeCode
@@ -90,7 +110,7 @@ compose.desktop {
     }
 }
 
-if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+if (isWindows) {
     val launcher = layout.projectDirectory.file("installer/uninstall-launcher.properties")
     tasks.withType<AbstractJPackageTask>().configureEach {
         if (name == "createDistributable") {
@@ -212,11 +232,17 @@ fun String.countOccurrences(needle: String): Int = windowed(needle.length).count
 
 tasks.register<Zip>("packagePortableZip") {
     dependsOn("createDistributable")
-    archiveFileName.set("ToneShelf-$playerVersion-windows-x64.zip")
+    val suffix = if (isLinux) "linux-${if (nativeArch == "arm64") "arm64" else "amd64"}" else "windows-x64"
+    archiveFileName.set("ToneShelf-$playerVersion-$suffix.zip")
     destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/portable"))
     into("ToneShelf") {
         from(layout.buildDirectory.dir("compose/binaries/main/app/ToneShelf")) {
             exclude("Uninstall ToneShelf.exe", "app/Uninstall ToneShelf.cfg")
+            if (isLinux) {
+                filesMatching(listOf("bin/**", "lib/runtime/lib/jexec", "lib/runtime/lib/jspawnhelper")) {
+                    permissions { unix("rwxr-xr-x") }
+                }
+            }
         }
         from("../LICENSE", "THIRD_PARTY_NOTICES.md")
     }

@@ -72,6 +72,7 @@ internal fun PixelPlayerApp(
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
+    onMinimizeToTray: (() -> Unit)? = null,
     onStartupPrepared: () -> Unit,
 ) {
     val state by model.state.collectAsState()
@@ -235,7 +236,7 @@ internal fun PixelPlayerApp(
                     spatialMotion(animated), label = "Dock height",
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
-                    Header(page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, state.busy, logo)
+                    Header(page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, state.busy, logo, onMinimizeToTray)
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
                         val stageHeight = maxHeight
@@ -407,6 +408,7 @@ private fun Header(
     openPlayer: () -> Unit,
     busy: Boolean,
     logo: Painter?,
+    onMinimizeToTray: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
@@ -450,6 +452,9 @@ private fun Header(
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (onMinimizeToTray != null && !compact) {
+                ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
+            }
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
                 if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),

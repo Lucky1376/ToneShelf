@@ -13,7 +13,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,7 +65,9 @@ import pixelplayer.desktop.online.PlaylistPrompt
 import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.online.OpenAiPlaylists
 import pixelplayer.desktop.online.openAiBase
-import pixelplayer.desktop.platform.WindowsSecret
+import pixelplayer.desktop.platform.LinuxSecret
+import pixelplayer.desktop.platform.SecretStorageUnavailable
+import pixelplayer.desktop.platform.credentialStore
 import pixelplayer.desktop.online.RemoteTrack
 import pixelplayer.desktop.online.ServerKind
 import pixelplayer.desktop.online.SoulseekClient
@@ -87,11 +92,16 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
     private val soulseek = SoulseekClient()
-    private val proxySecret = WindowsSecret(dataDir.resolve("online-proxy-password.dat"))
+    private val proxySecret = credentialStore(dataDir.resolve("online-proxy-password.dat"))
     @Volatile private var configuredProxy: OnlineServiceProxy? = null
-    private val serviceProxy get() = configuredProxy.takeIf { ui.useOnlineServiceProxy }
+    private val activeServiceProxy get() = configuredProxy.takeIf { ui.useOnlineServiceProxy }
+    private val serviceProxy get() = activeServiceProxy?.also {
+        if (proxySecret is LinuxSecret && it.credentials?.password?.isEmpty() == true) {
+            throw SecretStorageUnavailable()
+        }
+    }
     private fun soulseekClient() = serviceProxy?.let { SoulseekClient(proxy = it) } ?: soulseek
-    private val soulseekSecret = WindowsSecret(dataDir.resolve("soulseek-password.dat"))
+    private val soulseekSecret = credentialStore(dataDir.resolve("soulseek-password.dat"))
     private val soulseekSession = Mutex()
     private val soulseekTransfer = MutableStateFlow<SoulseekTransfer?>(null)
     internal val soulseekDownload = soulseekTransfer.asStateFlow()
@@ -103,17 +113,18 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var jioSaavnDownloadJob: Job? = null
     @Volatile private var jioSaavnSearchMatches = emptyMap<String, JioSaavnMatch>()
     @Volatile private var jioSaavnPlayingMatches = emptyMap<String, JioSaavnMatch>()
-    private fun aiSecret(provider: AiProvider) = WindowsSecret(dataDir.resolve(
+    private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
     private val engine = AudioEngine(FfmpegDecoder(allowSequentialSeek = ::isJioSaavnStream) { source ->
-        val proxy = serviceProxy
-        if (proxy != null && isJioSaavnStream(source)) jioSaavn.playbackUrl(source, proxy) else source
+        if (isJioSaavnStream(source)) serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source else source
     })
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
     val state = mutable.asStateFlow()
+    private val seeks = MutableSharedFlow<Long>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    internal val seekEvents = seeks.asSharedFlow()
     internal var libraryGroups = LibraryGroups(emptyList(), emptyList(), emptyMap())
         private set
     private val startupComplete = MutableStateFlow(false)
@@ -248,14 +259,26 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         rebuildQueue()
     }
 
+    internal fun stopPlayback() {
+        if (ui.current == null) return
+        sampleListening()
+        previousPosition = null
+        restoredPosition = 0
+        engine.stop()
+        mutable.update { it.copy(audio = AudioState()) }
+        persistAsync()
+    }
+
     fun next() = nextTrack(false)
 
-    private fun nextTrack(automatic: Boolean) {
+    internal fun nextFromMediaSession() = nextTrack(automatic = false, preservePlayback = true)
+
+    private fun nextTrack(automatic: Boolean, preservePlayback: Boolean = false) {
         if (!automatic && queue.peek(ui.repeat) == null) return
         storeListening(completed = automatic)
         val next = queue.advance(ui.repeat, automatic)
         if (next != null) {
-            startKnown(next)
+            startKnown(next, preservePlayback = preservePlayback)
         } else if (automatic) {
             val at = duration(ui.current)
             restoredPosition = 0
@@ -272,10 +295,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         if (!previousTrack()) seek(0)
     }
 
-    internal fun previousTrack(): Boolean {
+    internal fun previousTrack(preservePlayback: Boolean = false): Boolean {
         val previous = queue.back() ?: return false
         storeListening()
-        startKnown(previous)
+        startKnown(previous, preservePlayback = preservePlayback)
         return true
     }
 
@@ -290,6 +313,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         } else {
             engine.seek(position)
         }
+        seeks.tryEmit(position)
     }
 
     fun setAudioOutput(id: String?) {
@@ -345,18 +369,25 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         rebuildQueue()
     }
 
-    private fun startKnown(path: String, transitioned: Boolean = false) {
+    private fun startKnown(path: String, transitioned: Boolean = false, preservePlayback: Boolean = false) {
         val track = known[path] ?: return
-        restoredPosition = null
+        val startPlayback = !preservePlayback || ui.audio.playing
+        val stopped = !startPlayback && ui.audio.source == null && ui.audio.positionMs == 0L
+        restoredPosition = if (startPlayback) null else 0
         previousTick = System.nanoTime()
         previousPosition = null
-        val audio = if (transitioned) engine.state.value else AudioState(source = path, durationMs = track.durationMs,
-            playing = path.isNetworkAudio(), buffering = path.isNetworkAudio())
+        val waitingForStream = startPlayback && path.isNetworkAudio()
+        val audio = if (transitioned) engine.state.value else AudioState(
+            source = path.takeUnless { stopped }, durationMs = track.durationMs,
+            playing = waitingForStream, buffering = waitingForStream,
+        )
         val offset = lyricsOffsets[lyricsSource(track).path] ?: 0L
         mutable.update {
             it.copy(current = track, audio = audio, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = offset, fileInfo = null)
         }
-        if (!transitioned) engine.play(path)
+        if (!transitioned) {
+            if (startPlayback) engine.play(path) else engine.stop()
+        }
         rebuildQueue()
         loadLyrics(track)
         loadFileInfo(track)
@@ -686,7 +717,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             try {
                 val file = soulseekSession.withLock {
                     if (ui.soulseekUsername != user || ui.soulseekDownloadFolder != folder) return@launch
-                    val password = withContext(disk) { runCatching { soulseekSecret.read(user) }.getOrNull() }
+                    val password = readSoulseekPassword(user)
                     checkNotNull(password) { tr("Подключи аккаунт Soulseek в настройках.") }
                     val directory = Path.of(folder)
                     check(withContext(disk) { Files.isDirectory(directory) }) { tr("Папка загрузок Soulseek недоступна.") }
@@ -712,6 +743,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                         else -> tr("Размер файла изменился. Найди трек ещё раз.")
                     }
                     is SoulseekLoginRejected -> soulseekError(e)
+                    is SecretStorageUnavailable -> e.message.orEmpty()
                     is IllegalStateException -> e.message ?: tr("Не удалось скачать трек из Soulseek.")
                     else -> tr("Не удалось скачать трек из Soulseek.")
                 })
@@ -744,13 +776,13 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal suspend fun setOnlineServiceProxy(enabled: Boolean, proxy: OnlineServiceProxy?) = withContext(NonCancellable) {
         if (enabled && proxy == null) return@withContext
-        val previous = serviceProxy
+        val previous = activeServiceProxy
         val active = proxy.takeIf { enabled }
         withContext(disk) {
             val credentials = proxy?.credentials
             if (proxy != null && credentials != null) {
                 proxySecret.write("${proxy.uri}|${credentials.username}", credentials.password)
-            } else {
+            } else if (proxySecret !is LinuxSecret || ui.onlineServiceProxyUsername.isNotEmpty()) {
                 proxySecret.clear()
             }
         }
@@ -761,7 +793,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
                 artworkRevision = it.artworkRevision + if (previous != active) 1 else 0)
         }
-        if (previous != serviceProxy) {
+        if (previous != activeServiceProxy) {
             cancelSoulseekDownload()
             cancelJioSaavnDownload()
             val current = ui.current
@@ -842,8 +874,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                error(tr("Не удалось скачать аудио JioSaavn."))
+            } catch (e: Exception) {
+                error(if (e is SecretStorageUnavailable) e.message.orEmpty() else tr("Не удалось скачать аудио JioSaavn."))
             } finally {
                 jioSaavnTransfer.value = null
             }
@@ -856,13 +888,18 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal suspend fun searchSoulseek(user: String, query: String) = soulseekSession.withLock {
         if (!ui.soulseekSearch || ui.soulseekUsername != user) return@withLock emptyList()
-        val password = withContext(disk) { runCatching { soulseekSecret.read(user) }.getOrNull() }
+        val password = readSoulseekPassword(user)
         checkNotNull(password) { tr("Подключи аккаунт Soulseek в настройках.") }
         try {
             soulseekClient().search(user, password, query)
         } catch (e: IOException) {
             throw IllegalStateException(soulseekError(e))
         }
+    }
+
+    private suspend fun readSoulseekPassword(user: String) = withContext(disk) {
+        if (soulseekSecret is LinuxSecret) soulseekSecret.read(user)
+        else runCatching { soulseekSecret.read(user) }.getOrNull()
     }
 
     private fun soulseekError(error: IOException): String = when {
@@ -883,9 +920,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             tr("Проверь формат токена API.")
         }
         withContext(disk) {
-            if (url.isEmpty()) secret.clear()
-            else if (cleanToken.isNotEmpty()) secret.write(url, cleanToken)
-            else if (prior != url) secret.clear()
+            if (url.isNotEmpty() && cleanToken.isNotEmpty()) secret.write(url, cleanToken)
+            else if ((url.isEmpty() || prior != url) && (secret !is LinuxSecret || !prior.isNullOrEmpty())) secret.clear()
         }
         val connections = ui.aiSettings.connections + (provider to AiConnection(url, connection.model.trim()))
         mutable.update { it.copy(aiSettings = settings.copy(connections = connections).normalized(),
@@ -1318,6 +1354,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             }
             it.withCredentials(login, password)
         }
+        val proxyError = if (prefs.useOnlineServiceProxy && proxySecret is LinuxSecret &&
+            configuredProxy?.credentials?.password?.isEmpty() == true) SecretStorageUnavailable().message else null
         val restoredMix = if (prefs.dailyMixDay == LocalDate.now().toString()) {
             val catalog = ui.tracks.associateBy(Track::path)
             prefs.dailyMixPaths.distinct().take(30).mapNotNull(catalog::get)
@@ -1359,6 +1397,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 onlineServiceProxyUsername = configuredProxy?.credentials?.username.orEmpty(),
                 onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
                 useOnlineServiceProxy = prefs.useOnlineServiceProxy && proxy != null,
+                error = proxyError ?: it.error,
                 aiSettings = (prefs.aiSettings ?: AiSettings(connections = mapOf(
                     AiProvider.OPENAI to AiConnection(prefs.openAiUrl, prefs.openAiModel),
                 ))).normalized(),
