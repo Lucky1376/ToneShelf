@@ -361,6 +361,8 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Сервер прислал неполный файл	The server sent an incomplete file	服务器发送了不完整的文件
 Серверная медиатека	Server library	服务器曲库
 Серверная медиатека подключена	Server library connected	已连接服务器曲库
+Не удалось сохранить настройки подключения Navidrome. {0}	Could not save the Navidrome connection settings. {0}	无法保存 Navidrome 的连接设置。{0}
+Подключись к Navidrome заново, чтобы сохранить пароль.	Connect to Navidrome again to save its password.	请重新连接 Navidrome 以保存密码。
 Сила размытия	Blur strength	模糊强度
 Синхронизация текста	Lyrics timing	歌词同步
 Синхронно	Synced	同步

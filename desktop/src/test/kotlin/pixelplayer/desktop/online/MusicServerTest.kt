@@ -12,6 +12,8 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -63,7 +65,7 @@ class MusicServerTest {
                             withTimeout(10_000) { model.startupReady.first { it } }
                             suspend fun connect(): Track {
                                 model.connectServer(ServerKind.SUBSONIC, fixture.base, "fixture-user", "fixture-password")
-                                return withTimeout(10_000) { model.state.first { it.serverTracks.isNotEmpty() } }
+                                return withTimeout(10_000) { model.state.first { it.serverTracks.isNotEmpty() && !it.serverBusy } }
                                     .serverTracks.single()
                             }
                             val original = connect()
@@ -78,6 +80,7 @@ class MusicServerTest {
                             val playlist = withTimeout(10_000) { model.state.first { it.playlists.isNotEmpty() } }.playlists.single()
                             check(model.tracksInPlaylist(playlist.id).single() == original)
                             model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
                             check(model.tracksInPlaylist(playlist.id).isEmpty())
                             val reconnected = connect()
                             check(reconnected.path != original.path && model.tracksInPlaylist(playlist.id).single() == reconnected)
@@ -308,26 +311,47 @@ class MusicServerTest {
     }
 
     @Test
-    fun subsonicPlaylistsLoadWithCatalogAndClearOnDisconnect() {
+    fun subsonicPlaylistsLoadWithCatalogAndRestoreAfterRestart() {
         val directory = Files.createTempDirectory("toneshelf-subsonic-")
         try {
             subsonicPlaylistFixture().use { fixture ->
                 runBlocking {
                     withContext(Dispatchers.Swing) {
-                        PlayerModel(directory).use { model ->
+                        val remembered = PlayerModel(directory).use { model ->
                             withTimeout(10_000) { model.startupReady.first { it } }
-                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "password")
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
                             val state = withTimeout(10_000) {
                                 model.state.first { it.serverLabel != null && !it.serverBusy }
                             }
-                            check(state.error == null)
                             check(state.playlists.isEmpty())
                             val (mix, empty) = state.serverPlaylists
                             check(state.serverPlaylists.size == 2 && mix.id == "mix + one")
                             check(mix.tracks.map(Track::title) == listOf("B", "A", "B"))
                             check(empty.id == "empty" && empty.tracks.isEmpty())
-                            model.disconnectServer()
-                            check(model.state.value.serverPlaylists.isEmpty())
+                            state.navidromeRemembered
+                        }
+                        if (System.getProperty("os.name").startsWith("Windows") ||
+                            System.getenv("TONESHELF_TEST_SECRET_SERVICE") == "1") {
+                            check(remembered) { "Test requires an unlocked credential store" }
+                        }
+                        if (remembered) {
+                            check("fixture-navidrome-password" !in Files.readString(directory.resolve("preferences.json")))
+                            PlayerModel(directory).use { model ->
+                                val state = withTimeout(10_000) {
+                                    model.state.first { it.serverLabel != null && !it.serverBusy }
+                                }
+                                check(state.serverPlaylists.first().tracks.map(Track::title) == listOf("B", "A", "B"))
+                                model.disconnectServer()
+                                val disconnected = withTimeout(10_000) {
+                                    model.state.first { !it.navidromeRemembered && !it.serverBusy }
+                                }
+                                check(disconnected.serverPlaylists.isEmpty())
+                            }
+                            PlayerModel(directory).use { model ->
+                                withTimeout(10_000) { model.startupReady.first { it } }
+                                val state = model.state.value
+                                check(!state.navidromeRemembered && state.serverLabel == null)
+                            }
                         }
                     }
                 }
@@ -339,6 +363,10 @@ class MusicServerTest {
 
     private fun subsonicPlaylistFixture(): Fixture =
         withFixture { exchange ->
+            val params = exchange.query()
+            val hash = MessageDigest.getInstance("MD5").digest(("fixture-navidrome-password" + params["s"]).encodeToByteArray())
+            val token = HexFormat.of().formatHex(hash)
+            check(params["u"] == "user" && params["t"] == token)
             val response = when (exchange.requestURI.path) {
                 "/rest/ping.view" -> """{"status":"ok"}"""
                 "/rest/getAlbumList2.view" -> if (exchange.query()["offset"] == "0") {

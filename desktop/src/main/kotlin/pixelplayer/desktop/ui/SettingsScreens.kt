@@ -201,11 +201,16 @@ internal fun SettingsPage(
                                 if (state.serverBusy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp)
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (state.serverLabel == null) {
-                                    if (!state.serverBusy) Pill(tr("Подключить"), false, compact = true) { serverDialog = true }
-                                } else {
-                                    if (!state.serverBusy) Pill(tr("Обновить"), false, compact = true) { model.syncServer() }
-                                    Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
+                                if (!state.serverBusy) {
+                                    if (state.serverLabel == null) {
+                                        Pill(tr("Подключить"), false, compact = true) { serverDialog = true }
+                                        if (state.navidromeRemembered) Pill(tr("Повторить"), false, compact = true) { model.restoreNavidrome() }
+                                    } else {
+                                        Pill(tr("Обновить"), false, compact = true) { model.syncServer() }
+                                    }
+                                    if (state.serverLabel != null || state.navidromeRemembered) {
+                                        Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
+                                    }
                                 }
                             }
                         }
