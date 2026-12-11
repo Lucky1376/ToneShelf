@@ -32,6 +32,7 @@ import javax.sound.sampled.AudioSystem
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
@@ -631,7 +632,7 @@ class MusicServerTest {
                                 model.state.first { !it.serverBusy && it.offlineFiles.size == 2 && it.offlineTransfers.isEmpty() }
                             }
                             check(complete.error == null && complete.offlineTransfers.isEmpty())
-                            check(complete.offlineCatalogDownload?.ready == 2)
+                            check(complete.offlineCatalogDownload == null)
                             check(requests.toList() == listOf("b", "a", "b"))
                             val folders = complete.offlineFiles.map { Path.of(it.track.path).parent.parent }.toSet()
                             check(folders == setOf(firstFolder, nextFolder))
@@ -726,6 +727,94 @@ class MusicServerTest {
                 }
             }
         } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelingBulkDownloadKeepsCompletedPlaylistsAndSeparatelyQueuedTracks() {
+        val allowSlowResponse = CountDownLatch(1)
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val directory = Files.createTempDirectory("toneshelf-bulk-cancel-")
+        try {
+            subsonicPlaylistFixture(
+                beforeRequest = { exchange ->
+                    val payload = when (exchange.requestURI.path) {
+                        "/rest/getAlbum.view" -> ""","album":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"}]}"""
+                        "/rest/getPlaylists.view" -> ""","playlists":{"playlist":[{"id":"solo"},{"id":"others"}]}"""
+                        "/rest/getPlaylist.view" -> if (exchange.query()["id"] == "solo") {
+                            ""","playlist":{"name":"Solo","entry":[{"id":"a"},{"id":"a"}]}"""
+                        } else {
+                            ""","playlist":{"name":"Others","entry":[{"id":"b"},{"id":"c"}]}"""
+                        }
+                        else -> null
+                    }
+                    if (payload == null) false else {
+                        exchange.respond(200, """{"subsonic-response":{"status":"ok"$payload}}""")
+                        true
+                    }
+                },
+                download = { exchange ->
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { stream ->
+                        if (exchange.query()["id"] == "b") {
+                            stream.write(wav, 0, wav.size / 2)
+                            stream.flush()
+                            allowSlowResponse.await(12, TimeUnit.SECONDS)
+                        } else stream.write(wav)
+                    }
+                },
+            ).use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.setServerDownloadFolder(directory)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder != null } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.size == 2 && !it.serverBusy }
+                            }
+                            model.downloadServerCatalog()
+                            val progress = withTimeout(10_000) {
+                                model.state.first { it.offlineTransfers.any { job -> job.title == "B" && job.received > 0 } }
+                            }
+                            check(progress.offlineCatalogDownload?.ready == 1)
+                            check(progress.offlinePlaylists.single().let { it.name == "Solo" && it.tracks.size == 2 })
+                            model.download(connected.serverTracks.single { it.title == "C" })
+                            val store = OfflineDownloadsStore(directory.resolve("offline-downloads.json"))
+                            withTimeout(5_000) {
+                                while (store.read().queue.none { it.title == "C" && it.catalogOnly == false }) delay(10)
+                            }
+                            model.cancelServerCatalogDownload()
+                            withTimeout(10_000) { model.state.first { it.offlineCatalogDownload == null } }
+                            allowSlowResponse.countDown()
+                            val canceled = withTimeout(10_000) {
+                                model.state.first {
+                                    it.offlineCatalogDownload == null && it.offlineTransfers.isEmpty() && it.offlineFiles.size == 2
+                                }
+                            }
+                            check(canceled.offlinePlaylists.single().name == "Solo")
+                            check(canceled.offlineFiles.all { it.track.path in canceled.downloadedPaths })
+                            check(connected.serverTracks.single { it.title == "B" }.path !in canceled.downloadedPaths)
+                            model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        }
+                        PlayerModel(directory).use { restored ->
+                            withTimeout(10_000) { restored.startupReady.first { it } }
+                            check(restored.state.value.offlinePlaylists.single().tracks.size == 2)
+                        }
+                    }
+                }
+            }
+        } finally {
+            allowSlowResponse.countDown()
             directory.toFile().deleteRecursively()
         }
     }

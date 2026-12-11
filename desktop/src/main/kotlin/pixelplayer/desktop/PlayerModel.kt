@@ -118,6 +118,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     @Volatile private var offlineFiles = emptyMap<String, OfflineFile>()
     private var offlineWorker: Job? = null
     private var clearingOfflineFolder = false
+    private var cancelingCatalogDownload = false
     private var liveCatalogConnection: MusicServer? = null
     @Volatile private var activeTransfer: OfflineTransfer? = null
     private val navidromeSecret = credentialStore(dataDir.resolve("navidrome-connection.dat"))
@@ -1323,6 +1324,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 }
             }
         }
+        editOffline { it.saveCompletedCatalogPlaylists(connection.downloadNamespace) }
         publishOffline()
         syncAutoDownloadPlaylists()
         startOfflineQueue()
@@ -1383,19 +1385,67 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     internal fun downloadServerCatalog() = libraryAction(false) {
+        if (cancelingCatalogDownload) return@libraryAction
         requireServerDownloadFolder()
         val connection = server ?: return@libraryAction
         val tracks = remote.values
         val keys = tracks.mapTo(linkedSetOf(), RemoteTrack::downloadKey)
         if (keys.isEmpty()) return@libraryAction
-        val missing = tracks.filterNot { it.downloadKey in offlineFiles }.map { it.downloadRequest(connection) }
+        val missing = tracks.filterNot { it.downloadKey in offlineFiles }
+            .map { it.downloadRequest(connection).copy(catalogOnly = true) }
         editOffline { data ->
             data.enqueue(missing).copy(
                 singles = data.singles + keys,
                 catalogDownloads = data.catalogDownloads + (connection.downloadNamespace to keys),
-            )
+            ).saveCompletedCatalogPlaylists(connection.downloadNamespace)
         }
         startOfflineQueue()
+    }
+
+    internal fun cancelServerCatalogDownload() = libraryAction(false) {
+        val account = server?.downloadNamespace ?: return@libraryAction
+        if (cancelingCatalogDownload || account !in offline.catalogDownloads) return@libraryAction
+        cancelingCatalogDownload = true
+        try {
+            var canceled = emptySet<String>()
+            editOffline { data ->
+                val batch = data.catalogDownloads[account].orEmpty()
+                canceled = data.queue.filter { it.key in batch && data.isCatalogOnly(it) }
+                    .mapTo(hashSetOf(), DownloadRequest::key)
+                data.copy(queue = data.queue.filterNot { it.key in canceled })
+            }
+            if (activeTransfer?.key in canceled) {
+                offlineWorker?.cancelAndJoin()
+                refreshOfflineLibrary()
+            }
+            editOffline { data ->
+                val saved = data.saveCompletedCatalogPlaylists(account)
+                saved.copy(catalogDownloads = saved.catalogDownloads - account)
+            }
+            notify(tr("Массовая загрузка отменена. Скачанные треки сохранены."))
+        } finally {
+            cancelingCatalogDownload = false
+            startOfflineQueue()
+        }
+    }
+
+    private fun OfflineDownloads.saveCompletedCatalogPlaylists(account: String): OfflineDownloads {
+        val batch = catalogDownloads[account] ?: return this
+        val files = offlineFiles
+        val saved = playlists.associateByTo(linkedMapOf(), SavedServerPlaylist::id)
+        val removed = hashSetOf<String>()
+        for (playlist in ui.serverPlaylists) {
+            val keys = playlist.downloadKeys
+            if (keys.isEmpty() || keys.any { it !in batch || it !in files }) continue
+            val current = SavedServerPlaylist(playlist.offlineId, playlist.name, keys)
+            val previous = saved.put(playlist.offlineId, current) ?: continue
+            if (previous != current) removed += (previous.keys - keys.toHashSet()).filter { it in files }
+        }
+        return copy(
+            playlists = saved.values.toList(),
+            singles = singles + removed,
+            catalogDownloads = if (batch.all { it in files }) catalogDownloads - account else catalogDownloads,
+        )
     }
 
     internal fun downloadServerPlaylist(id: String) = libraryAction(false) {
@@ -1591,7 +1641,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     val downloaded = withContext(disk) { offlineFile(library.readTrack(file), file) }
                     offlineFiles = offlineFiles + (request.key to downloaded)
                     savedCount++
-                    editOffline { data -> data.copy(queue = data.queue.filterNot { it.key == request.key }) }
+                    editOffline { data ->
+                        data.copy(queue = data.queue.filterNot { it.key == request.key })
+                            .saveCompletedCatalogPlaylists(connection.downloadNamespace)
+                    }
                 } catch (_: MusicServerUnavailable) {
                     activeTransfer = transfer.copy(active = false, waiting = true)
                     publishOffline()
