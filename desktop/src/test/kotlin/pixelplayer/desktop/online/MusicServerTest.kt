@@ -417,7 +417,7 @@ class MusicServerTest {
                             val firstRoot = Path.of(withTimeout(10_000) {
                                 model.state.first { it.offlineFolder != null }
                             }.offlineFolder!!)
-                            check(firstRoot.parent == firstFolder)
+                            check(firstRoot == firstFolder.resolve("ToneShelf-Offline"))
                             Files.write(firstRoot.resolve("${"0".repeat(64)}.wav"), wav)
                             model.downloadServerPlaylist(id)
                             withTimeout(10_000) {

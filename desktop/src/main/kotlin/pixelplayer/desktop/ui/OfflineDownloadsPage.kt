@@ -25,6 +25,7 @@ import pixelplayer.desktop.library.displayTitle
 import java.text.NumberFormat
 import java.nio.file.Path
 import javax.swing.JFileChooser
+import kotlinx.coroutines.launch
 
 internal val LocalDownloadedPaths = compositionLocalOf<Set<String>> { emptySet() }
 
@@ -50,11 +51,11 @@ internal fun DownloadedBadge() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DownloadTooltip(label: String, content: @Composable () -> Unit) {
+internal fun DownloadTooltip(label: String, state: TooltipState = rememberTooltipState(), content: @Composable () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
+        state = state,
         content = content,
     )
 }
@@ -100,11 +101,16 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
         }
         item {
             SettingsCard(tr("Папки загрузок")) {
-                DownloadLocationRow(tr("Музыкальный сервер"), state.offlineFolder, true) { model.setServerDownloadFolder(it) }
+                DownloadLocationRow(
+                    tr("Музыкальный сервер"), tr("Треки и плейлисты, скачанные с Navidrome или Jellyfin."),
+                    state.offlineFolder, true,
+                ) { model.setServerDownloadFolder(it) }
                 HorizontalDivider(color = colors.outlineVariant)
-                DownloadLocationRow("Soulseek", state.soulseekDownloadFolder, soulseek == null, model::setSoulseekDownloadFolder)
+                DownloadLocationRow("Soulseek", tr("Файлы, скачанные из поиска Soulseek."),
+                    state.soulseekDownloadFolder, soulseek == null, model::setSoulseekDownloadFolder)
                 HorizontalDivider(color = colors.outlineVariant)
-                DownloadLocationRow("JioSaavn", state.jioSaavnDownloadFolder, jioSaavn == null, model::setJioSaavnDownloadFolder)
+                DownloadLocationRow("JioSaavn", tr("Треки, скачанные из поиска JioSaavn."),
+                    state.jioSaavnDownloadFolder, jioSaavn == null, model::setJioSaavnDownloadFolder)
             }
         }
         item {
@@ -119,8 +125,11 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DownloadLocationRow(source: String, folder: String?, enabled: Boolean, change: (Path?) -> Unit) {
+private fun DownloadLocationRow(source: String, hint: String, folder: String?, enabled: Boolean, change: (Path?) -> Unit) {
+    val tooltip = rememberTooltipState()
+    val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.weight(1f).clip(SoftCorner).clickable(enabled = enabled, onClickLabel = tr("Выбрать папку")) {
@@ -130,7 +139,14 @@ private fun DownloadLocationRow(source: String, folder: String?, enabled: Boolea
         ) {
             PixelIcon(Glyph.Folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
-                Text(source, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(source, style = MaterialTheme.typography.titleSmall)
+                    DownloadTooltip(hint, tooltip) {
+                        IconButton(onClick = { scope.launch { tooltip.show() } }, modifier = Modifier.size(24.dp)) {
+                            PixelIcon(Glyph.Info, hint, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 Text(folder ?: tr("Выбрать папку"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
