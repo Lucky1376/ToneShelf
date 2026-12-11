@@ -150,6 +150,12 @@ internal fun PixelPlayerApp(
         push(PageEntry(Page.Library, "library-" + nextRoute++, destination, playerOnly))
         playerOnly = false
     }
+    fun openDownloads() {
+        settingsStart = SettingsSection.OFFLINE
+        settingsReset++
+        if (page.page != Page.Settings) push(PageEntry(Page.Settings, "offline-" + nextRoute++))
+        playerOnly = false
+    }
     fun back() {
         if (fullscreen) {
             onExitFullscreen()
@@ -193,6 +199,7 @@ internal fun PixelPlayerApp(
     CompositionLocalProvider(
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
+        LocalDownloadedPaths provides state.downloadedPaths,
         LocalPixelMotion provides (animated && startupPrepared),
     ) {
         if (fullscreen || startupFullscreen) {
@@ -281,10 +288,11 @@ internal fun PixelPlayerApp(
                                             Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it }, openLibrary = ::openLibrary)
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary,
                                                 autofocus = startupPrepared)
-                                            Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
+                                            Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back, ::openDownloads)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
-                                                resetKey = settingsReset, initialSection = settingsStart)
+                                                resetKey = settingsReset, initialSection = settingsStart,
+                                                openOfflinePlaylist = { openLibrary(LibraryDestination.OfflinePlaylist(it)) })
                                         }
                                     }
                                 }

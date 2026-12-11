@@ -413,10 +413,19 @@ class MusicServerTest {
                             val complete = withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.tracks.size == 2 }
                             }
-                            check(complete.error == null && complete.serverPlaylistDownload == null)
+                            check(complete.error == null && complete.offlineTransfers.isEmpty())
                             check(requests.toList() == listOf("b", "a", "b"))
+                            val playlist = complete.offlinePlaylists.single()
+                            check(playlist.tracks.size == 3 && playlist.tracks.first() == playlist.tracks.last())
+                            check(connected.serverTracks.all { it.path in complete.downloadedPaths })
                             model.disconnectServer()
                             withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        }
+                        PlayerModel(directory).use { offline ->
+                            withTimeout(10_000) { offline.startupReady.first { it } }
+                            val state = offline.state.value
+                            check(state.serverLabel == null && state.offlineFiles.size == 2)
+                            check(state.offlinePlaylists.single().tracks.size == 3)
                         }
                     }
                 }

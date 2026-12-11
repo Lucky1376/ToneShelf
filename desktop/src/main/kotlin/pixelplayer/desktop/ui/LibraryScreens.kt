@@ -248,6 +248,7 @@ internal sealed interface LibraryDestination {
     data class Artist(val key: String) : LibraryDestination
     data class Playlist(val id: Long) : LibraryDestination
     data class ServerPlaylist(val id: String) : LibraryDestination
+    data class OfflinePlaylist(val id: String) : LibraryDestination
     data class Group(val tab: LibraryTab, val key: String) : LibraryDestination
 }
 
@@ -266,11 +267,13 @@ internal fun LibraryPage(
     destination: LibraryDestination,
     onOpen: (LibraryDestination) -> Unit,
     onBack: () -> Unit,
+    openDownloads: () -> Unit = {},
 ) {
     var showName by remember { mutableStateOf(false) }
     var showAi by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<Long?>(null) }
+    var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val library = state.tracks
     val tabs = if (state.serverLabel == null) LibraryTab.entries.filterNot { it == LibraryTab.Server } else LibraryTab.entries
     val colors = MaterialTheme.colorScheme
@@ -343,28 +346,73 @@ internal fun LibraryPage(
             is LibraryDestination.ServerPlaylist -> {
                 val playlist = state.serverPlaylists.firstOrNull { it.id == destination.id }
                 if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
-                else TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
-                    playPlaylist = { model.playCollection(playlist.tracks, shuffle = it) }) {
-                    val progress = state.serverPlaylistDownload?.takeIf { it.playlistId == playlist.id }
-                    if (progress != null) {
-                        Text(tr("Загрузка треков · {0}/{1}", progress.finished, progress.total),
-                            style = MaterialTheme.typography.labelMedium)
+                else {
+                    val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
+                    val ready = playlist.tracks.count { it.path in state.downloadedPaths }
+                    val total = playlist.tracks.size
+                    val complete = saved != null && ready == total
+                    val action = when {
+                        complete -> tr("Обновить загрузку")
+                        saved != null -> tr("Доскачать")
+                        else -> tr("Скачать плейлист")
                     }
-                    var showActions by remember(playlist.id) { mutableStateOf(false) }
-                    Box {
-                        ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
-                        PlayerMenu(showActions, { showActions = false }) {
-                            PlayerMenuItem(
-                                text = { Text(tr("Скачать все треки")) },
-                                leadingIcon = { PixelIcon(Glyph.Download, null) },
-                                enabled = playlist.tracks.isNotEmpty() && !state.serverBusy,
-                                onClick = {
+                    TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
+                        playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
+                        keepOccurrences = true,
+                        playlistActions = {
+                            FilledTonalButton(enabled = total > 0, onClick = { model.downloadServerPlaylist(playlist.id) }) {
+                                PixelIcon(Glyph.Download, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (complete) tr("Скачано") else action)
+                            }
+                            if (saved != null && !complete) {
+                                Text(tr("{0} из {1}", ready, total), style = MaterialTheme.typography.labelMedium)
+                                if (total > 0) LinearProgressIndicator({ ready.toFloat() / total }, Modifier.fillMaxWidth())
+                            }
+                        },
+                    ) {
+                        var showActions by remember(playlist.id) { mutableStateOf(false) }
+                        Box {
+                            ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
+                            PlayerMenu(showActions, { showActions = false }) {
+                                PlayerMenuItem(text = { Text(action) }, enabled = total > 0, onClick = {
                                     showActions = false
                                     model.downloadServerPlaylist(playlist.id)
-                                },
-                            )
+                                })
+                                PlayerMenuItem(text = { Text(tr("Скачанное и офлайн")) }, onClick = {
+                                    showActions = false
+                                    openDownloads()
+                                })
+                            }
                         }
                     }
+                }
+            }
+            is LibraryDestination.OfflinePlaylist -> {
+                val playlist = state.offlinePlaylists.firstOrNull { it.id == destination.id }
+                if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
+                else {
+                    var confirm by remember(playlist.id) { mutableStateOf(false) }
+                    TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
+                        playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
+                        keepOccurrences = true,
+                        playlistActions = {
+                            Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
+                        },
+                    ) {
+                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { confirm = true }
+                    }
+                    if (confirm) AlertDialog(
+                        onDismissRequest = { confirm = false },
+                        title = { Text(tr("Удалить загрузку")) },
+                        text = { Text(tr("Удалить сохранённый плейлист «{0}»?", playlist.name)) },
+                        confirmButton = { TextButton(onClick = {
+                            confirm = false
+                            model.removeOfflinePlaylist(playlist.id)
+                            onBack()
+                        }) { Text(tr("Удалить")) } },
+                        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Отмена")) } },
+                    )
                 }
             }
             is LibraryDestination.Section -> Unit
@@ -425,7 +473,9 @@ internal fun LibraryPage(
         }
         when (tab) {
             LibraryTab.Playlists -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = downloadedOnly, onClick = { downloadedOnly = !downloadedOnly },
+                        label = { Text(tr("Скачанные")) })
                     FilledTonalButton(onClick = { renameId = null; name = ""; showName = true }) {
                         PixelIcon(Glyph.PlaylistAdd, null, Modifier.size(19.dp))
                         Spacer(Modifier.width(8.dp))
@@ -448,7 +498,23 @@ internal fun LibraryPage(
                         sort, descending, title = { it.name }, count = { it.tracks.size },
                     )
                 }
-                if (entries.isEmpty() && serverEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
+                val downloadedEntries = state.offlinePlaylists.filter { matcher.matches(it.name) }.sortedForDisplay(
+                    sort, descending, title = { it.name }, count = { it.tracks.size },
+                )
+                if (downloadedOnly) {
+                    if (downloadedEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Скачанные плейлисты"),
+                        tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Playlist)
+                    else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
+                        items(downloadedEntries, key = { "offline:${it.id}" }) { list ->
+                            PlaylistCard(list.name, list.total, list.tracks, model,
+                                open = { onOpen(LibraryDestination.OfflinePlaylist(list.id)) },
+                                play = { model.playOfflinePlaylist(list.tracks) },
+                                shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
+                                source = tr("{0} из {1}", list.tracks.size, list.total),
+                            )
+                        }
+                    }
+                } else if (entries.isEmpty() && serverEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
                 else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
                     items(entries, key = { it.id }) { list ->
                         val tracks by produceState(emptyList<Track>(), model, list, state.tracks, state.serverTracks) {
@@ -465,7 +531,8 @@ internal fun LibraryPage(
                             open = { onOpen(LibraryDestination.ServerPlaylist(list.id)) },
                             play = { model.playCollection(list.tracks) },
                             shuffle = { model.playCollection(list.tracks, shuffle = true) },
-                            source = state.serverLabel,
+                            source = if (list.tracks.isNotEmpty() && list.tracks.all { it.path in state.downloadedPaths }) tr("Скачано")
+                            else state.serverLabel,
                         )
                     }
                 }
@@ -736,6 +803,8 @@ private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridStat
 private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
     remove: ((Track) -> Unit)? = null, playPlaylist: ((Boolean) -> Unit)? = null,
+    keepOccurrences: Boolean = false,
+    playlistActions: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -765,6 +834,7 @@ private fun TrackGroup(
                     if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) })
+                    playlistActions()
                 }
             }
         }
@@ -772,7 +842,8 @@ private fun TrackGroup(
             listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
             resetScroll = { scroll.requestScrollToItem(0) })
         if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
-        else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove)
+        else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove,
+            keepOccurrences = keepOccurrences)
     }
 }
 
@@ -1183,6 +1254,7 @@ internal fun TrackList(
     remote: Boolean = false,
     scroll: LazyListState = rememberLazyListState(),
     remove: ((Track) -> Unit)? = null,
+    keepOccurrences: Boolean = false,
 ) {
     if (tracks.isEmpty()) {
         Hint(tr("Нет треков"), tr("Треки появятся здесь после добавления."))
@@ -1196,7 +1268,10 @@ internal fun TrackList(
     }
     LazyColumn(modifier.fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         itemsIndexed(tracks, key = { index, track -> track.path + "#" + index }) { index, track ->
-            TrackRow(track, state, model, { model.play(track, tracks) }, edit, leading = index + 1,
+            TrackRow(track, state, model, {
+                if (keepOccurrences) model.playOfflinePlaylist(tracks, index = index)
+                else model.play(track, tracks)
+            }, edit, leading = index + 1,
                 remote = remote || track.path in remotePaths, remove = remove?.let { { it(track) } })
         }
     }
@@ -1224,8 +1299,11 @@ internal fun TrackRow(
         }
         Cover(rememberArtwork(model, track), Modifier.size(44.dp), track = track)
         Column(Modifier.weight(1f)) {
-            Text(track.displayTitle(), style = MaterialTheme.typography.titleMedium, color = if (current) colors.onPrimaryContainer else colors.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(track.displayTitle(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                    color = if (current) colors.onPrimaryContainer else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TrackDownloadBadge(track)
+            }
             Text(track.displayArtist(), style = MaterialTheme.typography.bodySmall,
                 color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1242,7 +1320,9 @@ internal fun TrackRow(
                     model.toggleFavorite(track)
                 })
                 if (!remote) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
-                if (remote) PlayerMenuItem(text = { Text(tr("Скачать для офлайн")) }, enabled = !state.serverBusy,
+                if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
+                    onClick = { menu = false; model.removeOfflineTrack(track) })
+                else if (remote) PlayerMenuItem(text = { Text(tr("Скачать трек")) },
                     onClick = { menu = false; model.download(track) })
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })

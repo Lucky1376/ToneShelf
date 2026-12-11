@@ -779,3 +779,30 @@ Soulseek отклонил вход. Проверь имя пользовател
 Разработчики	Developers	开发者
 Демонстрационное обновление	Demo update	演示更新
 Показать больше	Show more	显示更多
+Скачать трек	Download track	下载曲目
+Скачать плейлист	Download playlist	下载歌单
+Скачанное и офлайн	Downloads and offline	下载与离线
+Загрузки, сохранённые плейлисты и место на диске	Downloads, saved playlists and disk usage	下载、已保存的歌单和磁盘用量
+Скачано	Downloaded	已下载
+Скачано · {0}	Downloaded · {0}	已下载 · {0}
+Занято на диске · {0}	On disk · {0}	磁盘占用 · {0}
+Загрузки	Downloads	下载
+Ожидает подключения	Waiting for connection	等待连接
+Скачивается	Downloading	正在下载
+В очереди	In queue	排队中
+{0} из {1}	{0} of {1}	{0} / {1}
+Отменить загрузку	Cancel download	取消下载
+Поиск по скачанному	Search downloads	搜索下载
+Скачанные плейлисты	Downloaded playlists	已下载的歌单
+Скачанные треки	Downloaded tracks	已下载的曲目
+Скачанные	Downloaded	已下载
+Доскачать	Download remaining tracks	下载剩余曲目
+Обновить загрузку	Update download	更新下载
+Удалить загрузку	Remove download	移除下载
+Удалить скачанный файл «{0}»?	Remove downloaded file “{0}”?	移除下载的文件“{0}”？
+Удалить сохранённый плейлист «{0}»?	Remove saved playlist “{0}”?	移除已保存的歌单“{0}”？
+Скачай трек или плейлист с музыкального сервера.	Download a track or playlist from your music server.	从音乐服务器下载曲目或歌单。
+Трек больше не найден на сервере.	The track is no longer available on the server.	服务器上已找不到此曲目。
+Не удалось скачать трек.	Could not download the track.	无法下载曲目。
+{0} МиБ	{0} MiB	{0} MiB
+{0} ГиБ	{0} GiB	{0} GiB

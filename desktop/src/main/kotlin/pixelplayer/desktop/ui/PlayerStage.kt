@@ -285,8 +285,12 @@ internal fun TrackLabel(
         else -> { { chooser = true } }
     }
     Column(modifier) {
-        Text(track.displayTitle(), style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(track.displayTitle(), Modifier.weight(1f, fill = false),
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TrackDownloadBadge(track)
+        }
         Box {
             Text(track.displayArtist(), Modifier.clip(RoundedCornerShape(8.dp))
                 .playerLink(if (artists.size > 1) tr("Выбрать исполнителя") else tr("Открыть исполнителя"), click)

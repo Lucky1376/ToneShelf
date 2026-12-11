@@ -242,6 +242,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                             Text(track.displayTitle(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.displayArtist(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        TrackDownloadBadge(track)
                     }
                     Box(
                         Modifier.size(gripWidth, gripHeight).clip(CircleShape)

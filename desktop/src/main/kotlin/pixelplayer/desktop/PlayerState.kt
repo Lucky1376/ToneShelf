@@ -10,6 +10,9 @@ import pixelplayer.desktop.library.ListeningDay
 import pixelplayer.desktop.online.MusicBrainzMatch
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
+import pixelplayer.desktop.online.OfflineFile
+import pixelplayer.desktop.online.OfflinePlaylist
+import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
@@ -39,7 +42,10 @@ data class PlayerState(
     val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
     val serverBusy: Boolean = false,
-    val serverPlaylistDownload: ServerPlaylistDownload? = null,
+    val offlineFiles: List<OfflineFile> = emptyList(),
+    val offlinePlaylists: List<OfflinePlaylist> = emptyList(),
+    val offlineTransfers: List<OfflineTransfer> = emptyList(),
+    val downloadedPaths: Set<String> = emptySet(),
     val navidromeRemembered: Boolean = false,
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
@@ -81,9 +87,7 @@ data class PlayerState(
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
 }
 
-data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>)
-
-data class ServerPlaylistDownload(val playlistId: String, val finished: Int, val total: Int)
+data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>, val offlineId: String)
 
 data class SongFileInfo(
     val codec: String,
