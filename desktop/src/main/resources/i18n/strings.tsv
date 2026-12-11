@@ -850,3 +850,6 @@ MP3 · до {0} кбит/с	MP3 · up to {0} kbit/s	MP3 · 最高 {0} kbit/s
 Сервер не предоставил MP3 выбранного качества	The server did not provide an MP3 at the selected quality	服务器未提供所选音质的 MP3
 Обновление серверной медиатеки	Updating server library	正在更新服务器媒体库
 Повторить обновление серверной медиатеки	Retry server library update	重试更新服务器媒体库
+офлайн	offline	离线
+очередь	queue	队列
+скачать	download	下载

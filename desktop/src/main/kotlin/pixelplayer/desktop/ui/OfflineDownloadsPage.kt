@@ -177,12 +177,24 @@ private fun DownloadLocationRow(source: String, hint: String, folder: String?, e
     }
 }
 
-private enum class DownloadView(val title: String, val icon: Glyph) {
-    Tracks("Треки", Glyph.Music), Playlists("Плейлисты", Glyph.Playlist), Queue("Очередь", Glyph.Queue),
+private enum class DownloadView(val icon: Glyph) {
+    Tracks(Glyph.Music), Playlists(Glyph.Playlist), Queue(Glyph.Queue);
+
+    val title get() = when (this) {
+        Tracks -> tr("Треки")
+        Playlists -> tr("Плейлисты")
+        Queue -> tr("Очередь")
+    }
 }
 
-private enum class DownloadSort(val title: String) {
-    Recent("Сначала новые"), Name("Название"), Size("Размер файла"),
+private enum class DownloadSort {
+    Recent, Name, Size;
+
+    val title get() = when (this) {
+        Recent -> tr("Сначала новые")
+        Name -> tr("Название")
+        Size -> tr("Размер файла")
+    }
 }
 
 @Composable
@@ -239,7 +251,7 @@ internal fun OfflineDownloadsPage(
                 },
                     shape = SegmentedButtonDefaults.itemShape(index, DownloadView.entries.size),
                     icon = { PixelIcon(option.icon, null, Modifier.size(16.dp)) },
-                ) { Text(tr(option.title), maxLines = 1) }
+                ) { Text(option.title, maxLines = 1) }
             }
         }
         if (view != DownloadView.Queue) {
@@ -253,10 +265,10 @@ internal fun OfflineDownloadsPage(
                     modifier = Modifier.weight(1f), shape = CircleShape,
                 )
                 if (view == DownloadView.Tracks) Box {
-                    FilledTonalButton(onClick = { sortMenu = true }) { Text(tr(sort.title), maxLines = 1) }
+                    FilledTonalButton(onClick = { sortMenu = true }) { Text(sort.title, maxLines = 1) }
                     PlayerMenu(sortMenu, { sortMenu = false }) {
                         DownloadSort.entries.forEach { option ->
-                            PlayerMenuItem(text = { Text(tr(option.title)) }, chosen = option == sort, onClick = {
+                            PlayerMenuItem(text = { Text(option.title) }, chosen = option == sort, onClick = {
                                 sortMenu = false
                                 if (sort != option) {
                                     sort = option
