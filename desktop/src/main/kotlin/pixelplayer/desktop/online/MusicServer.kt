@@ -12,6 +12,8 @@ import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.ByteBuffer
+import java.nio.channels.SeekableByteChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.DirectoryIteratorException
@@ -27,13 +29,20 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import org.jaudiotagger.audio.mp3.MP3File
 import pixelplayer.desktop.BuildInfo
+import pixelplayer.desktop.DownloadQuality
 
 enum class ServerKind { SUBSONIC, JELLYFIN }
 
@@ -54,14 +63,15 @@ class RemoteTrack internal constructor(
     internal val localKey get() = "pixelplayer:server-track:$downloadKey"
 }
 
-internal data class RemotePlaylist(val id: String, val name: String, val trackIds: List<String>)
-
 /** A user-initiated session. Online URLs and credentials are only valid for this session. */
 class MusicServer private constructor(
     private val backend: ServerBackend,
     internal val downloadNamespace: String,
 ) : AutoCloseable {
-    private data class MediaRoute(val endpoint: Endpoint, val artwork: Boolean)
+    internal val kind get() = if (backend is SubsonicBackend) ServerKind.SUBSONIC else ServerKind.JELLYFIN
+    private data class MediaRoute(val endpoint: () -> Endpoint, val artwork: Boolean, val cacheKey: String?, val contentType: String)
+
+    @Volatile internal var playbackCache: PlaybackCache? = null
 
     private val closed = AtomicBoolean()
     private val routes = ConcurrentHashMap<String, MediaRoute>()
@@ -73,12 +83,28 @@ class MusicServer private constructor(
         start()
     }
 
-    fun tracks(): List<RemoteTrack> {
+    fun tracks(): List<RemoteTrack> = tracks(catalogTracks())
+
+    private fun catalogTracks(): List<ServerTrackMetadata> {
         checkOpen()
-        return backend.catalog().map { entry ->
+        backend.authenticate()
+        return backend.catalog()
+    }
+
+    internal fun catalog(): ServerCatalog = ServerCatalog(downloadNamespace, catalogTracks(), playlists())
+
+    internal fun tracks(catalog: ServerCatalog): List<RemoteTrack> {
+        require(catalog.namespace == downloadNamespace)
+        return tracks(catalog.tracks)
+    }
+
+    private fun tracks(entries: List<ServerTrackMetadata>): List<RemoteTrack> {
+        checkOpen()
+        return entries.map { entry ->
+            val downloadKey = sha256("$downloadNamespace\n${entry.id}")
             RemoteTrack(
                 id = entry.id,
-                downloadKey = sha256("$downloadNamespace\n${entry.id}"),
+                downloadKey = downloadKey,
                 title = entry.title,
                 artist = entry.artist,
                 album = entry.album,
@@ -87,20 +113,29 @@ class MusicServer private constructor(
                 disc = entry.disc,
                 number = entry.number,
                 format = entry.format,
-                streamUrl = mediaUrl(entry.id, backend.stream(entry.id), artwork = false),
-                artworkUrl = entry.coverId?.let { mediaUrl(it, backend.artwork(it), artwork = true) },
+                streamUrl = mediaUrl(entry.id, { backend.stream(entry.id) }, artwork = false, cacheKey = downloadKey, format = entry.format),
+                artworkUrl = entry.coverId?.let { mediaUrl(it, { backend.artwork(it) }, artwork = true) },
             )
         }
     }
 
     internal fun playlists(): List<RemotePlaylist> {
         checkOpen()
+        backend.authenticate()
         return backend.playlists()
     }
 
     /** Reuses completed files across sessions and never exposes a partially downloaded track. */
+    fun download(track: RemoteTrack, directory: Path, progress: (Long, Long) -> Unit = { _, _ -> }): Path =
+        download(track, directory, DownloadQuality.ORIGINAL, progress)
+
     @Synchronized
-    fun download(track: RemoteTrack, directory: Path, progress: (Long, Long) -> Unit = { _, _ -> }): Path {
+    fun download(
+        track: RemoteTrack,
+        directory: Path,
+        quality: DownloadQuality,
+        progress: (Long, Long) -> Unit = { _, _ -> },
+    ): Path {
         checkOpen()
         val ownRoute = routeKeys[track.id to false]
         require(ownRoute != null && track.streamUrl == loopbackUrl(ownRoute)) {
@@ -108,20 +143,26 @@ class MusicServer private constructor(
         }
         Files.createDirectories(directory)
         downloadedFile(track, directory)?.let { return it }
-        val extension = audioExtension(track.format.substringBefore(','))
+        val sourceExtension = audioExtension(track.format.substringBefore(','))
+        val subsonic = backend as? SubsonicBackend
+        val bitrate = quality.bitrateKbps.takeIf { subsonic != null }
         val partial = Files.createTempFile(directory, ".downloading-", ".part")
         try {
-            val response = send(backend.download(track.id))
-            val fileExtension = extension
-                ?: AUDIO_CONTENT_TYPES[contentType(response)]
-                ?: response.headers().firstValue("Content-Disposition").orElse("").let { disposition ->
-                    ENDING_FILE_EXTENSION.find(disposition)?.groupValues?.get(1)?.let(::audioExtension)
-                }
-            response.body().use { body ->
+            val response = send(backend.download(track.id, bitrate))
+            val responseExtension = AUDIO_CONTENT_TYPES[contentType(response)]
+            val fileExtension = response.body().use { body ->
                 if (response.statusCode() != 200 || !isMediaType(response, artwork = false)) {
                     throw IOException(tr("Не удалось скачать композицию (HTTP {0})", response.statusCode()))
                 }
-                if (fileExtension == null) throw IOException(tr("Сервер не указал формат аудиофайла"))
+                if (bitrate != null && responseExtension != null && responseExtension != "mp3") {
+                    throw IOException(tr("Сервер не предоставил MP3 выбранного качества"))
+                }
+                val extension = if (bitrate != null) "mp3" else sourceExtension
+                    ?: responseExtension
+                    ?: response.headers().firstValue("Content-Disposition").orElse("").let { disposition ->
+                        ENDING_FILE_EXTENSION.find(disposition)?.groupValues?.get(1)?.let(::audioExtension)
+                    }
+                    ?: throw IOException(tr("Сервер не указал формат аудиофайла"))
                 val declaredLength = response.headers().firstValueAsLong("Content-Length").orElse(-1)
                 val count = Files.newOutputStream(partial).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -139,6 +180,21 @@ class MusicServer private constructor(
                 if (count == 0L || declaredLength >= 0 && count != declaredLength) {
                     throw IOException(tr("Сервер прислал неполный файл"))
                 }
+                extension
+            }
+            if (bitrate != null) {
+                val header = runCatching { MP3File(partial.toFile(), 0, true).getMP3AudioHeader() }.getOrNull()
+                if (header?.mpegLayer != "Layer 3" || header.bitRateAsNumber !in 1L..bitrate.toLong()) {
+                    throw IOException(tr("Сервер не предоставил MP3 выбранного качества"))
+                }
+                // Cached transcodes can support byte ranges, just like original files.
+                val canBeOriginal = sourceExtension == null || sourceExtension == "mp3"
+                if (canBeOriginal &&
+                    !response.headers().firstValue("Accept-Ranges").orElse("").equals("none", ignoreCase = true) &&
+                    subsonic?.originalSize(track.id)?.let { it != Files.size(partial) } != true
+                ) {
+                    throw IOException(tr("Сервер не предоставил MP3 выбранного качества"))
+                }
             }
             val destination = directory.resolve("${track.downloadKey}.$fileExtension")
             replaceFile(partial, destination)
@@ -148,9 +204,11 @@ class MusicServer private constructor(
         }
     }
 
-    private fun mediaUrl(id: String, endpoint: Endpoint, artwork: Boolean): String {
+    private fun mediaUrl(id: String, endpoint: () -> Endpoint, artwork: Boolean, cacheKey: String? = null, format: String = ""): String {
         val key = routeKeys.computeIfAbsent(id to artwork) { UUID.randomUUID().toString() }
-        routes[key] = MediaRoute(endpoint, artwork)
+        val extension = audioExtension(format.substringBefore(','))
+        val type = AUDIO_CONTENT_TYPES.entries.firstOrNull { it.value == extension }?.key ?: "application/octet-stream"
+        routes[key] = MediaRoute(endpoint, artwork, cacheKey, type)
         return loopbackUrl(key)
     }
 
@@ -172,8 +230,20 @@ class MusicServer private constructor(
             exchange.sendResponseHeaders(416, -1)
             return
         }
+        val cache = playbackCache
+        val cacheKey = route.cacheKey
+        if (cache != null && cacheKey != null) {
+            try {
+                cache.open(cacheKey)?.use { channel ->
+                    if (serveCached(exchange, channel, range, route.contentType)) return
+                }
+            } catch (_: IOException) {
+                // The decoder may close this request while switching tracks.
+                return
+            }
+        }
         val response = try {
-            send(route.endpoint, method, range)
+            send(route.endpoint(), method, range)
         } catch (_: IOException) {
             exchange.sendResponseHeaders(502, -1)
             return
@@ -191,19 +261,97 @@ class MusicServer private constructor(
             exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
             exchange.responseHeaders.set("Cache-Control", "no-store")
             for (name in MEDIA_HEADERS) copyResponseHeader(response, exchange, name)
-            val length = response.headers().firstValueAsLong("Content-Length").orElse(0)
+            val length = response.headers().firstValueAsLong("Content-Length").orElse(-1)
             if (method == "HEAD") {
                 copyResponseHeader(response, exchange, "Content-Length")
                 exchange.sendResponseHeaders(status, -1)
             } else {
-                exchange.sendResponseHeaders(status, length)
+                exchange.sendResponseHeaders(status, length.coerceAtLeast(0))
+                val completeLength = if (cache != null && cacheKey != null) fullResponseLength(response, length) else null
                 try {
-                    exchange.responseBody.use { body.transferTo(it) }
+                    val pending = if (completeLength != null && cacheKey != null) cache?.begin(cacheKey, completeLength) else null
+                    pending.use {
+                        exchange.responseBody.use { output ->
+                            if (pending == null) {
+                                body.transferTo(output)
+                            } else {
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val count = body.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                    pending.append(buffer, count)
+                                }
+                            }
+                        }
+                        pending?.commit()
+                    }
                 } catch (_: IOException) {
                     // Seeking and advancing a track can close the decoder's current request.
                 }
             }
         }
+    }
+
+    private fun fullResponseLength(response: HttpResponse<InputStream>, length: Long): Long? {
+        val headers = response.headers()
+        val encoding = headers.firstValue("Content-Encoding").orElse("identity")
+        if (!encoding.equals("identity", ignoreCase = true)) return null
+        val contentRange = headers.firstValue("Content-Range").orElse(null)
+        if (response.statusCode() == 200) {
+            if (contentRange != null) return null
+            // A close-delimited HTTP/1.x response cannot distinguish EOF from a dropped connection.
+            if (length < 0 && response.version() == HttpClient.Version.HTTP_1_1 &&
+                !headers.firstValue("Transfer-Encoding").orElse("").equals("chunked", ignoreCase = true)
+            ) return null
+            return length
+        }
+        val match = COMPLETE_RANGE.matchEntire(contentRange ?: return null) ?: return null
+        val end = match.groupValues[1].toLongOrNull() ?: return null
+        val total = match.groupValues[2].toLongOrNull() ?: return null
+        return total.takeIf { end == it - 1 && (length < 0 || length == it) }
+    }
+
+    private fun serveCached(exchange: HttpExchange, input: SeekableByteChannel, range: String?, contentType: String): Boolean {
+        val size = try { input.size() } catch (_: IOException) { return false }
+        if (size == 0L) return false
+        val startText = range?.substringAfter("bytes=")?.substringBefore('-').orEmpty()
+        val endText = range?.substringAfter('-').orEmpty()
+        val endNumber = endText.toLongOrNull()
+        val start = when {
+            range == null -> 0
+            startText.isEmpty() -> if (endNumber == null || endNumber == 0L) size else (size - endNumber).coerceAtLeast(0)
+            else -> startText.toLongOrNull() ?: size
+        }
+        val end = if (startText.isEmpty()) size - 1 else (endNumber ?: Long.MAX_VALUE).coerceAtMost(size - 1)
+        if (start > end) {
+            exchange.responseHeaders.set("Content-Range", "bytes */$size")
+            exchange.sendResponseHeaders(416, -1)
+            return true
+        }
+        try { input.position(start) } catch (_: IOException) { return false }
+        val length = end - start + 1
+        val head = exchange.requestMethod == "HEAD"
+        exchange.responseHeaders.set("Content-Type", contentType)
+        exchange.responseHeaders.set("Accept-Ranges", "bytes")
+        exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        if (range != null) exchange.responseHeaders.set("Content-Range", "bytes $start-$end/$size")
+        if (head) exchange.responseHeaders.set("Content-Length", length.toString())
+        exchange.sendResponseHeaders(if (range == null) 200 else 206, if (head) -1 else length)
+        if (!head) exchange.responseBody.use { output ->
+            val buffer = ByteBuffer.allocate(64 * 1024)
+            var remaining = length
+            while (remaining > 0) {
+                buffer.clear()
+                buffer.limit(minOf(remaining, buffer.capacity().toLong()).toInt())
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer.array(), 0, count)
+                remaining -= count
+            }
+        }
+        return true
     }
 
     private fun checkOpen() = check(!closed.get()) { tr("Подключение закрыто") }
@@ -250,13 +398,20 @@ class MusicServer private constructor(
             require(username.isNotBlank()) { tr("Укажи имя пользователя") }
             val origin = serverBase(baseUrl)
             val backend = when (kind) {
-                ServerKind.SUBSONIC -> SubsonicBackend.connect(origin, username, password)
+                ServerKind.SUBSONIC -> SubsonicBackend(origin, username, password).apply { authenticate() }
                 ServerKind.JELLYFIN -> JellyfinBackend.connect(origin, username, password)
             }
             return MusicServer(backend, sha256("$kind\n$origin\n$username"))
         }
 
+        internal fun prepareSubsonic(baseUrl: String, username: String, password: String): MusicServer {
+            require(username.isNotBlank()) { tr("Укажи имя пользователя") }
+            val origin = serverBase(baseUrl)
+            return MusicServer(SubsonicBackend(origin, username, password), sha256("${ServerKind.SUBSONIC}\n$origin\n$username"))
+        }
+
         private val RANGE = Regex("bytes=[0-9]{0,20}-[0-9]{0,20}")
+        private val COMPLETE_RANGE = Regex("bytes 0-([0-9]+)/([0-9]+)", RegexOption.IGNORE_CASE)
         private val MEDIA_HEADERS = listOf("Content-Type", "Content-Range", "Accept-Ranges")
         private val AUDIO_SUFFIXES = setOf("mp3", "m4a", "aac", "wav", "flac", "alac", "aiff", "aif", "ogg", "oga", "opus", "webm", "wma", "ape", "m4b", "dsf", "dff")
         private val AUDIO_CONTENT_TYPES = mapOf(
@@ -289,31 +444,24 @@ class MusicServer private constructor(
     }
 }
 
-private data class Entry(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val album: String,
-    val genre: String,
-    val durationMs: Long,
-    val disc: Int,
-    val number: Int,
-    val format: String,
-    val coverId: String?,
-)
-
 private interface ServerBackend {
-    fun catalog(): List<Entry>
+    fun authenticate() = Unit
+    fun catalog(): List<ServerTrackMetadata>
     fun playlists(): List<RemotePlaylist> = emptyList()
     fun stream(id: String): Endpoint
     fun artwork(id: String): Endpoint
-    fun download(id: String): Endpoint
+    fun download(id: String, bitrate: Int?): Endpoint
 }
 
 private class SubsonicBackend(
     private val origin: URI,
-    private val auth: Map<String, String>,
+    private val username: String,
+    password: String,
 ) : ServerBackend {
+    private var pendingPassword: String? = password
+    private val salt = UUID.randomUUID().toString().replace("-", "")
+    @Volatile private var auth = mapOf("u" to username, "t" to digest("MD5", password + salt), "s" to salt)
+
     private fun endpoint(name: String, params: Map<String, String> = emptyMap()) =
         Endpoint(appendUrl(origin, "/rest/$name.view", auth + mapOf("v" to "1.16.1", "c" to CLIENT) + params))
 
@@ -326,25 +474,41 @@ private class SubsonicBackend(
         return response
     }
 
-    override fun catalog(): List<Entry> {
-        val entries = linkedMapOf<String, Entry>()
+    @Synchronized
+    override fun authenticate() {
+        val password = pendingPassword ?: return
+        try {
+            api("ping")
+        } catch (failure: SubsonicFailure) {
+            if (failure.code !in setOf(40L, 41L)) throw failure
+            auth = mapOf("u" to username, "p" to "enc:" + HEX.formatHex(password.encodeToByteArray()))
+            api("ping")
+        }
+        pendingPassword = null
+    }
+
+    override fun catalog(): List<ServerTrackMetadata> {
+        val entries = linkedMapOf<String, ServerTrackMetadata>()
         val albumIds = hashSetOf<String>()
         var offset = 0
         while (true) {
             val albums = api("getAlbumList2", mapOf("type" to "alphabeticalByName", "offset" to offset.toString(), "size" to "200"))
                 .objectAt("albumList2")?.arrayAt("album").orEmpty()
             if (albums.isEmpty()) break
-            var fresh = false
-            for (value in albums) {
-                val album = value as? JsonObject ?: continue
-                val albumId = album.stringAt("id") ?: continue
-                if (!albumIds.add(albumId)) continue
-                fresh = true
-                val detail = api("getAlbum", mapOf("id" to albumId)).objectAt("album") ?: continue
+            val fresh = albums.mapNotNull { value ->
+                val album = value as? JsonObject ?: return@mapNotNull null
+                val id = album.stringAt("id") ?: return@mapNotNull null
+                if (albumIds.add(id)) id to album.stringAt("coverArt") else null
+            }
+            if (fresh.isEmpty()) break
+            val details = readSubsonicDetails(fresh) { (id, cover) ->
+                api("getAlbum", mapOf("id" to id)).objectAt("album")?.let { it to cover }
+            }
+            for ((detail, cover) in details.filterNotNull()) {
                 for (song in detail.arrayAt("song")) {
                     val item = song as? JsonObject ?: continue
                     val id = item.stringAt("id") ?: continue
-                    entries.putIfAbsent(id, Entry(
+                    entries.putIfAbsent(id, ServerTrackMetadata(
                         id = id,
                         title = item.stringAt("title") ?: id,
                         artist = item.stringAt("artist") ?: detail.stringAt("artist").orEmpty(),
@@ -354,11 +518,10 @@ private class SubsonicBackend(
                         disc = item.indexAt("discNumber"),
                         number = item.indexAt("track"),
                         format = item.stringAt("suffix").orEmpty(),
-                        coverId = item.stringAt("coverArt") ?: detail.stringAt("coverArt") ?: album.stringAt("coverArt"),
+                        coverId = item.stringAt("coverArt") ?: detail.stringAt("coverArt") ?: cover,
                     ))
                 }
             }
-            if (!fresh) break
             offset += albums.size
         }
         return entries.values.toList()
@@ -371,40 +534,40 @@ private class SubsonicBackend(
             if (e.code == 20L || e.code == 50L) return emptyList()
             throw e
         }
-        return lists.mapNotNull { value ->
+        val summaries = lists.mapNotNull { value ->
             val list = value as? JsonObject ?: return@mapNotNull null
             val id = list.stringAt("id") ?: return@mapNotNull null
+            id to list.stringAt("name")
+        }.distinctBy { it.first }
+        return readSubsonicDetails(summaries) { (id, name) ->
             val detail = try {
                 api("getPlaylist", mapOf("id" to id)).objectAt("playlist")
             } catch (e: SubsonicFailure) {
-                if (e.code == 50L || e.code == 70L) return@mapNotNull null
+                if (e.code == 50L || e.code == 70L) return@readSubsonicDetails null
                 throw e
-            } ?: return@mapNotNull null
+            } ?: return@readSubsonicDetails null
             val tracks = detail.arrayAt("entry").mapNotNull { (it as? JsonObject)?.stringAt("id") }
-            RemotePlaylist(id, detail.stringAt("name") ?: list.stringAt("name") ?: id, tracks)
-        }.distinctBy(RemotePlaylist::id)
+            RemotePlaylist(id, detail.stringAt("name") ?: name ?: id, tracks)
+        }.filterNotNull()
     }
 
     override fun stream(id: String) = endpoint("stream", mapOf("id" to id, "format" to "raw"))
     override fun artwork(id: String) = endpoint("getCoverArt", mapOf("id" to id, "size" to "720"))
-    override fun download(id: String) = endpoint("download", mapOf("id" to id))
+    override fun download(id: String, bitrate: Int?) = endpoint(
+        "download",
+        if (bitrate == null) mapOf("id" to id, "format" to "raw")
+        else mapOf("id" to id, "format" to "mp3", "bitrate" to bitrate.toString()),
+    )
 
-    companion object {
-        fun connect(origin: URI, username: String, password: String): SubsonicBackend {
-            val salt = UUID.randomUUID().toString().replace("-", "")
-            val token = digest("MD5", password + salt)
-            val session = SubsonicBackend(origin, mapOf("u" to username, "t" to token, "s" to salt))
-            try {
-                session.api("ping")
-                return session
-            } catch (failure: SubsonicFailure) {
-                if (failure.code !in setOf(40L, 41L)) throw failure
-                val legacy = SubsonicBackend(origin, mapOf("u" to username, "p" to "enc:" + HEX.formatHex(password.encodeToByteArray())))
-                legacy.api("ping")
-                return legacy
-            }
-        }
-    }
+    fun originalSize(id: String): Long? =
+        api("getSong", mapOf("id" to id)).objectAt("song")?.longAt("size")?.takeIf { it > 0 }
+
+}
+
+private val subsonicRequests = Dispatchers.IO.limitedParallelism(6)
+
+private fun <T, R> readSubsonicDetails(items: List<T>, read: (T) -> R): List<R> = runBlocking {
+    items.map { item -> async(subsonicRequests) { runInterruptible { read(item) } } }.awaitAll()
 }
 
 private class SubsonicFailure(val code: Long?) : IOException(tr("Ошибка Subsonic (код {0})", code ?: tr("не указан")))
@@ -417,8 +580,8 @@ private class JellyfinBackend(
     private fun endpoint(path: String, params: Map<String, String> = emptyMap()) =
         Endpoint(appendUrl(origin, path, params), authorization)
 
-    override fun catalog(): List<Entry> {
-        val entries = linkedMapOf<String, Entry>()
+    override fun catalog(): List<ServerTrackMetadata> {
+        val entries = linkedMapOf<String, ServerTrackMetadata>()
         var offset = 0
         while (true) {
             val items = json(endpoint("/Items", mapOf(
@@ -439,7 +602,7 @@ private class JellyfinBackend(
                 val id = item.stringAt("Id") ?: continue
                 if (id in entries) continue
                 fresh = true
-                entries[id] = Entry(
+                entries[id] = ServerTrackMetadata(
                     id = id,
                     title = item.stringAt("Name") ?: id,
                     artist = item.names("Artists").ifBlank { item.stringAt("AlbumArtist").orEmpty() },
@@ -462,7 +625,7 @@ private class JellyfinBackend(
 
     override fun stream(id: String) = endpoint("/Audio/${segment(id)}/stream", mapOf("static" to "true"))
     override fun artwork(id: String) = endpoint("/Items/${segment(id)}/Images/Primary", mapOf("maxWidth" to "720"))
-    override fun download(id: String) = endpoint("/Items/${segment(id)}/Download")
+    override fun download(id: String, bitrate: Int?) = endpoint("/Items/${segment(id)}/Download")
 
     companion object {
         fun connect(origin: URI, username: String, password: String): JellyfinBackend {
