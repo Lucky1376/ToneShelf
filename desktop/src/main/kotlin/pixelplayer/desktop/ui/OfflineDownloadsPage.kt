@@ -193,7 +193,12 @@ internal fun OfflineDownloadsPage(
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
     val list = rememberLazyListState()
-    LaunchedEffect(view, query, sort) { list.scrollToItem(0) }
+    val updateQuery: (String) -> Unit = {
+        if (query != it) {
+            query = it
+            list.requestScrollToItem(0)
+        }
+    }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +210,12 @@ internal fun OfflineDownloadsPage(
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             DownloadView.entries.forEachIndexed { index, option ->
-                SegmentedButton(selected = view == option, onClick = { view = option },
+                SegmentedButton(selected = view == option, onClick = {
+                    if (view != option) {
+                        view = option
+                        list.requestScrollToItem(0)
+                    }
+                },
                     shape = SegmentedButtonDefaults.itemShape(index, DownloadView.entries.size),
                     icon = { PixelIcon(option.icon, null, Modifier.size(16.dp)) },
                 ) { Text(tr(option.title), maxLines = 1) }
@@ -215,10 +225,10 @@ internal fun OfflineDownloadsPage(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
+                    value = query, onValueChange = updateQuery, singleLine = true,
                     placeholder = { Text(tr("Поиск по скачанному"), maxLines = 1) },
                     leadingIcon = { PixelIcon(Glyph.Search, null) },
-                    trailingIcon = if (query.isBlank()) null else ({ ToolIcon(Glyph.Close, tr("Очистить поиск")) { query = "" } }),
+                    trailingIcon = if (query.isBlank()) null else ({ ToolIcon(Glyph.Close, tr("Очистить поиск")) { updateQuery("") } }),
                     modifier = Modifier.weight(1f), shape = CircleShape,
                 )
                 if (view == DownloadView.Tracks) Box {
@@ -227,7 +237,10 @@ internal fun OfflineDownloadsPage(
                         DownloadSort.entries.forEach { option ->
                             PlayerMenuItem(text = { Text(tr(option.title)) }, chosen = option == sort, onClick = {
                                 sortMenu = false
-                                sort = option
+                                if (sort != option) {
+                                    sort = option
+                                    list.requestScrollToItem(0)
+                                }
                             })
                         }
                     }

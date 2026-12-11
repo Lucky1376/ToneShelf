@@ -64,6 +64,7 @@ import pixelplayer.desktop.library.searchLibrary
 import pixelplayer.desktop.library.suggestHomeTracks
 import pixelplayer.desktop.online.SoulseekMatch
 import pixelplayer.desktop.online.OfflinePlaylist
+import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.AiProvider
 
@@ -276,7 +277,6 @@ internal fun LibraryPage(
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<Long?>(null) }
     var offlineToRemove by remember { mutableStateOf<OfflinePlaylist?>(null) }
-    var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val library = state.tracks
     val tabs = if (state.serverLabel == null) LibraryTab.entries.filterNot { it == LibraryTab.Server } else LibraryTab.entries
     val colors = MaterialTheme.colorScheme
@@ -396,6 +396,7 @@ internal fun LibraryPage(
     } else {
     val tab = section.tab
     sectionState.SaveableStateProvider(tab.name) {
+    var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val browsing = state.libraryBrowsing.section(tab.name)
     val query = browsing.query
     val descending = browsing.descending
@@ -450,7 +451,10 @@ internal fun LibraryPage(
         when (tab) {
             LibraryTab.Playlists -> {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = downloadedOnly, onClick = { downloadedOnly = !downloadedOnly },
+                    FilterChip(selected = downloadedOnly, onClick = {
+                        downloadedOnly = !downloadedOnly
+                        resetSectionScroll()
+                    },
                         label = { Text(tr("Скачанные")) })
                     FilledTonalButton(onClick = { renameId = null; name = ""; showName = true }) {
                         PixelIcon(Glyph.PlaylistAdd, null, Modifier.size(19.dp))
@@ -478,6 +482,9 @@ internal fun LibraryPage(
                     sort, descending, title = { it.name }, count = { it.tracks.size },
                 )
                 if (downloadedOnly) {
+                    val queuedKeys = remember(state.offlineTransfers) {
+                        state.offlineTransfers.filter { it.failure == null }.mapTo(hashSetOf(), OfflineTransfer::key)
+                    }
                     if (downloadedEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Скачанные плейлисты"),
                         tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Playlist)
                     else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
@@ -487,6 +494,11 @@ internal fun LibraryPage(
                                 play = { model.playOfflinePlaylist(list.tracks) },
                                 shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
                                 source = tr("{0} из {1}", list.tracks.size, list.total),
+                                progress = {
+                                    if (list.tracks.size < list.total && list.keys.any { it in queuedKeys }) {
+                                        PlaylistDownloadProgress(list.tracks.size, list.keys, state.offlineTransfers, showCount = false)
+                                    }
+                                },
                             ) {
                                 PlaylistOptions { close ->
                                     PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
@@ -520,6 +532,11 @@ internal fun LibraryPage(
                             play = { model.playCollection(list.tracks) },
                             shuffle = { model.playCollection(list.tracks, shuffle = true) },
                             source = if (status.complete) tr("Скачано") else state.serverLabel,
+                            progress = {
+                                if (status.saved != null && status.inQueue) {
+                                    PlaylistDownloadProgress(status.ready, list.downloadKeys, state.offlineTransfers)
+                                }
+                            },
                         ) {
                             ServerPlaylistMenu(status, { downloadPlaylist(list) }) { offlineToRemove = it }
                         }
@@ -609,13 +626,22 @@ internal fun LibraryPage(
                 }
             }
             else -> {
-                val tracks = remember(library, state.serverTracks, state.favorites, tab, matcher, sort, descending) {
+                val downloadedPaths = state.downloadedPaths.takeIf { tab == LibraryTab.Server && downloadedOnly }
+                val tracks = remember(library, state.serverTracks, state.favorites, tab, matcher, sort, descending, downloadedPaths) {
                     val source = when (tab) {
                         LibraryTab.Favorites -> library.filter { it.path in state.favorites }
                         LibraryTab.Server -> state.serverTracks
                         else -> library
                     }
-                    source.filter(matcher::matches).sortedTracks(sort, descending)
+                    source.filter { track ->
+                        (downloadedPaths == null || track.path in downloadedPaths) && matcher.matches(track)
+                    }.sortedTracks(sort, descending)
+                }
+                if (tab == LibraryTab.Server) {
+                    FilterChip(selected = downloadedOnly, onClick = {
+                        downloadedOnly = !downloadedOnly
+                        resetSectionScroll()
+                    }, label = { Text(tr("Скачанные")) })
                 }
                 if (tracks.isNotEmpty()) {
                     FilledTonalButton(
@@ -628,6 +654,9 @@ internal fun LibraryPage(
                     }
                     Spacer(Modifier.height(6.dp))
                     TrackList(tracks, state, model, edit, modifier = Modifier.weight(1f), remote = tab == LibraryTab.Server, scroll = scroll)
+                } else if (downloadedPaths != null) {
+                    EmptyLibraryList(matcher.active, tr("Скачанных треков пока нет"),
+                        tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Download)
                 } else {
                     val message = when (tab) {
                         LibraryTab.Favorites -> tr("Нажми сердечко возле любимого трека.")
@@ -665,6 +694,21 @@ internal fun LibraryPage(
             dismissButton = { TextButton(onClick = { showName = false }) { Text(tr("Отмена")) } },
         )
     }
+}
+
+@Composable
+private fun PlaylistDownloadProgress(ready: Int, keys: List<String>, transfers: List<OfflineTransfer>, showCount: Boolean = true) {
+    if (keys.isEmpty()) return
+    val active = transfers.firstOrNull { it.active && it.total > 0 }
+    val partial = if (active == null) 0.0 else {
+        (active.received.toDouble() / active.total).coerceIn(0.0, 1.0) * keys.count { it == active.key }
+    }
+    val progress = ((ready + partial) / keys.size).toFloat().coerceIn(0f, 1f)
+    if (showCount) {
+        Text(tr("{0} из {1}", ready, keys.size), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
 }
 
 private class ServerPlaylistDownload(playlist: ServerPlaylist, state: PlayerState) {

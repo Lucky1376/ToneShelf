@@ -87,7 +87,7 @@ internal fun SettingsPage(
     initialSection: SettingsSection? = null,
     openOfflinePlaylist: (String) -> Unit = {},
 ) {
-    var section by remember(resetKey) { mutableStateOf(initialSection) }
+    var section by rememberSaveable(resetKey) { mutableStateOf(initialSection) }
     var offlineManager by rememberSaveable(resetKey) { mutableStateOf(false) }
     var onlineTab by remember(resetKey) { mutableStateOf(OnlineSettingsTab.Soulseek) }
     var search by remember(resetKey) { mutableStateOf("") }
