@@ -267,7 +267,6 @@ internal fun LibraryPage(
     destination: LibraryDestination,
     onOpen: (LibraryDestination) -> Unit,
     onBack: () -> Unit,
-    openDownloads: () -> Unit = {},
 ) {
     var showName by remember { mutableStateOf(false) }
     var showAi by remember { mutableStateOf(false) }
@@ -350,24 +349,35 @@ internal fun LibraryPage(
                     val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
                     val ready = playlist.tracks.count { it.path in state.downloadedPaths }
                     val total = playlist.tracks.size
-                    val complete = saved != null && ready == total
+                    val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
+                    val complete = saved != null && !updated && ready == total
+                    val inQueue = playlist.tracks.any { it.path in state.queuedDownloadPaths }
+                    var confirm by remember(playlist.id) { mutableStateOf(false) }
                     val action = when {
-                        complete -> tr("Обновить загрузку")
+                        updated -> tr("Обновить загрузку")
                         saved != null -> tr("Доскачать")
                         else -> tr("Скачать плейлист")
+                    }
+                    val download = {
+                        withServerDownloadFolder(state, model) { model.downloadServerPlaylist(playlist.id) }
                     }
                     TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
                         playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
                         keepOccurrences = true,
-                        playlistActions = {
-                            FilledTonalButton(enabled = total > 0, onClick = { model.downloadServerPlaylist(playlist.id) }) {
-                                PixelIcon(Glyph.Download, null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (complete) tr("Скачано") else action)
+                        titleStatus = { if (complete) DownloadedBadge() },
+                        extraControl = {
+                            if (!complete && total > 0) {
+                                FilledTonalIconButton(enabled = !inQueue, onClick = download, modifier = Modifier.size(40.dp)) {
+                                    PixelIcon(Glyph.Download, action, Modifier.size(18.dp))
+                                }
                             }
+                        },
+                        playlistActions = {
                             if (saved != null && !complete) {
                                 Text(tr("{0} из {1}", ready, total), style = MaterialTheme.typography.labelMedium)
-                                if (total > 0) LinearProgressIndicator({ ready.toFloat() / total }, Modifier.fillMaxWidth())
+                                if (inQueue && total > 0) {
+                                    LinearProgressIndicator({ ready.toFloat() / total }, Modifier.fillMaxWidth())
+                                }
                             }
                         },
                     ) {
@@ -375,16 +385,20 @@ internal fun LibraryPage(
                         Box {
                             ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
                             PlayerMenu(showActions, { showActions = false }) {
-                                PlayerMenuItem(text = { Text(action) }, enabled = total > 0, onClick = {
+                                if (!complete) PlayerMenuItem(text = { Text(action) }, enabled = total > 0 && !inQueue, onClick = {
                                     showActions = false
-                                    model.downloadServerPlaylist(playlist.id)
+                                    download()
                                 })
-                                PlayerMenuItem(text = { Text(tr("Скачанное и офлайн")) }, onClick = {
+                                if (saved != null) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
                                     showActions = false
-                                    openDownloads()
+                                    confirm = true
                                 })
                             }
                         }
+                    }
+                    if (confirm && saved != null) RemoveSavedPlaylistDialog(saved.name, { confirm = false }) {
+                        confirm = false
+                        model.removeOfflinePlaylist(saved.id)
                     }
                 }
             }
@@ -396,23 +410,18 @@ internal fun LibraryPage(
                     TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
                         playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
                         keepOccurrences = true,
+                        titleStatus = { if (playlist.tracks.size == playlist.total) DownloadedBadge() },
                         playlistActions = {
                             Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
                         },
                     ) {
                         ToolIcon(Glyph.Close, tr("Удалить загрузку")) { confirm = true }
                     }
-                    if (confirm) AlertDialog(
-                        onDismissRequest = { confirm = false },
-                        title = { Text(tr("Удалить загрузку")) },
-                        text = { Text(tr("Удалить сохранённый плейлист «{0}»?", playlist.name)) },
-                        confirmButton = { TextButton(onClick = {
-                            confirm = false
-                            model.removeOfflinePlaylist(playlist.id)
-                            onBack()
-                        }) { Text(tr("Удалить")) } },
-                        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Отмена")) } },
-                    )
+                    if (confirm) RemoveSavedPlaylistDialog(playlist.name, { confirm = false }) {
+                        confirm = false
+                        model.removeOfflinePlaylist(playlist.id)
+                        onBack()
+                    }
                 }
             }
             is LibraryDestination.Section -> Unit
@@ -800,10 +809,23 @@ private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridStat
 }
 
 @Composable
+private fun RemoveSavedPlaylistDialog(name: String, dismiss: () -> Unit, remove: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(tr("Удалить загрузку")) },
+        text = { Text(tr("Удалить сохранённый плейлист «{0}»?", name)) },
+        confirmButton = { TextButton(onClick = remove) { Text(tr("Удалить")) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
+    )
+}
+
+@Composable
 private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
     remove: ((Track) -> Unit)? = null, playPlaylist: ((Boolean) -> Unit)? = null,
     keepOccurrences: Boolean = false,
+    titleStatus: @Composable () -> Unit = {},
+    extraControl: @Composable () -> Unit = {},
     playlistActions: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
@@ -817,7 +839,11 @@ private fun TrackGroup(
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                titleStatus()
+            }
             actions()
         }
         if (playPlaylist != null) {
@@ -833,7 +859,7 @@ private fun TrackGroup(
                     val credits = remember(tracks) { playlistArtists(tracks) }
                     if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) })
+                    PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) }, extraControl)
                     playlistActions()
                 }
             }
@@ -1323,7 +1349,7 @@ internal fun TrackRow(
                 if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
                     onClick = { menu = false; model.removeOfflineTrack(track) })
                 else if (remote) PlayerMenuItem(text = { Text(tr("Скачать трек")) },
-                    onClick = { menu = false; model.download(track) })
+                    onClick = { menu = false; withServerDownloadFolder(state, model) { model.download(track) } })
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }

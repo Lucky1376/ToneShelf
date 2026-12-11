@@ -99,7 +99,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val library by lazy { MusicLibrary(dataDir, engine::replaceAudioFile) }
     private val storage = PreferencesStore(dataDir.resolve("preferences.json"))
-    private val serverDownloads = dataDir.resolve("downloads")
+    private val legacyServerDownloads = dataDir.resolve("downloads").toAbsolutePath().normalize()
     private val offlineStore = OfflineDownloadsStore(dataDir.resolve("offline-downloads.json"))
     private val offlineLock = Mutex()
     private var offline = OfflineDownloads()
@@ -131,7 +131,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         allowSequentialSeek = ::isJioSaavnStream,
         serverDurationMs = { remote[it]?.durationMs },
     ) { source ->
-        val downloaded = remote[source]?.let { MusicServer.downloadedFile(it, serverDownloads) }
+        val downloaded = remote[source]?.downloadKey?.let { key ->
+            offlineFiles[key]?.track?.path?.let(Path::of)?.takeIf { MusicServer.managedDownloadKey(it) == key }
+        }
         when {
             downloaded != null -> downloaded.toString()
             isJioSaavnStream(source) -> serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source
@@ -203,10 +205,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         scope.launch {
             try {
                 offline = withContext(disk) { offlineStore.read() }
-                withContext(disk) {
-                    if (Files.isDirectory(serverDownloads, java.nio.file.LinkOption.NOFOLLOW_LINKS)) library.scan(serverDownloads)
-                }
-                refreshLibrary()
+                refreshOfflineLibrary()
                 val associated = offline.singles + offline.playlists.flatMap { it.keys } + offline.queue.map { it.key }
                 val oldDownloads = offlineFiles.keys - associated
                 if (oldDownloads.isNotEmpty()) editOffline { it.copy(singles = it.singles + oldDownloads) }
@@ -459,8 +458,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun toggleFavorite(track: Track) = libraryAction {
-        withContext(disk) { library.setFavorite(track.path, track.path !in ui.favorites) }
+        val added = track.path !in ui.favorites
+        withContext(disk) { library.setFavorite(track.path, added) }
         refreshCollections()
+        if (added && offline.autoDownloadFavorites && offline.folder != null && track.path in remote) download(track)
     }
 
     fun selectPlaylist(id: Long?) {
@@ -1249,16 +1250,57 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             remote[track.path]?.id?.let { it to track }
         }.toMap()
         val playlists = lists.map { list ->
-            ServerPlaylist(list.id, list.name, list.trackIds.mapNotNull(byId::get), "${connection.downloadNamespace}:${list.id}")
+            val tracks = list.trackIds.mapNotNull(byId::get)
+            ServerPlaylist(list.id, list.name, tracks, "${connection.downloadNamespace}:${list.id}",
+                tracks.mapNotNull { remote[it.path]?.downloadKey })
         }
         mutable.update { it.copy(serverPlaylists = playlists) }
         publishOffline()
         startOfflineQueue()
     }
 
+    internal fun setServerDownloadFolder(folder: Path?, afterSelection: () -> Unit = {}) = libraryAction(false) {
+        val selected = folder?.let {
+            withContext(disk) {
+                val base = it.toRealPath()
+                require(Files.isDirectory(base) && Files.isWritable(base)) { tr("Папка загрузок недоступна.") }
+                val directory = base.resolve("ToneShelf Offline")
+                Files.createDirectories(directory)
+                require(availableDownloadRoot(directory) && Files.isWritable(directory)) { tr("Папка загрузок недоступна.") }
+                base.toString()
+            }
+        }
+        editOffline { data ->
+            data.copy(folder = selected, pastFolders = data.pastFolders + listOfNotNull(selected))
+        }
+        offlineWorker?.cancelAndJoin()
+        refreshOfflineLibrary()
+        startOfflineQueue()
+        afterSelection()
+    }
+
+    internal fun setAutoDownloadFavorites(enabled: Boolean) = libraryAction(false) {
+        if (enabled) requireServerDownloadFolder()
+        editOffline { it.copy(autoDownloadFavorites = enabled) }
+    }
+
+    private fun requireServerDownloadFolder() {
+        check(offline.folder != null) { tr("Сначала выбери папку загрузок.") }
+    }
+
+    private fun selectedDownloadRoot(folder: String) = Path.of(folder).resolve("ToneShelf Offline")
+
+    private fun availableDownloadRoot(root: Path): Boolean = runCatching {
+        Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS) && root.toRealPath() == root
+    }.getOrDefault(false)
+
+    private fun downloadRoots(data: OfflineDownloads) =
+        (data.pastFolders.map(::selectedDownloadRoot) + legacyServerDownloads).filter(::availableDownloadRoot).toSet()
+
     fun download(track: Track) = libraryAction(false) {
         val connection = server ?: return@libraryAction
         val entry = remote[track.path] ?: return@libraryAction
+        requireServerDownloadFolder()
         val request = DownloadRequest(entry.downloadKey, connection.downloadNamespace, track.displayTitle(), track.artist)
         editOffline { it.enqueue(listOf(request)) }
         startOfflineQueue()
@@ -1267,6 +1309,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     internal fun downloadServerPlaylist(id: String) = libraryAction(false) {
         val connection = server ?: return@libraryAction
         val playlist = ui.serverPlaylists.firstOrNull { it.id == id } ?: return@libraryAction
+        requireServerDownloadFolder()
         val requests = playlist.tracks.mapNotNull { track ->
             remote[track.path]?.let { DownloadRequest(it.downloadKey, connection.downloadNamespace, track.displayTitle(), track.artist) }
         }
@@ -1277,7 +1320,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     internal fun retryOfflineDownload(key: String) = libraryAction(false) {
+        requireServerDownloadFolder()
         editOffline { data -> data.copy(queue = data.queue.map { if (it.key == key) it.copy(failure = null) else it }) }
+        startOfflineQueue()
+    }
+
+    internal fun retryFailedDownloads() = libraryAction(false) {
+        requireServerDownloadFolder()
+        val account = server?.downloadNamespace ?: return@libraryAction
+        editOffline { data -> data.copy(queue = data.queue.map { if (it.account == account) it.copy(failure = null) else it }) }
         startOfflineQueue()
     }
 
@@ -1300,18 +1351,25 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         removeOfflineCopies(keys.toSet() - retained)
     }
 
+    internal fun clearOfflineDownloads() = libraryAction(false) {
+        val keys = offlineFiles.keys + offline.singles + offline.playlists.flatMap { it.keys } + offline.queue.map { it.key }
+        removeOfflineCopies(keys)
+        editOffline { it.copy(playlists = emptyList()) }
+    }
+
     private suspend fun removeOfflineCopies(keys: Set<String>) {
         editOffline { data ->
             data.copy(queue = data.queue.filterNot { it.key in keys }, singles = data.singles - keys)
         }
         if (activeTransfer?.key in keys) offlineWorker?.cancelAndJoin()
         try {
-            val paths = keys.mapNotNull { offlineFiles[it]?.track?.path }.map(Path::of)
+            val data = offline
             withContext(disk) {
-                if (paths.isNotEmpty() && Files.isDirectory(serverDownloads, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    val root = serverDownloads.toRealPath()
-                    for (path in paths) {
-                        if (path.parent == root && MusicServer.managedDownloadKey(path) in keys) Files.deleteIfExists(path)
+                for (root in downloadRoots(data)) {
+                    Files.newDirectoryStream(root).use { paths ->
+                        for (path in paths) {
+                            if (MusicServer.managedDownloadKey(path) in keys) Files.deleteIfExists(path)
+                        }
                     }
                 }
             }
@@ -1336,13 +1394,14 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     private fun startOfflineQueue() {
         val connection = server ?: return
+        val folder = offline.folder ?: return
         if (offlineWorker != null || offline.queue.none { it.account == connection.downloadNamespace && it.failure == null }) return
-        val worker = scope.launch(start = CoroutineStart.LAZY) { drainOfflineQueue(connection) }
+        val worker = scope.launch(start = CoroutineStart.LAZY) { drainOfflineQueue(connection, selectedDownloadRoot(folder)) }
         offlineWorker = worker
         worker.start()
     }
 
-    private suspend fun drainOfflineQueue(connection: MusicServer) {
+    private suspend fun drainOfflineQueue(connection: MusicServer, directory: Path) {
         var filesChanged = false
         var savedCount = 0
         var completed = false
@@ -1360,7 +1419,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 try {
                     val file = runInterruptible(Dispatchers.IO) {
                         var lastUpdate = 0L
-                        connection.download(item, serverDownloads) { received, total ->
+                        val existing = offlineFiles[request.key]?.track?.path?.let(Path::of)
+                        if (existing != null && MusicServer.managedDownloadKey(existing) == request.key) return@runInterruptible existing
+                        if (!availableDownloadRoot(directory) || !Files.isWritable(directory)) {
+                            throw IOException(tr("Папка загрузок недоступна."))
+                        }
+                        connection.download(item, directory) { received, total ->
                             val now = System.nanoTime()
                             if (received == total || now - lastUpdate >= 100_000_000L) {
                                 lastUpdate = now
@@ -1374,7 +1438,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                         }
                     }
                     filesChanged = true
-                    val downloaded = withContext(disk) { OfflineFile(library.readTrack(file), Files.size(file)) }
+                    val downloaded = withContext(disk) { offlineFile(library.readTrack(file), file) }
                     offlineFiles = offlineFiles + (request.key to downloaded)
                     savedCount++
                     editOffline { data -> data.copy(queue = data.queue.filterNot { it.key == request.key }) }
@@ -1414,28 +1478,35 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private suspend fun refreshOfflineLibrary() {
+        val data = offline
         withContext(disk) {
-            if (Files.isDirectory(serverDownloads, java.nio.file.LinkOption.NOFOLLOW_LINKS)) library.scan(serverDownloads)
+            downloadRoots(data).forEach(library::scan)
         }
         refreshLibrary()
     }
+
+    private fun offlineFile(track: Track, path: Path) =
+        OfflineFile(track, Files.size(path), Files.getLastModifiedTime(path).toMillis())
 
     private fun publishOffline() {
         val files = offlineFiles
         val paths = files.values.mapTo(hashSetOf()) { it.track.path }
         remote.forEach { (path, item) -> if (item.downloadKey in files) paths += path }
         val collections = offline.playlists.map { list ->
-            OfflinePlaylist(list.id, list.name, list.keys.mapNotNull { files[it]?.track }, list.keys.size)
+            OfflinePlaylist(list.id, list.name, list.keys.mapNotNull { files[it]?.track }, list.keys)
         }
         val active = activeTransfer
         val transfers = offline.queue.map { request ->
             if (active != null && request.key == active.key && request.failure == null) active else
                 OfflineTransfer(request.key, request.title, request.artist, false,
-                    request.account != server?.downloadNamespace, 0, -1, request.failure)
+                request.account != server?.downloadNamespace || offline.folder == null, 0, -1, request.failure)
         }
+        val queuedKeys = offline.queue.filter { it.failure == null }.mapTo(hashSetOf(), DownloadRequest::key)
+        val queuedPaths = remote.filterValues { it.downloadKey in queuedKeys }.keys
         mutable.update {
             it.copy(offlineFiles = files.values.toList(), offlinePlaylists = collections,
-                offlineTransfers = transfers, downloadedPaths = paths)
+                offlineTransfers = transfers, downloadedPaths = paths, offlineFolder = offline.folder,
+                offlineAutoDownloadFavorites = offline.autoDownloadFavorites, queuedDownloadPaths = queuedPaths)
         }
     }
 
@@ -1504,14 +1575,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private suspend fun refreshLibrary() {
+        val data = offline
         val (tracks, folders, groups) = withContext(disk) {
             val catalog = library.tracks()
-            val root = if (Files.isDirectory(serverDownloads, java.nio.file.LinkOption.NOFOLLOW_LINKS)) serverDownloads.toRealPath() else null
+            val roots = downloadRoots(data)
             offlineFiles = catalog.mapNotNull { track ->
                 val path = Path.of(track.path)
-                if (root == null || path.parent != root) return@mapNotNull null
+                if (path.parent !in roots) return@mapNotNull null
                 val key = MusicServer.managedDownloadKey(path) ?: return@mapNotNull null
-                runCatching { key to OfflineFile(track, Files.size(path)) }.getOrNull()
+                runCatching { key to offlineFile(track, path) }.getOrNull()
             }.toMap()
             Triple(catalog, library.folders(), groupLibrary(catalog))
         }

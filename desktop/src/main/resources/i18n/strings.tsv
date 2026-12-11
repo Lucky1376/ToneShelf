@@ -806,3 +806,21 @@ Soulseek отклонил вход. Проверь имя пользовател
 Не удалось скачать трек.	Could not download the track.	无法下载曲目。
 {0} МиБ	{0} MiB	{0} MiB
 {0} ГиБ	{0} GiB	{0} GiB
+Управление загрузками	Manage downloads	管理下载
+{0} треков · {1}	{0} tracks · {1}	{0} 首曲目 · {1}
+В очереди · {0}	Queued · {0}	排队中 · {0}
+Папки загрузок	Download folders	下载文件夹
+Музыкальный сервер	Music server	音乐服务器
+Автозагрузка	Automatic downloads	自动下载
+Скачивать избранное	Download favorites	下载收藏
+Сохранять треки с музыкального сервера при добавлении в избранное.	Save tracks from the music server when you favorite them.	收藏音乐服务器上的曲目时自动保存。
+Сбросить папку загрузок	Clear download folder	清除下载文件夹
+Сначала новые	Newest first	最新优先
+Размер файла	File size	文件大小
+Очистить загрузки	Clear downloads	清除下载
+Повторить неудавшиеся	Retry failed downloads	重试失败的下载
+Сначала выбери папку загрузок.	Choose a download folder first.	请先选择下载文件夹。
+Папка загрузок недоступна.	The download folder is unavailable.	下载文件夹不可用。
+Скачанных треков пока нет	No downloaded tracks yet	还没有下载的曲目
+Скачанных плейлистов пока нет	No downloaded playlists yet	还没有下载的歌单
+Скачанные с сервера файлы и сохранённые плейлисты будут удалены. Очередь загрузок отменится.	Downloaded server files and saved playlists will be removed. Queued downloads will be canceled.	将移除从服务器下载的文件和已保存的歌单，并取消排队中的下载。

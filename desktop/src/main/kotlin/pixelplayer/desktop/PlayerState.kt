@@ -45,7 +45,10 @@ data class PlayerState(
     val offlineFiles: List<OfflineFile> = emptyList(),
     val offlinePlaylists: List<OfflinePlaylist> = emptyList(),
     val offlineTransfers: List<OfflineTransfer> = emptyList(),
+    val offlineFolder: String? = null,
+    val offlineAutoDownloadFavorites: Boolean = false,
     val downloadedPaths: Set<String> = emptySet(),
+    val queuedDownloadPaths: Set<String> = emptySet(),
     val navidromeRemembered: Boolean = false,
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
@@ -87,7 +90,7 @@ data class PlayerState(
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
 }
 
-data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>, val offlineId: String)
+data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>, val offlineId: String, val downloadKeys: List<String>)
 
 data class SongFileInfo(
     val codec: String,
