@@ -25,6 +25,7 @@ internal data class SavedServerPlaylist(val id: String, val name: String, val ke
 @Serializable
 internal data class DownloadRequest(
     val key: String, val account: String, val title: String, val artist: String, val failure: String? = null,
+    val catalogOnly: Boolean? = null,
 )
 
 @Serializable
@@ -40,12 +41,22 @@ internal data class OfflineDownloads(
 ) {
     fun enqueue(requests: List<DownloadRequest>, playlist: SavedServerPlaylist? = null): OfflineDownloads {
         val keys = requests.mapTo(hashSetOf(), DownloadRequest::key)
+        val queued = queue.associateByTo(linkedMapOf(), DownloadRequest::key)
+        for (request in requests) {
+            val previous = queued[request.key]
+            val catalogOnly = request.catalogOnly == true && (previous == null || isCatalogOnly(previous))
+            if (previous?.failure != null) queued.remove(request.key)
+            queued[request.key] = (previous?.takeIf { it.failure == null } ?: request).copy(catalogOnly = catalogOnly)
+        }
         return copy(
-            queue = (queue.filter { it.failure == null || it.key !in keys } + requests).distinctBy(DownloadRequest::key),
+            queue = queued.values.toList(),
             playlists = if (playlist == null) playlists else playlists.filterNot { it.id == playlist.id } + playlist,
             singles = if (playlist == null) singles + keys else singles,
         )
     }
+
+    fun isCatalogOnly(request: DownloadRequest): Boolean = request.catalogOnly
+        ?: (request.key in catalogDownloads[request.account].orEmpty() && playlists.none { request.key in it.keys })
 }
 
 internal class OfflineDownloadsStore(private val path: Path) {

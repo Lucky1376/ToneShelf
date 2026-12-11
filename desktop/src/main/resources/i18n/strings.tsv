@@ -833,6 +833,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Выбери папку музыкального сервера в разделе «Папки загрузок».	Select the music server folder under “Download folders”.	请在“下载文件夹”中选择音乐服务器的文件夹。
 Скачать всё	Download all	全部下载
 Всё скачано	All downloaded	已全部下载
+Отменить массовую загрузку	Cancel bulk download	取消批量下载
+Массовая загрузка отменена. Скачанные треки сохранены.	Bulk download canceled. Downloaded tracks are kept.	已取消批量下载，已下载的曲目会保留。
 Плейлисты для автозагрузки	Playlists to download automatically	自动下载的歌单
 Новые треки из выбранных плейлистов скачаются при обновлении сервера.	New tracks in the selected playlists will download when the server library updates.	服务器曲库更新时会下载所选歌单中的新曲目。
 Готово	Done	完成

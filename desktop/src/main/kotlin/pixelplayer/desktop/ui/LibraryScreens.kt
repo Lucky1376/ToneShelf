@@ -732,14 +732,22 @@ private fun ServerCatalogDownloadAction(state: PlayerState, model: PlayerModel) 
         val colors = MaterialTheme.colorScheme
         Surface(shape = SoftCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
             Row(
-                Modifier.width(146.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                Modifier.width(176.dp).padding(start = 10.dp, end = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 PixelIcon(Glyph.Download, tr("Скачивается"), Modifier.size(16.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(tr("{0} из {1}", batch.ready, batch.keys.size), style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        { fraction }, Modifier.fillMaxWidth().height(4.dp),
+                        color = colors.primary, trackColor = colors.outlineVariant, gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
+                val cancel = tr("Отменить массовую загрузку")
+                DownloadTooltip(cancel) {
+                    ToolIcon(Glyph.Close, cancel, Modifier.size(36.dp), onClick = model::cancelServerCatalogDownload)
                 }
             }
         }
