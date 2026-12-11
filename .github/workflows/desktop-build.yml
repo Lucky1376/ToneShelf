@@ -2,9 +2,9 @@ name: ToneShelf desktop
 
 on:
   pull_request:
-    branches: [windows, linux]
+    branches: [windows, 'windows-v*', linux, 'linux-v*', toneshelf]
   push:
-    branches: [linux, 'linux-v*']
+    branches: [windows, 'windows-v*', linux, 'linux-v*', toneshelf]
     tags: ['ToneShelf-v*']
 
 permissions:
@@ -33,7 +33,10 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             tag=${GITHUB_REF_NAME#ToneShelf-v}
             if [[ "$tag" == "$version" ]]; then
-              git merge-base --is-ancestor HEAD origin/windows
+              if ! git merge-base --is-ancestor HEAD origin/toneshelf; then
+                echo "::error::Stable release tags must point to a commit in toneshelf."
+                exit 1
+              fi
             else
               [[ "$tag" == "$version"-linux.* && "$tag" =~ -linux\.[1-9][0-9]*$ ]]
               preview=true
@@ -44,6 +47,9 @@ jobs:
 
   linux:
     needs: version
+    if: >-
+      !startsWith(github.ref, 'refs/heads/windows')
+      && !startsWith(github.base_ref, 'windows')
     strategy:
       fail-fast: false
       matrix:
@@ -194,7 +200,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  draft:
+  release:
     needs: [version, linux, windows]
     if: >-
       !cancelled() && github.ref_type == 'tag' && github.repository == 'Lucky1376/ToneShelf'
@@ -214,9 +220,29 @@ jobs:
           pattern: toneshelf-*
           merge-multiple: true
           path: release
-      - name: Verify files and prepare draft
+      - name: Verify files and publish release
         shell: bash
         run: |
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+          if [[ "$state" == false ]]; then
+            echo 'Release is already published'
+            exit 0
+          fi
+
+          notes=(--generate-notes)
+          if [[ "$PREVIEW" == false ]]; then
+            awk -v heading="## $VERSION" '
+              $0 == heading { found = 1; next }
+              found && /^## / { exit }
+              found { print; if (NF) content = 1 }
+              END { if (!content) exit 1 }
+            ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md" || {
+              echo "::error::Missing release notes for $VERSION in CHANGELOG.md."
+              exit 1
+            }
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          fi
+
           cd release
           packages=()
           for arch in amd64 arm64; do
@@ -233,12 +259,13 @@ jobs:
           source_archive="ToneShelf-$VERSION-source.tar.gz"
           git archive --prefix="ToneShelf-$VERSION/" --format=tar.gz -o "$source_archive" "$GITHUB_SHA"
           sha256sum "${packages[@]}" "$source_archive" > SHA256SUMS
-          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' 2>/dev/null || true)
           if [[ "$state" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS --clobber
-          elif [[ "$state" == false ]]; then
-            echo 'Release is already published'
           else
             gh release create "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS \
-              --verify-tag --draft --prerelease="$PREVIEW" --title "ToneShelf $VERSION" --generate-notes
+              --verify-tag --draft --prerelease="$PREVIEW" --title "ToneShelf $VERSION" "${notes[@]}"
+          fi
+
+          if [[ "$PREVIEW" == false ]]; then
+            gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --latest "${notes[@]}"
           fi
