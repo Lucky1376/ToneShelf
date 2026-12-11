@@ -569,7 +569,7 @@ class MusicServerTest {
                 AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
             }
         }.toByteArray()
-        val directory = Files.createTempDirectory("toneshelf-playlist-download-")
+        val directory = Files.createTempDirectory("toneshelf-playlist-download-").toRealPath()
         val firstFolder = Files.createDirectory(directory.resolve("first"))
         val nextFolder = Files.createDirectory(directory.resolve("next"))
         val disconnectedFolder = Files.createDirectory(directory.resolve("disconnected"))
