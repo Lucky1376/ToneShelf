@@ -461,6 +461,7 @@ private class SubsonicBackend(
     private var pendingPassword: String? = password
     private val salt = UUID.randomUUID().toString().replace("-", "")
     @Volatile private var auth = mapOf("u" to username, "t" to digest("MD5", password + salt), "s" to salt)
+    @Volatile private var navidrome = false
 
     private fun endpoint(name: String, params: Map<String, String> = emptyMap()) =
         Endpoint(appendUrl(origin, "/rest/$name.view", auth + mapOf("v" to "1.16.1", "c" to CLIENT) + params))
@@ -477,17 +478,25 @@ private class SubsonicBackend(
     @Synchronized
     override fun authenticate() {
         val password = pendingPassword ?: return
-        try {
+        val hello = try {
             api("ping")
         } catch (failure: SubsonicFailure) {
             if (failure.code !in setOf(40L, 41L)) throw failure
             auth = mapOf("u" to username, "p" to "enc:" + HEX.formatHex(password.encodeToByteArray()))
             api("ping")
         }
+        navidrome = hello.stringAt("type").equals("navidrome", ignoreCase = true)
         pendingPassword = null
     }
 
     override fun catalog(): List<ServerTrackMetadata> {
+        if (navidrome) {
+            try {
+                searchCatalog()?.let { return it }
+            } catch (failure: SubsonicFailure) {
+                if (failure.code !in setOf(0L, 10L, 20L, 50L)) throw failure
+            }
+        }
         val entries = linkedMapOf<String, ServerTrackMetadata>()
         val albumIds = hashSetOf<String>()
         var offset = 0
@@ -507,24 +516,49 @@ private class SubsonicBackend(
             for ((detail, cover) in details.filterNotNull()) {
                 for (song in detail.arrayAt("song")) {
                     val item = song as? JsonObject ?: continue
-                    val id = item.stringAt("id") ?: continue
-                    entries.putIfAbsent(id, ServerTrackMetadata(
-                        id = id,
-                        title = item.stringAt("title") ?: id,
-                        artist = item.stringAt("artist") ?: detail.stringAt("artist").orEmpty(),
-                        album = item.stringAt("album") ?: detail.stringAt("name").orEmpty(),
-                        genre = item.stringAt("genre").orEmpty(),
-                        durationMs = (item.longAt("duration") ?: 0).coerceIn(0, Long.MAX_VALUE / 1000) * 1000,
-                        disc = item.indexAt("discNumber"),
-                        number = item.indexAt("track"),
-                        format = item.stringAt("suffix").orEmpty(),
-                        coverId = item.stringAt("coverArt") ?: detail.stringAt("coverArt") ?: cover,
-                    ))
+                    val track = item.trackMetadata(detail, cover) ?: continue
+                    entries.putIfAbsent(track.id, track)
                 }
             }
             offset += albums.size
         }
         return entries.values.toList()
+    }
+
+    private fun searchCatalog(): List<ServerTrackMetadata>? {
+        val entries = linkedMapOf<String, ServerTrackMetadata>()
+        var offset = 0
+        while (true) {
+            val result = api("search3", mapOf(
+                "query" to "", "artistCount" to "0", "albumCount" to "0",
+                "songCount" to "1000", "songOffset" to offset.toString(),
+            )).objectAt("searchResult3") ?: return null
+            val page = result.arrayAt("song")
+            if (page.isEmpty()) return entries.values.toList()
+            val before = entries.size
+            for (raw in page) {
+                val track = (raw as? JsonObject)?.trackMetadata() ?: continue
+                entries.putIfAbsent(track.id, track)
+            }
+            if (entries.size == before) return null
+            offset += page.size
+        }
+    }
+
+    private fun JsonObject.trackMetadata(album: JsonObject? = null, cover: String? = null): ServerTrackMetadata? {
+        val id = stringAt("id") ?: return null
+        return ServerTrackMetadata(
+            id = id,
+            title = stringAt("title") ?: id,
+            artist = stringAt("artist") ?: album?.stringAt("artist").orEmpty(),
+            album = stringAt("album") ?: album?.stringAt("name").orEmpty(),
+            genre = stringAt("genre").orEmpty(),
+            durationMs = (longAt("duration") ?: 0).coerceIn(0, Long.MAX_VALUE / 1000) * 1000,
+            disc = indexAt("discNumber"),
+            number = indexAt("track"),
+            format = stringAt("suffix").orEmpty(),
+            coverId = stringAt("coverArt") ?: album?.stringAt("coverArt") ?: cover,
+        )
     }
 
     override fun playlists(): List<RemotePlaylist> {
