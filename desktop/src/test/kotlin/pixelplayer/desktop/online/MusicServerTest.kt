@@ -421,7 +421,7 @@ class MusicServerTest {
                             Files.write(firstRoot.resolve("${"0".repeat(64)}.wav"), wav)
                             model.downloadServerPlaylist(id)
                             withTimeout(10_000) {
-                                model.state.first { !it.serverBusy && it.tracks.size == 1 && it.error != null }
+                                model.state.first { !it.serverBusy && it.offlineFiles.size == 1 && it.error != null }
                             }
                             check(requests.toList() == listOf("b", "a"))
                             model.dismissError()
@@ -432,7 +432,7 @@ class MusicServerTest {
                             check(nextRoot.parent == nextFolder)
                             model.downloadServerPlaylist(id)
                             val complete = withTimeout(10_000) {
-                                model.state.first { !it.serverBusy && it.tracks.size == 2 }
+                                model.state.first { !it.serverBusy && it.offlineFiles.size == 2 && it.offlineTransfers.isEmpty() }
                             }
                             check(complete.error == null && complete.offlineTransfers.isEmpty())
                             check(requests.toList() == listOf("b", "a", "b"))
