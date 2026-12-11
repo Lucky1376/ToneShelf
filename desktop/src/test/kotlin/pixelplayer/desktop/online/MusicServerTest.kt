@@ -46,6 +46,7 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.DownloadQuality
+import pixelplayer.desktop.i18n.tr
 
 class MusicServerTest {
     @Test
@@ -817,7 +818,10 @@ class MusicServerTest {
                                 while (store.read().queue.none { it.title == "C" && it.catalogOnly == false }) delay(10)
                             }
                             model.cancelServerCatalogDownload()
-                            withTimeout(10_000) { model.state.first { it.offlineCatalogDownload == null } }
+                            val cancelNotice = tr("Массовая загрузка отменена. Скачанные треки сохранены.")
+                            withTimeout(10_000) {
+                                model.state.first { it.offlineCatalogDownload == null && it.notice == cancelNotice }
+                            }
                             allowSlowResponse.countDown()
                             val canceled = withTimeout(10_000) {
                                 model.state.first {
@@ -825,6 +829,7 @@ class MusicServerTest {
                                 }
                             }
                             check(canceled.offlinePlaylists.single().name == "Solo")
+                            check(canceled.error == null) { "Canceling a transfer showed an error: ${canceled.error}" }
                             check(canceled.offlineFiles.all { it.track.path in canceled.downloadedPaths })
                             check(connected.serverTracks.single { it.title == "B" }.path !in canceled.downloadedPaths)
                             model.disconnectServer()

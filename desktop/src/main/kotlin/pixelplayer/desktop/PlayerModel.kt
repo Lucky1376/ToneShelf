@@ -14,7 +14,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -1613,6 +1615,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     publishOffline()
                     delay(5_000)
                 } catch (e: IOException) {
+                    currentCoroutineContext().ensureActive()
                     failOfflineDownload(request, e.message ?: tr("Не удалось скачать трек."))
                 }
             }
@@ -1621,6 +1624,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             error(e.message ?: tr("Не удалось скачать трек."))
         } finally {
             activeTransfer = null
@@ -1640,7 +1644,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         editOffline { data ->
             data.copy(queue = data.queue.map { if (it.key == request.key) it.copy(failure = message) else it })
         }
-        error(message)
+        currentCoroutineContext().ensureActive()
+        if (offline.queue.any { it.key == request.key && it.failure == message }) error(message)
     }
 
     private suspend fun refreshOfflineLibrary() {
