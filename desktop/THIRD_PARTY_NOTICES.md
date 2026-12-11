@@ -15,6 +15,7 @@ The [SIL Open Font License text](src/main/resources/META-INF/pixelplayer-desktop
 | JavaCPP 1.5.14 | Apache-2.0 or GPL-2.0 with Classpath Exception. [Source](https://github.com/bytedeco/javacpp/tree/1.5.14) |
 | jaudiotagger 3.0.1 | LGPL-2.1-or-later. [Source at Maven Central](https://repo.maven.apache.org/maven2/net/jthink/jaudiotagger/3.0.1/jaudiotagger-3.0.1-sources.jar) |
 | SQLite JDBC 3.54.1.0 and SQLite | Apache-2.0 and public domain, respectively. [Driver source](https://github.com/xerial/sqlite-jdbc), [SQLite source](https://sqlite.org/src) |
+| commonmark-java 0.30.0 | BSD-2-Clause. [License and source](https://github.com/commonmark/commonmark-java/blob/commonmark-parent-0.30.0/LICENSE.txt) |
 | Java Native Access 5.18.1 | Apache-2.0 or LGPL-2.1-or-later. [Source](https://github.com/java-native-access/jna/tree/5.18.1) |
 | dbus-java 5.2.2 | MIT. [Source](https://github.com/hypfvieh/dbus-java) |
 | AppImage Type 2 runtime | MIT. Included in AppImage builds. [Source](https://github.com/AppImage/type2-runtime/tree/20251108) |

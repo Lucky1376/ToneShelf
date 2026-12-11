@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,10 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +40,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -83,6 +79,7 @@ internal fun AboutPage(
                 val uriHandler = LocalUriHandler.current
                 AboutAction(tr("Релиз на GitHub"), Glyph.Forward) { uriHandler.openUri("${BuildInfo.REPOSITORY}/releases") }
             }
+            DeveloperCredits()
             ProjectLinks()
         }
     }
@@ -173,8 +170,11 @@ private fun UpdateCard(
         UpdateState.Current -> StatusCopy(tr("Установлена актуальная версия"), "", Glyph.Check)
         is UpdateState.Available -> StatusCopy(
             tr("Доступна версия {0}", update.release.version),
-            if (update.release.asset == null) tr("Файлы релиза доступны на GitHub.")
-            else tr("Размер установщика · {0} МиБ", displayMebibytes(update.release.asset.size)),
+            when {
+                update.release.demo -> tr("Демонстрационное обновление")
+                update.release.asset == null -> tr("Файлы релиза доступны на GitHub.")
+                else -> tr("Размер установщика · {0} МиБ", displayMebibytes(update.release.asset.size))
+            },
             Glyph.Download,
         )
         is UpdateState.Downloading -> StatusCopy(tr("Скачиваем версию {0}", update.release.version), "", Glyph.Download)
@@ -239,7 +239,7 @@ private fun UpdateCard(
                     is UpdateState.Available -> {
                         if (update.release.asset != null) {
                             AboutAction(tr("Скачать обновление"), Glyph.Download, onDownload)
-                        } else {
+                        } else if (!update.release.demo) {
                             AboutAction(tr("Открыть релиз"), Glyph.Forward) { uriHandler.openUri(update.release.page.toString()) }
                         }
                         TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
@@ -318,9 +318,6 @@ private fun ReleaseDetails(release: UpdateRelease) {
             LocalDate.parse(release.publishedAt?.take(10)).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
         }.getOrNull()
     }
-    val notes = remember(release.notes) { release.notes.trim() }
-    var expanded by remember(release.version) { mutableStateOf(false) }
-    var canExpand by remember(notes) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer)
             .padding(start = 13.dp, end = 13.dp, top = 11.dp, bottom = 3.dp),
@@ -334,27 +331,66 @@ private fun ReleaseDetails(release: UpdateRelease) {
         if (metadata.isNotEmpty()) {
             Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
-        if (notes.isNotEmpty()) {
-            Text(tr("Что нового"), style = MaterialTheme.typography.titleSmall)
-            SelectionContainer {
-                Text(
-                    notes,
-                    maxLines = if (expanded) Int.MAX_VALUE else 4,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    onTextLayout = { if (!expanded) canExpand = it.hasVisualOverflow },
-                )
-            }
+        ReleaseNotes(release.notes, release.page)
+        if (release.asset != null) {
+            TextButton(onClick = { uriHandler.openUri(release.page.toString()) }) { Text(tr("Релиз на GitHub")) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (expanded || canExpand) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) tr("Скрыть описание") else tr("Показать полностью"))
+    }
+}
+
+@Composable
+private fun DeveloperCredits() {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(tr("Разработчики"), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 520.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DeveloperCard("rizza", "Lucky1376", "Windows · Android", Modifier.weight(1f))
+                    DeveloperCard("Velarance", "Velarance", "Linux", Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DeveloperCard("rizza", "Lucky1376", "Windows · Android", Modifier.fillMaxWidth())
+                    DeveloperCard("Velarance", "Velarance", "Linux", Modifier.fillMaxWidth())
                 }
             }
-            if (release.asset != null) {
-                TextButton(onClick = { uriHandler.openUri(release.page.toString()) }) { Text(tr("Релиз на GitHub")) }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperCard(name: String, handle: String, platforms: String, modifier: Modifier) {
+    val uriHandler = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    val photo = remember(handle) {
+        BuildInfo::class.java.getResourceAsStream("/branding/developers/${handle.lowercase()}.jpg")?.use {
+            ImageIO.read(it)?.toComposeImageBitmap()
+        }
+    }
+    Surface(
+        onClick = { uriHandler.openUri("https://github.com/$handle") },
+        modifier = modifier,
+        shape = SoftCorner,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (photo != null) Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                else Text(name.take(2).uppercase(), color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(platforms, style = MaterialTheme.typography.bodySmall)
+            }
+            PixelIcon(Glyph.Forward, "GitHub", Modifier.size(18.dp))
         }
     }
 }

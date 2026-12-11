@@ -1090,7 +1090,7 @@ private fun SearchContents(
                                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .46f)))
                                     }
                                     PixelIcon(if (playing) Glyph.Pause else Glyph.Play,
-                                        tr(if (playing) "Пауза" else "Воспроизвести"),
+                                        if (playing) tr("Пауза") else tr("Воспроизвести"),
                                         tint = if (cover != null) Color.White else LocalContentColor.current)
                                 }
                             }

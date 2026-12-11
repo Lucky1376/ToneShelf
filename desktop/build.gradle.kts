@@ -57,6 +57,9 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    implementation("org.commonmark:commonmark:0.30.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
+    implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.30.0")
     implementation("org.bytedeco:ffmpeg:8.1.2-1.5.14")
     implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
     if (isWindows) {
