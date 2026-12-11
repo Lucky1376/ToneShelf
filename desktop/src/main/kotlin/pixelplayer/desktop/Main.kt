@@ -69,13 +69,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
 import pixelplayer.desktop.update.GithubUpdateSource
+import pixelplayer.desktop.update.LinuxUpdatePackage
 import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.update.UpdateSource
 import pixelplayer.desktop.update.loadUpdatePreview
 
 fun main(args: Array<String>) {
+    val linuxPackage = if (Platform.isLinux()) {
+        LinuxUpdatePackage.detect(System.getProperty("toneshelf.package"), System.getProperty("os.arch"))
+    } else null
     if (args.firstOrNull() == "--smoke-test") {
-        require(args.size == 2) { "Usage: ToneShelf --smoke-test <audio-file>" }
+        require(args.size in 2..3) { "Usage: ToneShelf --smoke-test <audio-file> [package-format]" }
+        args.getOrNull(2)?.let { expected ->
+            val detected = linuxPackage?.format?.id
+            check(detected == expected) { "Expected Linux package format $expected, found $detected" }
+        }
         DecodeResources().use { resources ->
             FfmpegDecoder().open(Path(args[1]).toAbsolutePath().toString(), 0, resources).use { audio ->
                 val pcm = ByteArray(PCM_CHUNK_BYTES)
@@ -97,33 +105,53 @@ fun main(args: Array<String>) {
             useAppLanguage(PreferencesStore(profile.resolve("preferences.json")).read().language)
             JOptionPane.showMessageDialog(null, tr("ToneShelf уже открыт."), BuildInfo.NAME, JOptionPane.INFORMATION_MESSAGE)
         }
-        is SingleInstance.Primary -> instance.use {
-            if (profileOverride == null && Platform.isWindows()) defaultProfile(dataHome)
-            runPlayer(profile, initialInput, instance)
+        is SingleInstance.Primary -> {
+            val restart = instance.use {
+                if (profileOverride == null && Platform.isWindows()) defaultProfile(dataHome)
+                runPlayer(profile, initialInput, instance, linuxPackage)
+            }
+            if (restart != null) {
+                try {
+                    restart.start()
+                } catch (_: java.io.IOException) {
+                    JOptionPane.showMessageDialog(
+                        null,
+                        tr("Не удалось запустить новый AppImage.") + "\n" + restart.command().first(),
+                        BuildInfo.NAME,
+                        JOptionPane.ERROR_MESSAGE,
+                    )
+                }
+            }
         }
     }
 }
 
-private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instance: SingleInstance.Primary) {
+private fun runPlayer(
+    absoluteProfile: FilePath,
+    initialInput: FilePath?,
+    instance: SingleInstance.Primary,
+    linuxPackage: LinuxUpdatePackage?,
+): ProcessBuilder? {
     val startup = PreferencesStore(absoluteProfile.resolve("preferences.json")).read()
     useAppLanguage(startup.language)
     val geometryStore = WindowGeometryStore(absoluteProfile.resolve("window.json"))
     val saved = geometryStore.load()
+    var restart: ProcessBuilder? = null
     application(exitProcessOnExit = false) {
     val model = remember { PlayerModel(absoluteProfile, initialInput) }
     val updateScope = rememberCoroutineScope()
-    val updatePreview = remember { loadUpdatePreview() }
+    val updatePreview = remember { if (Platform.isWindows()) loadUpdatePreview() else null }
     val updates = remember(updateScope, updatePreview) {
-        val github = GithubUpdateSource(absoluteProfile.resolve("updates"))
+        val github = GithubUpdateSource(absoluteProfile.resolve("updates"), linuxPackage)
         val source = if (updatePreview == null) github else object : UpdateSource by github {
             override suspend fun latest(currentVersion: String) = updatePreview
         }
-        UpdateController(updateScope, source, BuildInfo.version)
+        UpdateController(updateScope, source, BuildInfo.version, linuxPackage?.format, absoluteProfile)
     }
     LaunchedEffect(updates) {
         model.startupReady.first { it }
         delay(1_200)
-        if (Platform.isWindows()) {
+        if (Platform.isWindows() || linuxPackage != null) {
             if (updatePreview != null) updates.check()
             else if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
         }
@@ -324,7 +352,8 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
                 if (modelReady && splashEntranceDone) {
                     Box(Modifier.fillMaxSize()) {
                         PixelPlayerApp(model, updates,
-                            onInstallerStarted = {
+                            onInstallerStarted = { preparedRestart ->
+                                restart = preparedRestart
                                 runCatching { geometryStore.save(geometry.get()) }
                                 exitApplication()
                             },
@@ -344,4 +373,5 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
         }
     }
     }
+    return restart
 }

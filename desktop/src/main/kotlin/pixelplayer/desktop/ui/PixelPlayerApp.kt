@@ -69,7 +69,7 @@ private data class PageEntry(
 internal fun PixelPlayerApp(
     model: PlayerModel,
     updates: UpdateController,
-    onInstallerStarted: () -> Unit,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
     onExitFullscreen: () -> Unit = {},
@@ -334,7 +334,9 @@ internal fun PixelPlayerApp(
                     onDismissRequest = updates::dismissNotice,
                     icon = { PixelIcon(Glyph.Download, null) },
                     title = { Text(tr("Доступна версия {0}", release.version)) },
-                    text = { Text(tr("Открой обновления, чтобы посмотреть изменения и скачать установщик.")) },
+                    text = { Text(tr(if (updates.linuxFormat == null) {
+                        "Открой обновления, чтобы посмотреть изменения и скачать установщик."
+                    } else "Открой обновления, чтобы посмотреть изменения и скачать новую версию.")) },
                     confirmButton = {
                         FilledTonalButton(onClick = {
                             updates.dismissNotice()

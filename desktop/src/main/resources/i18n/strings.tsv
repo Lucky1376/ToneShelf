@@ -597,6 +597,26 @@ ToneShelf уже открыт.	ToneShelf is already open.	ToneShelf 已打开。
 Релиз на GitHub	Release on GitHub	GitHub 发布页面
 Сообщать о новой версии при запуске	Notify me about updates on startup	启动时提醒更新
 ToneShelf проверит GitHub при запуске.	ToneShelf will check GitHub for updates on startup.	ToneShelf 启动时会在 GitHub 检查更新。
+Открой обновления, чтобы посмотреть изменения и скачать новую версию.	Open updates to see what’s new and download the new version.	打开更新页面查看改动并下载新版本。
+Совместимых обновлений нет	No compatible updates	没有兼容的更新
+Размер загрузки · {0} МиБ	Download size · {0} MiB	下载大小 · {0} MiB
+Версия {0} скачана и проверена	Version {0} is downloaded and verified	版本 {0} 已下载并通过校验
+Для своего ярлыка используй путь к новому файлу.	Use the new file path in any shortcut you manage.	请在自行管理的快捷方式中使用新文件路径。
+Распакуй архив в выбранную папку и запусти ToneShelf.	Extract the archive to a folder of your choice and launch ToneShelf.	将压缩包解压到所选文件夹，然后启动 ToneShelf。
+Подтверди установку в системном установщике или используй команду ниже.	Confirm installation in the system package installer or use the command below.	请在系统软件包安装程序中确认安装，或使用下面的命令。
+Готовим запуск AppImage…	Preparing to run AppImage…	正在准备运行 AppImage…
+Не удалось скачать обновление	Couldn’t download the update	无法下载更新
+Не удалось проверить целостность обновления	Couldn’t verify update integrity	无法校验更新的完整性
+Не удалось запустить новый AppImage.	Couldn’t run the new AppImage.	无法运行新的 AppImage。
+Если запуск из этой папки запрещён, перенеси файл в папку, где запуск разрешён.	If this folder blocks execution, move the file to a folder that allows it.	如果此文件夹禁止执行，请将文件移至允许执行的文件夹。
+Не удалось открыть системный установщик	Couldn’t open the system package installer	无法打开系统软件包安装程序
+Установи проверенный пакет командой в терминале.	Run the command below in a terminal to install the verified package.	请在终端运行下面的命令来安装已校验的软件包。
+Не удалось открыть папку обновления	Couldn’t open the update folder	无法打开更新文件夹
+Открой папку вручную по пути ниже.	Open the folder manually using the path below.	请使用下面的路径手动打开文件夹。
+Папка текущего профиля · {0}	Current profile folder · {0}	当前配置文件夹 · {0}
+Запустить новую версию	Run new version	运行新版本
+Открыть в установщике пакетов	Open in package installer	在软件包安装程序中打开
+Открыть папку	Open folder	打开文件夹
 Windows не удалось открыть защищённое хранилище токена.	Windows could not open secure token storage.	Windows 无法打开安全令牌存储。
 Базовый адрес API	API base URL	API 基础地址
 Введи токен API для этого адреса.	Enter the API token for this address.	请输入此地址的 API 令牌。

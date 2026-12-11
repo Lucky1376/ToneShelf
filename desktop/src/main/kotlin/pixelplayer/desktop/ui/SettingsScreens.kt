@@ -82,7 +82,7 @@ internal fun SettingsPage(
     state: PlayerState,
     model: PlayerModel,
     updates: UpdateController,
-    onInstallerStarted: () -> Unit,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
     resetKey: Int = 0,
     initialSection: SettingsSection? = null,
     openOfflinePlaylist: (String) -> Unit = {},
@@ -272,13 +272,8 @@ internal fun SettingsPage(
                         }
                     }
                     if (selected == SettingsSection.ABOUT) item {
-                        val update by updates.state.collectAsState()
                         AboutPage(
-                            update, state.notifyUpdatesAtStartup, model::setNotifyUpdatesAtStartup,
-                            onCheck = { updates.check() },
-                            onDownload = updates::download,
-                            onCancel = updates::cancelDownload,
-                            onInstall = { updates.install(onInstallerStarted) },
+                            updates, state.notifyUpdatesAtStartup, model::setNotifyUpdatesAtStartup, onInstallerStarted,
                         )
                     }
                 }

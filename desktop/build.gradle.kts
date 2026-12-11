@@ -1,5 +1,8 @@
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.io.File
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 import java.util.zip.ZipFile
 
 plugins {
@@ -109,6 +112,34 @@ compose.desktop {
                 menu = true
                 dirChooser = true
             }
+        }
+    }
+}
+
+if (isLinux) {
+    tasks.withType<AbstractJPackageTask>().matching { it.name == "createDistributable" }.configureEach {
+        doLast {
+            // A manifest keeps the expanded classpath within the Linux launcher’s argument buffer.
+            val app = layout.buildDirectory.dir("compose/binaries/main/app/ToneShelf/lib/app").get().asFile
+            val configuration = app.resolve("ToneShelf.cfg")
+            val entries = configuration.readLines()
+            val prefix = "app.classpath=\$APPDIR/"
+            val jars = entries.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+            check(jars.isNotEmpty()) { "The Linux launcher has no bundled classpath" }
+            val manifest = Manifest().apply {
+                mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+                mainAttributes[Attributes.Name.CLASS_PATH] = jars.joinToString(" ")
+            }
+            val classpathJar = "ToneShelf-classpath.jar"
+            JarOutputStream(app.resolve(classpathJar).outputStream(), manifest).use { }
+            val classpath = entries.indexOfFirst { it.startsWith(prefix) }
+            configuration.writeText(entries.mapIndexedNotNull { index, entry ->
+                when {
+                    index == classpath -> prefix + classpathJar
+                    entry.startsWith(prefix) -> null
+                    else -> entry
+                }
+            }.joinToString("\n", postfix = "\n"))
         }
     }
 }
@@ -242,6 +273,11 @@ tasks.register<Zip>("packagePortableZip") {
         from(layout.buildDirectory.dir("compose/binaries/main/app/ToneShelf")) {
             exclude("Uninstall ToneShelf.exe", "app/Uninstall ToneShelf.cfg")
             if (isLinux) {
+                filesMatching("lib/app/ToneShelf.cfg") {
+                    filter { line: String ->
+                        if (line == "[JavaOptions]") "$line\njava-options=-Dtoneshelf.package=zip" else line
+                    }
+                }
                 filesMatching(listOf("bin/**", "lib/runtime/lib/jexec", "lib/runtime/lib/jspawnhelper")) {
                     permissions { unix("rwxr-xr-x") }
                 }

@@ -10,13 +10,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 
 /** Entry points are called on the app's UI dispatcher. */
 internal class UpdateController(
     private val scope: CoroutineScope,
     private val source: UpdateSource,
     private val currentVersion: String,
+    val linuxFormat: LinuxUpdateFormat? = null,
+    val profile: Path? = null,
+    private val openPath: (Path) -> Unit = ::openUpdatePath,
     private val launchInstaller: (Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) },
 ) {
     private val status = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -24,7 +27,6 @@ internal class UpdateController(
     private val startupNotice = MutableStateFlow<UpdateRelease?>(null)
     val notice = startupNotice.asStateFlow()
     private var transfer: Job? = null
-    private var downloaded: Path? = null
 
     fun check(atStartup: Boolean = false) {
         when (status.value) {
@@ -32,7 +34,6 @@ internal class UpdateController(
             else -> Unit
         }
         if (atStartup && status.value != UpdateState.Idle) return
-        downloaded = null
         status.value = UpdateState.Checking
         scope.launch {
             try {
@@ -58,7 +59,6 @@ internal class UpdateController(
             else -> null
         } ?: return
         val asset = release.asset ?: return
-        downloaded = null
         status.value = UpdateState.Downloading(release, 0, asset.size)
         transfer = scope.launch {
             try {
@@ -66,8 +66,7 @@ internal class UpdateController(
                     status.value = UpdateState.Downloading(release, received, total)
                 }
                 ensureActive()
-                downloaded = file
-                status.value = UpdateState.Ready(release)
+                status.value = UpdateState.Ready(release, file)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -89,27 +88,64 @@ internal class UpdateController(
         }
     }
 
-    fun install(onStarted: () -> Unit) {
-        val release = when (val current = status.value) {
-            is UpdateState.Ready -> current.release
-            is UpdateState.Failed -> current.release.takeIf { current.error == UpdateError.INSTALL }
-            else -> null
-        } ?: return
-        val file = downloaded ?: return
+    fun install(onStarted: (ProcessBuilder?) -> Unit) {
+        val (release, file) = verifiedDownload() ?: return
         status.value = UpdateState.Installing(release)
         scope.launch {
             var failure = UpdateError.VERIFY
-            try {
+            val restart = try {
                 source.verify(release, file)
                 failure = UpdateError.INSTALL
-                withContext(Dispatchers.IO) { launchInstaller(file) }
+                runInterruptible(Dispatchers.IO) {
+                    when (linuxFormat) {
+                        null -> {
+                            launchInstaller(file)
+                            null
+                        }
+                        LinuxUpdateFormat.APP_IMAGE -> prepareAppImageLaunch(file, requireNotNull(profile))
+                        LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM -> {
+                            openPath(file)
+                            null
+                        }
+                        LinuxUpdateFormat.ZIP -> null
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                status.value = UpdateState.Failed(failure, release)
+                status.value = UpdateState.Failed(failure, release, file.takeIf { failure == UpdateError.INSTALL })
+                if (failure == UpdateError.INSTALL && linuxFormat in listOf(LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM)) {
+                    openFolder()
+                }
                 return@launch
             }
-            onStarted()
+            if (linuxFormat == null || restart != null) onStarted(restart)
+            else status.value = UpdateState.Ready(release, file)
         }
+    }
+
+    fun openFolder() {
+        val (release, file) = verifiedDownload() ?: return
+        val previous = status.value
+        scope.launch {
+            try {
+                runInterruptible(Dispatchers.IO) { openPath(file.parent) }
+                if (status.value == previous && previous is UpdateState.Failed && previous.error == UpdateError.OPEN_FOLDER) {
+                    status.value = UpdateState.Ready(release, file)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (status.value == previous && (previous !is UpdateState.Failed || previous.error != UpdateError.INSTALL)) {
+                    status.value = UpdateState.Failed(UpdateError.OPEN_FOLDER, release, file)
+                }
+            }
+        }
+    }
+
+    private fun verifiedDownload(): Pair<UpdateRelease, Path>? = when (val current = status.value) {
+        is UpdateState.Ready -> current.release to current.file
+        is UpdateState.Failed -> if (current.release != null && current.file != null) current.release to current.file else null
+        else -> null
     }
 }

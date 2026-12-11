@@ -62,6 +62,86 @@ class GithubUpdateSourceTest {
     }
 
     @Test
+    fun selectsEachLinuxPackageAndWindowsInstallerFromACombinedRelease() = runBlocking {
+        val tag = "ToneShelf-v1.2.3"
+        val linux = listOf(
+            Triple("deb", "amd64", "debian-amd64.deb"),
+            Triple("deb", "aarch64", "debian-arm64.deb"),
+            Triple("rpm", "x86_64", "fedora-amd64.rpm"),
+            Triple("rpm", "arm64", "fedora-arm64.rpm"),
+            Triple("zip", "amd64", "linux-amd64.zip"),
+            Triple("zip", "aarch64", "linux-arm64.zip"),
+            Triple("appimage", "x86_64", "x86_64.AppImage"),
+            Triple("appimage", "arm64", "aarch64.AppImage"),
+        )
+        val linuxNames = linux.map { (_, _, suffix) -> "ToneShelf-1.2.3-$suffix" }
+        val windows = listOf("ToneShelf-1.2.3.exe", "ToneShelf-1.2.3-windows-x64.exe",
+            "ToneShelf-1.2.3.msi", "ToneShelf-1.2.3-windows-x64.msi")
+        val combined = release(tag, assets = (linuxNames + windows).map { asset(it, tag) })
+        linux.zip(linuxNames).forEach { (target, expected) ->
+            val (format, arch) = target
+            val source = metadataSource(combined, linuxPackage = assertNotNull(LinuxUpdatePackage.detect(format, arch)))
+            assertEquals(expected, source.latest("1.2.2")?.asset?.name)
+        }
+        windows.forEach { installer ->
+            val source = metadataSource(release(tag, assets = (linuxNames + installer).map { asset(it, tag) }))
+            assertEquals(installer, source.latest("1.2.2")?.asset?.name)
+        }
+        assertEquals(windows.first(), metadataSource(combined).latest("1.2.2")?.asset?.name)
+        assertNull(LinuxUpdatePackage.detect(null, "amd64"))
+        assertNull(LinuxUpdatePackage.detect("deb", "x86"))
+    }
+
+    @Test
+    fun linuxChoosesNewestCompatibleStableReleaseAndUpgradesSameVersionPreview() = runBlocking {
+        val pkg = assertNotNull(LinuxUpdatePackage.detect("deb", "amd64"))
+        val compatible = "ToneShelf-v0.5.0"
+        val previous = release(compatible, assets = listOf(asset("ToneShelf-0.5.0-debian-amd64.deb", compatible)))
+        val later = listOf(
+            release("ToneShelf-v0.5.1", assets = listOf(asset("ToneShelf-0.5.1-debian-arm64.deb", "ToneShelf-v0.5.1"))),
+            release("ToneShelf-v0.5.2", assets = listOf(asset("ToneShelf-0.5.2-debian-amd64.deb", "ToneShelf-v0.5.2", digest = null))),
+            release("ToneShelf-v0.5.3", prerelease = true,
+                assets = listOf(asset("ToneShelf-0.5.3-debian-amd64.deb", "ToneShelf-v0.5.3"))),
+            release("ToneShelf-v0.5.4", draft = true,
+                assets = listOf(asset("ToneShelf-0.5.4-debian-amd64.deb", "ToneShelf-v0.5.4"))),
+            release("v0.5.5", assets = listOf(asset("ToneShelf-0.5.5-debian-amd64.deb", "v0.5.5"))),
+            release("ToneShelf-v0.5.6-linux.4",
+                assets = listOf(asset("ToneShelf-0.5.6-debian-amd64.deb", "ToneShelf-v0.5.6-linux.4"))),
+        )
+        val source = metadataSource(previous, *later.toTypedArray(), linuxPackage = pkg)
+        assertEquals("0.5.0", source.latest("0.5.0-linux.4")?.version)
+        assertEquals("0.5.0", source.latest("0.4.99")?.version)
+        assertNull(source.latest("0.5.0"))
+        assertNull(metadataSource(*later.toTypedArray(), linuxPackage = pkg).latest("0.4.99"))
+    }
+
+    @Test
+    fun linuxDownloadRejectsCorruptPackageAndCanRetry() = withUpdateDir { dir ->
+        val pkg = assertNotNull(LinuxUpdatePackage.detect("appimage", "amd64"))
+        val tag = "ToneShelf-v1.2.3"
+        val name = "ToneShelf-1.2.3-x86_64.AppImage"
+        val metadata = "[${release(tag, assets = listOf(asset(name, tag)))}]".encodeToByteArray()
+        var served = payload.clone().apply { this[42] = 15 }
+        val source = GithubUpdateSource(dir, pkg) { uri ->
+            if (uri.host == "api.github.com") connection(uri, 200, metadata)
+            else {
+                assertEquals("$root/download/$tag/$name", uri.toString())
+                connection(uri, 200, served)
+            }
+        }
+        runBlocking {
+            val release = assertNotNull(source.latest("1.2.2"))
+            assertEquals(UpdateFailure.Integrity,
+                assertFailsWith<UpdateSourceException> { source.download(release) { _, _ -> } }.reason)
+            assertTrue(namesIn(dir).isEmpty())
+            served = payload
+            val installer = source.download(release) { _, _ -> }
+            assertEquals(name, installer.fileName.toString())
+            source.verify(release, installer)
+        }
+    }
+
+    @Test
     fun downloadsVerifiedInstallerWithProgressAndRejectsTamperingBeforeLaunch() = withUpdateDir { dir ->
         val source = downloadSource(dir, payload)
         runBlocking {
@@ -144,7 +224,8 @@ class GithubUpdateSourceTest {
         }
     }
 
-    private fun metadataSource(vararg releases: String) = GithubUpdateSource(Path.of("unused-test-directory")) { uri ->
+    private fun metadataSource(vararg releases: String, linuxPackage: LinuxUpdatePackage? = null) =
+        GithubUpdateSource(Path.of("unused-test-directory"), linuxPackage) { uri ->
         assertEquals("api.github.com", uri.host)
         connection(uri, 200, releases.joinToString(prefix = "[", postfix = "]").encodeToByteArray())
     }

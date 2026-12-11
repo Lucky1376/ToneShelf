@@ -26,10 +26,12 @@ import kotlin.coroutines.coroutineContext
 
 internal class GithubUpdateSource(
     private val updateDir: Path,
+    private val linuxPackage: LinuxUpdatePackage? = null,
     private val connect: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
 ) : UpdateSource {
     override suspend fun latest(currentVersion: String): UpdateRelease? {
-        val current = Version.parse(currentVersion)
+        val preview = linuxPackage != null && linuxPreview.matches(currentVersion)
+        val current = Version.parse(if (preview) currentVersion.substringBefore('-') else currentVersion)
             ?: throw UpdateSourceException(UpdateFailure.Response, "The installed version is invalid")
         val bytes = runInterruptible(Dispatchers.IO) {
             get(releasesApi, "application/vnd.github+json") { body ->
@@ -48,9 +50,13 @@ internal class GithubUpdateSource(
         return releases.asSequence()
             .filterNot { it.draft }
             .mapNotNull { record -> Version.fromTag(record.tag)?.let { it to record } }
-            .filter { (version, _) -> version > current }
-            .maxWithOrNull(compareBy<Pair<Version, ReleaseRecord>> { it.first }.thenBy { !it.second.prerelease })
-            ?.let { (version, record) -> record.toRelease(version) }
+            .filter { (version, record) ->
+                (version > current || preview && version == current) && isEligible(record.tag, version, record.prerelease)
+            }
+            .map { (version, record) -> version to record.toRelease(version, installerNames(version)) }
+            .filter { (_, release) -> linuxPackage == null || release.asset != null }
+            .maxWithOrNull(compareBy<Pair<Version, UpdateRelease>> { it.first }.thenBy { !it.second.prerelease })
+            ?.second
     }
 
     override suspend fun download(release: UpdateRelease, onProgress: (received: Long, total: Long) -> Unit): Path {
@@ -130,13 +136,25 @@ internal class GithubUpdateSource(
         val asset = release.asset ?: throw UpdateSourceException(UpdateFailure.NoInstaller, "This release has no verified installer")
         val version = Version.parse(release.version)
         val tag = release.page.path.substringAfterLast('/')
-        if (version == null || Version.fromTag(tag) != version || release.page != releasePage(tag) ||
+        if (version == null || Version.fromTag(tag) != version || !isEligible(tag, version, release.prerelease) ||
+            release.page != releasePage(tag) ||
             asset.name !in installerNames(version) || asset.uri != assetLocation(tag, asset.name) ||
             !validSize(asset.size) || !sha256.matches(asset.sha256)
         ) {
             throw UpdateSourceException(UpdateFailure.Integrity, "Installer metadata is invalid")
         }
         return asset
+    }
+
+    private fun isEligible(tag: String, version: Version, prerelease: Boolean): Boolean =
+        linuxPackage == null || (tag == "ToneShelf-v$version" && !prerelease)
+
+    private fun installerNames(version: Version): List<String> {
+        if (linuxPackage != null) return listOf(linuxPackage.assetName(version.toString()))
+        return listOf(
+            "ToneShelf-$version.exe", "ToneShelf-$version-windows-x64.exe",
+            "ToneShelf-$version.msi", "ToneShelf-$version-windows-x64.msi",
+        )
     }
 
     private fun <T> get(initialUri: URI, accept: String, read: (InputStream) -> T): T {
@@ -186,6 +204,7 @@ internal class GithubUpdateSource(
 private val releasesApi = URI("https://api.github.com/repos/Lucky1376/ToneShelf/releases?per_page=30")
 private val json = Json { ignoreUnknownKeys = true }
 private val sha256 = Regex("[0-9a-f]{64}")
+private val linuxPreview = Regex("[0-9]+\\.[0-9]+\\.[0-9]+-linux\\.[0-9]+")
 private const val maxReleaseMetadata = 2 * 1024 * 1024
 private const val maxInstallerSize = 1024L * 1024 * 1024
 
@@ -214,8 +233,8 @@ private data class ReleaseRecord(
     val prerelease: Boolean = false,
     val assets: List<AssetRecord> = emptyList(),
 ) {
-    fun toRelease(version: Version): UpdateRelease {
-        val asset = installerNames(version).firstNotNullOfOrNull { name ->
+    fun toRelease(version: Version, installerNames: List<String>): UpdateRelease {
+        val asset = installerNames.firstNotNullOfOrNull { name ->
             assets.firstNotNullOfOrNull { candidate ->
                 if (candidate.name == name) candidate.toAsset(tag) else null
             }
@@ -244,11 +263,6 @@ private data class AssetRecord(
         return UpdateAsset(name, size, location, hash)
     }
 }
-
-private fun installerNames(version: Version) = listOf(
-    "ToneShelf-$version.exe", "ToneShelf-$version-windows-x64.exe",
-    "ToneShelf-$version.msi", "ToneShelf-$version-windows-x64.msi",
-)
 
 private fun validSize(size: Long) = size in 1..maxInstallerSize
 private fun releasePage(tag: String) = URI("${BuildInfo.REPOSITORY}/releases/tag/$tag")

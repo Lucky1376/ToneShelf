@@ -33,6 +33,15 @@ image=$binaries/app/ToneShelf
 test -x "$image/bin/ToneShelf"
 test -f "$image/lib/runtime/lib/server/libjvm.so"
 
+copy_image() {
+    local target=$1 package=$2
+    cp -a "$image" "$target"
+    local config=$target/lib/app/ToneShelf.cfg
+    grep -qx '\[JavaOptions\]' "$config"
+    sed -i "/^\[JavaOptions\]$/a java-options=-Dtoneshelf.package=$package" "$config"
+    grep -Fxq "java-options=-Dtoneshelf.package=$package" "$config"
+}
+
 package_for_distro() {
     local distro=$1 dependencies=$2
     shift 2
@@ -57,7 +66,9 @@ package_for_distro() {
             "$templates/template.spec" > "$resources/toneshelf.spec"
         grep -q '^install -Dm0644 ' "$resources/toneshelf.spec"
     fi
-    jpackage --type "$format" --name ToneShelf --app-version "$version" --app-image "$image" \
+    local packaged_image=$scratch/ToneShelf
+    copy_image "$packaged_image" "$format"
+    jpackage --type "$format" --name ToneShelf --app-version "$version" --app-image "$packaged_image" \
         --dest "$scratch" --resource-dir "$resources" --linux-package-name toneshelf --linux-app-release 1 \
         --linux-shortcut --linux-menu-group 'AudioVideo;Audio;Player;' \
         --linux-package-deps "$dependencies" --vendor "ToneShelf contributors" \
@@ -85,7 +96,7 @@ case $format in
 
         appdir=$scratch/ToneShelf.AppDir
         mkdir -p "$appdir/opt"
-        cp -a "$image" "$appdir/opt/ToneShelf"
+        copy_image "$appdir/opt/ToneShelf" appimage
         cp desktop/assets/toneshelf.png "$appdir/toneshelf.png"
         cp LICENSE desktop/THIRD_PARTY_NOTICES.md "$appdir/"
         cat > "$appdir/AppRun" <<'SH'

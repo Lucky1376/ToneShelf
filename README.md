@@ -27,7 +27,11 @@ Use your desktop settings to select an audio device. For the tray icon, use a pa
 
 ## Updates
 
-Close ToneShelf and install or extract the new package from Releases. Keep your user profile to retain the library and settings. ToneShelf stores the profile in `$XDG_DATA_HOME/toneshelf`, which defaults to `~/.local/share/toneshelf`.
+Open **Settings → About → Check for updates** to find and download a compatible stable update. You can also enable startup notifications there. Open a verified DEB or RPM in the system installer or use the displayed APT or DNF command. For ZIP, open the download folder and extract the archive to a folder of your choice.
+
+For AppImage, choose **Run new version**. ToneShelf saves the new AppImage under its versioned release filename and keeps the previous file available for rollback. If you manage your own launcher, update it to the new path shown in About.
+
+If you are using `0.5.0-linux.4`, download and install or extract the first compatible stable build with the updater manually. Keep your user profile to retain your library and settings. It is stored in `$XDG_DATA_HOME/toneshelf`, which defaults to `~/.local/share/toneshelf`. [GitHub Releases](https://github.com/Lucky1376/ToneShelf/releases)
 
 ## Features
 

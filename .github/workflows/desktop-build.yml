@@ -94,7 +94,7 @@ jobs:
               test "$(dpkg-deb -f "$package" Architecture)" = "$ARCH"
               apt-get install -y --no-install-recommends "$package"
               desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
-              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
+              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac" deb
               profile=/root/.local/share/toneshelf
               mkdir -p "$profile"
               printf "%s\n" "{}" > "$profile/preferences.json"
@@ -109,7 +109,7 @@ jobs:
             -e VERSION -e ARCH ubuntu:24.04 bash -euc '
               apt-get update
               apt-get install -y --no-install-recommends "$PWD/desktop/build/linux-out/ToneShelf-$VERSION-debian-$ARCH.deb"
-              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
+              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac" deb
             '
       - name: Package and test on Fedora
         if: github.ref_type == 'tag'
@@ -122,7 +122,7 @@ jobs:
               test "$(rpm -qp --qf "%{ARCH}" "$package")" = "$APPIMAGE_ARCH"
               dnf install -y "$package"
               desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
-              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
+              /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac" rpm
               profile=/root/.local/share/toneshelf
               mkdir -p "$profile"
               printf "%s\n" "{}" > "$profile/preferences.json"
@@ -136,11 +136,11 @@ jobs:
           out="$PWD/desktop/build/linux-out"
           audio="$PWD/desktop/build/smoke.flac"
           unzip -q "$out/ToneShelf-$VERSION-linux-$ARCH.zip" -d "$dir"
-          "$dir/ToneShelf/bin/ToneShelf" --smoke-test "$audio"
+          "$dir/ToneShelf/bin/ToneShelf" --smoke-test "$audio" zip
           cd "$dir"
-          APPIMAGE_EXTRACT_AND_RUN=1 "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio" appimage
           if [[ -c /dev/fuse && -r /dev/fuse && -w /dev/fuse ]]; then
-            "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio"
+            "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio" appimage
           fi
       - uses: actions/upload-artifact@v6
         if: github.ref_type == 'tag'
