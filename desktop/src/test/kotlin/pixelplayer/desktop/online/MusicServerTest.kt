@@ -409,6 +409,36 @@ class MusicServerTest {
     }
 
     @Test
+    fun navidromeCatalogReadsPagedSongsWithoutRequestingAlbumDetails() {
+        val offsets = mutableListOf<String>()
+        withFixture { exchange ->
+            val payload = when (exchange.requestURI.path) {
+                "/rest/ping.view" -> ""","type":"navidrome""""
+                "/rest/search3.view" -> {
+                    val args = exchange.query()
+                    check(args["query"] == "" && args["albumCount"] == "0" && args["artistCount"] == "0")
+                    val offset = args.getValue("songOffset")
+                    offsets += offset
+                    when (offset) {
+                        "0" -> ""","searchResult3":{"song":[{"id":"a","title":"A","album":"Album"}]}"""
+                        "1" -> ""","searchResult3":{"song":[{"id":"b","title":"B","suffix":"flac"}]}"""
+                        else -> ""","searchResult3":{}"""
+                    }
+                }
+                else -> error("Unexpected catalog endpoint")
+            }
+            exchange.respond(200, """{"subsonic-response":{"status":"ok"$payload}}""")
+        }.use { fixture ->
+            MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture").use { server ->
+                val tracks = server.tracks()
+                check(tracks.map { it.id } == listOf("a", "b"))
+                check(tracks.first().album == "Album" && tracks.last().format == "flac")
+                check(offsets == listOf("0", "1", "2"))
+            }
+        }
+    }
+
+    @Test
     fun subsonicCatalogLoadsAlbumDetailsConcurrentlyAndRestoresWithoutRequests() {
         val directory = Files.createTempDirectory("toneshelf-server-catalog-")
         val firstBatch = CountDownLatch(6)
