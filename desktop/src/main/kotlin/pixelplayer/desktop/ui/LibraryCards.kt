@@ -227,6 +227,7 @@ internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerMode
                                 Text(track.displayArtist(), style = MaterialTheme.typography.bodySmall, color = text.copy(alpha = .74f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            TrackDownloadBadge(track)
                             PixelIcon(Glyph.Play, null, Modifier.size(16.dp), text)
                         }
                     }

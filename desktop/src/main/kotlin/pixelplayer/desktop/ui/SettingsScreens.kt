@@ -84,6 +84,7 @@ internal fun SettingsPage(
     onInstallerStarted: () -> Unit,
     resetKey: Int = 0,
     initialSection: SettingsSection? = null,
+    openOfflinePlaylist: (String) -> Unit = {},
 ) {
     var section by remember(resetKey) { mutableStateOf(initialSection) }
     var onlineTab by remember(resetKey) { mutableStateOf(OnlineSettingsTab.Soulseek) }
@@ -134,6 +135,8 @@ internal fun SettingsPage(
                 AppearancePage(state, model, Modifier.weight(1f))
             } else if (selected == SettingsSection.AI) {
                 AiOptions(state, model, Modifier.weight(1f))
+            } else if (selected == SettingsSection.OFFLINE) {
+                OfflineDownloadsPage(state, model, openOfflinePlaylist, Modifier.weight(1f))
             } else {
                 LazyColumn(
                     state = if (selected == null) categoryList else rememberLazyListState(),
@@ -297,6 +300,7 @@ private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
     val glyph = when (category) {
         SettingsSection.LANGUAGE -> Glyph.Settings
         SettingsSection.LIBRARY -> Glyph.Library
+        SettingsSection.OFFLINE -> Glyph.Download
         SettingsSection.APPEARANCE -> Glyph.Settings
         SettingsSection.PLAYBACK -> Glyph.Music
         SettingsSection.EQUALIZER -> Glyph.Stats

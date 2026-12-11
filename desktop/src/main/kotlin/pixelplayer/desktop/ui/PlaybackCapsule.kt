@@ -87,6 +87,7 @@ internal fun PlaybackCapsule(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                TrackDownloadBadge(track)
                 AnimatedContent(
                     snippet, Modifier.weight(1f).height(lyricViewportHeight).clipToBounds(),
                     contentAlignment = Alignment.CenterStart,

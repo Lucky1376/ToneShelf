@@ -59,7 +59,7 @@ internal data class RemotePlaylist(val id: String, val name: String, val trackId
 /** A user-initiated session. Online URLs and credentials are only valid for this session. */
 class MusicServer private constructor(
     private val backend: ServerBackend,
-    private val downloadNamespace: String,
+    internal val downloadNamespace: String,
 ) : AutoCloseable {
     private data class MediaRoute(val endpoint: Endpoint, val artwork: Boolean)
 
@@ -100,7 +100,7 @@ class MusicServer private constructor(
 
     /** Reuses completed files across sessions and never exposes a partially downloaded track. */
     @Synchronized
-    fun download(track: RemoteTrack, directory: Path): Path {
+    fun download(track: RemoteTrack, directory: Path, progress: (Long, Long) -> Unit = { _, _ -> }): Path {
         checkOpen()
         val ownRoute = routeKeys[track.id to false]
         require(ownRoute != null && track.streamUrl == loopbackUrl(ownRoute)) {
@@ -122,8 +122,20 @@ class MusicServer private constructor(
                     throw IOException(tr("Не удалось скачать композицию (HTTP {0})", response.statusCode()))
                 }
                 if (fileExtension == null) throw IOException(tr("Сервер не указал формат аудиофайла"))
-                val count = Files.newOutputStream(partial).use { body.transferTo(it) }
                 val declaredLength = response.headers().firstValueAsLong("Content-Length").orElse(-1)
+                val count = Files.newOutputStream(partial).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var received = 0L
+                    while (true) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                        val read = body.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        received += read
+                        progress(received, declaredLength)
+                    }
+                    received
+                }
                 if (count == 0L || declaredLength >= 0 && count != declaredLength) {
                     throw IOException(tr("Сервер прислал неполный файл"))
                 }
@@ -205,6 +217,14 @@ class MusicServer private constructor(
     }
 
     companion object {
+        internal fun managedDownloadKey(path: Path): String? {
+            val name = path.fileName.toString()
+            return name.substringBeforeLast('.').takeIf {
+                DOWNLOAD_KEY.matches(it) && audioExtension(name.substringAfterLast('.')) != null && isCompleteFile(path)
+            }
+        }
+
+        private val DOWNLOAD_KEY = Regex("[0-9a-f]{64}")
         internal fun downloadedFile(track: RemoteTrack, directory: Path): Path? {
             val key = track.downloadKey
             val extension = audioExtension(track.format.substringBefore(','))
@@ -462,6 +482,8 @@ private class JellyfinBackend(
 
 internal class Endpoint(val uri: URI, val authorization: String? = null)
 
+internal class MusicServerUnavailable(message: String) : IOException(message)
+
 internal const val CLIENT = BuildInfo.NAME
 private val onlineClient: HttpClient = HttpClient.newBuilder()
     .connectTimeout(Duration.ofSeconds(12))
@@ -511,7 +533,7 @@ internal fun send(
         onlineClient.send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
     } catch (e: IOException) {
         // The network exception can refer to the full URI, including Subsonic authentication.
-        throw IOException(if (e is java.net.http.HttpTimeoutException) tr("Сервер не ответил вовремя") else tr("Не удалось связаться с сервером"))
+        throw MusicServerUnavailable(if (e is java.net.http.HttpTimeoutException) tr("Сервер не ответил вовремя") else tr("Не удалось связаться с сервером"))
     }
 }
 
