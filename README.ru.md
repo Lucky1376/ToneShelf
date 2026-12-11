@@ -12,16 +12,16 @@
 
 ## Скачать
 
-[Превью 0.5.0-linux.4](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.5.0-linux.4) · [SHA256SUMS](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/SHA256SUMS)
+Пакеты Linux для amd64 и arm64 появятся в первом общем стабильном релизе. К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
 
-Выберите **amd64** для компьютеров с процессорами Intel или AMD и **arm64** для 64-битных ARM. В именах AppImage этим архитектурам соответствуют **x86_64** и **aarch64**. Во все пакеты входят Java и FFmpeg.
+| Пакет | Как запустить |
+| --- | --- |
+| DEB | Установите через APT на Debian или Ubuntu. |
+| RPM | Установите через DNF на Fedora. |
+| ZIP | Распакуйте архив и запустите `ToneShelf/bin/ToneShelf`. |
+| AppImage | Сделайте файл исполняемым и запустите его. Если FUSE недоступен, используйте `--appimage-extract-and-run`. |
 
-| Пакет | amd64 | arm64 | Как использовать |
-| --- | --- | --- | --- |
-| DEB | [amd64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-debian-amd64.deb) | [arm64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-debian-arm64.deb) | Установите через APT на Debian или Ubuntu. |
-| RPM | [amd64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-fedora-amd64.rpm) | [arm64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-fedora-arm64.rpm) | Установите через DNF на Fedora. |
-| ZIP | [amd64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-linux-amd64.zip) | [arm64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-linux-arm64.zip) | Распакуйте архив и запустите `ToneShelf/bin/ToneShelf`. |
-| AppImage | [amd64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-x86_64.AppImage) | [arm64](https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0-linux.4/ToneShelf-0.5.0-linux.4-aarch64.AppImage) | Сделайте файл исполняемым и запустите его. Если FUSE недоступен, используйте `--appimage-extract-and-run`. |
+Для компьютеров Intel и AMD выберите **amd64**, для 64-битного ARM — **arm64**. В именах AppImage эти архитектуры обозначены **x86_64** и **aarch64**.
 
 Аудиоустройство выбирается в системных настройках. Для значка в трее нужна панель с поддержкой StatusNotifierItem. Выберите **Настройки → Оформление → Сворачивание окна → В трей** и нажмите **Ctrl+M**, чтобы свернуть плеер. Чтобы сохранять пароли и токены, включите службу Secret Service и установите `secret-tool` (пакет `libsecret-tools` для Debian и Ubuntu или `libsecret` для Fedora и Arch).
 

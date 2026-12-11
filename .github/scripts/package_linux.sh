@@ -4,12 +4,9 @@ set -euo pipefail
 format=${1:?Expected deb, rpm, or portable}
 version=${2:?Expected release version}
 destination=${3:?Expected destination directory}
-[[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-linux\.([1-9][0-9]*))?$ ]]
-base_version=${BASH_REMATCH[1]}
-preview=${BASH_REMATCH[3]}
-revision=1
-if [[ -n $preview ]]; then
-    revision=0.$preview.linux
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Expected a stable version in X.Y.Z format" >&2
+    exit 1
 fi
 
 arch=$(uname -m)
@@ -60,8 +57,8 @@ package_for_distro() {
             "$templates/template.spec" > "$resources/toneshelf.spec"
         grep -q '^install -Dm0644 ' "$resources/toneshelf.spec"
     fi
-    jpackage --type "$format" --name ToneShelf --app-version "$base_version" --app-image "$image" \
-        --dest "$scratch" --resource-dir "$resources" --linux-package-name toneshelf --linux-app-release "$revision" \
+    jpackage --type "$format" --name ToneShelf --app-version "$version" --app-image "$image" \
+        --dest "$scratch" --resource-dir "$resources" --linux-package-name toneshelf --linux-app-release 1 \
         --linux-shortcut --linux-menu-group 'AudioVideo;Audio;Player;' \
         --linux-package-deps "$dependencies" --vendor "ToneShelf contributors" \
         --description "Music player for your local collection and music servers" \
@@ -83,7 +80,7 @@ case $format in
             --linux-rpm-license-type GPL-3.0-or-later --linux-app-category Audio
         ;;
     portable)
-        cp "$binaries/portable/ToneShelf-$base_version-linux-$package_arch.zip" \
+        cp "$binaries/portable/ToneShelf-$version-linux-$package_arch.zip" \
             "$destination/ToneShelf-$version-linux-$package_arch.zip"
 
         appdir=$scratch/ToneShelf.AppDir

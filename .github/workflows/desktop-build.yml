@@ -5,7 +5,7 @@ on:
     branches: [windows, 'windows-v*', linux, 'linux-v*', toneshelf]
   push:
     branches: [windows, 'windows-v*', linux, 'linux-v*', toneshelf]
-    tags: ['ToneShelf-v*']
+    tags: ['ToneShelf-v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -18,7 +18,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
-      preview: ${{ steps.version.outputs.preview }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,21 +28,17 @@ jobs:
         run: |
           version=$(sed -nE 's/^val playerVersion = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' desktop/build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          preview=false
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            tag=${GITHUB_REF_NAME#ToneShelf-v}
-            if [[ "$tag" == "$version" ]]; then
-              if ! git merge-base --is-ancestor HEAD origin/toneshelf; then
-                echo "::error::Stable release tags must point to a commit in toneshelf."
-                exit 1
-              fi
-            else
-              [[ "$tag" == "$version"-linux.* && "$tag" =~ -linux\.[1-9][0-9]*$ ]]
-              preview=true
-              version=$tag
+            if [[ "$GITHUB_REF_NAME" != "ToneShelf-v$version" ]]; then
+              echo "::error::The tag must match the application version."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor HEAD origin/toneshelf; then
+              echo "::error::Release tags must point to a commit in toneshelf."
+              exit 1
             fi
           fi
-          printf 'version=%s\npreview=%s\n' "$version" "$preview" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
   linux:
     needs: version
@@ -76,13 +71,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin ffmpeg libegl1 libgl1 libx11-6 libfontconfig1
-      - name: Test and build application image
-        run: dbus-run-session -- ./gradlew -p desktop test createDistributable packagePortableZip
+      - name: Run desktop tests
+        run: dbus-run-session -- ./gradlew -p desktop test
+      - name: Build Linux distribution
+        if: github.ref_type == 'tag'
+        run: ./gradlew -p desktop createDistributable packagePortableZip
       - name: Create ZIP and AppImage
+        if: github.ref_type == 'tag'
         run: bash .github/scripts/package_linux.sh portable "$VERSION" desktop/build/linux-out
       - name: Create audio fixture
+        if: github.ref_type == 'tag'
         run: ffmpeg -v error -f lavfi -i 'sine=frequency=440:duration=1' desktop/build/smoke.flac
       - name: Package and test on Debian
+        if: github.ref_type == 'tag'
         run: |
           docker run --rm -v "$JAVA_HOME:/jdk:ro" -v "$PWD:/repo" -w /repo \
             -e VERSION -e ARCH -e PATH=/jdk/bin:/usr/sbin:/usr/bin:/sbin:/bin debian:12-slim bash -euc '
@@ -97,21 +98,12 @@ jobs:
               profile=/root/.local/share/toneshelf
               mkdir -p "$profile"
               printf "%s\n" "{}" > "$profile/preferences.json"
-              if [[ "$VERSION" == *-linux.* ]]; then
-                stable=${VERSION%-linux.*}
-                upgrade_dir=$(mktemp -d)
-                bash .github/scripts/package_linux.sh deb "$stable" "$upgrade_dir"
-                apt-get install -y --no-install-recommends "$upgrade_dir/ToneShelf-$stable-debian-$ARCH.deb"
-                installed=$(dpkg-query -W toneshelf | cut -f2)
-                test "$installed" = "$stable-1"
-                desktop-file-validate /usr/share/applications/toneshelf-ToneShelf.desktop
-                test -s "$profile/preferences.json"
-              fi
               apt-get purge -y toneshelf
               test ! -e /usr/share/applications/toneshelf-ToneShelf.desktop
               test -s "$profile/preferences.json"
             '
       - name: Install DEB on Ubuntu
+        if: github.ref_type == 'tag'
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo \
             -e VERSION -e ARCH ubuntu:24.04 bash -euc '
@@ -120,6 +112,7 @@ jobs:
               /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac"
             '
       - name: Package and test on Fedora
+        if: github.ref_type == 'tag'
         run: |
           docker run --rm -v "$JAVA_HOME:/jdk:ro" -v "$PWD:/repo" -w /repo \
             -e VERSION -e ARCH -e APPIMAGE_ARCH -e PATH=/jdk/bin:/usr/sbin:/usr/bin:/sbin:/bin fedora:44 bash -euc '
@@ -133,18 +126,11 @@ jobs:
               profile=/root/.local/share/toneshelf
               mkdir -p "$profile"
               printf "%s\n" "{}" > "$profile/preferences.json"
-              if [[ "$VERSION" == *-linux.* ]]; then
-                stable=${VERSION%-linux.*}
-                upgrade_dir=$(mktemp -d)
-                bash .github/scripts/package_linux.sh rpm "$stable" "$upgrade_dir"
-                XDG_DATA_DIRS=/usr/share dnf install -y "$upgrade_dir/ToneShelf-$stable-fedora-$ARCH.rpm"
-                test "$(rpm -q --qf "%{VERSION}-%{RELEASE}" toneshelf)" = "$stable-1"
-                test -s "$profile/preferences.json"
-              fi
               XDG_DATA_DIRS=/usr/share dnf remove -y toneshelf
               test -s "$profile/preferences.json"
             '
       - name: Test portable packages
+        if: github.ref_type == 'tag'
         run: |
           dir=$(mktemp -d)
           out="$PWD/desktop/build/linux-out"
@@ -157,6 +143,7 @@ jobs:
             "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio"
           fi
       - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
         with:
           name: toneshelf-linux-${{ matrix.arch }}
           path: desktop/build/linux-out/*
@@ -165,7 +152,6 @@ jobs:
 
   windows:
     needs: version
-    if: needs.version.outputs.preview != 'true'
     runs-on: windows-2025
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -176,7 +162,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
+      - name: Run desktop tests
+        shell: pwsh
+        run: .\gradlew.bat -p desktop test
       - name: Install WiX 3.14.1
+        if: github.ref_type == 'tag'
         shell: pwsh
         run: |
           $wixDir = Join-Path $env:RUNNER_TEMP 'wix3141'
@@ -187,10 +177,12 @@ jobs:
           }
           Expand-Archive $wixZip $wixDir
           "WIX_DIR=$wixDir" >> $env:GITHUB_ENV
-      - name: Test and build Windows packages
+      - name: Build Windows packages
+        if: github.ref_type == 'tag'
         shell: pwsh
-        run: .\gradlew.bat -p desktop "-PwixToolsetDir=$env:WIX_DIR" test packagePortableZip packageExe packageMsi
+        run: .\gradlew.bat -p desktop "-PwixToolsetDir=$env:WIX_DIR" packagePortableZip packageExe packageMsi
       - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
         with:
           name: toneshelf-windows-x64
           path: |
@@ -202,17 +194,13 @@ jobs:
 
   release:
     needs: [version, linux, windows]
-    if: >-
-      !cancelled() && github.ref_type == 'tag' && github.repository == 'Lucky1376/ToneShelf'
-      && needs.linux.result == 'success'
-      && (needs.version.outputs.preview == 'true' || needs.windows.result == 'success')
+    if: github.ref_type == 'tag' && github.repository == 'Lucky1376/ToneShelf'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
-      PREVIEW: ${{ needs.version.outputs.preview }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -229,19 +217,16 @@ jobs:
             exit 0
           fi
 
-          notes=(--generate-notes)
-          if [[ "$PREVIEW" == false ]]; then
-            awk -v heading="## $VERSION" '
-              $0 == heading { found = 1; next }
-              found && /^## / { exit }
-              found { print; if (NF) content = 1 }
-              END { if (!content) exit 1 }
-            ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md" || {
-              echo "::error::Missing release notes for $VERSION in CHANGELOG.md."
-              exit 1
-            }
-            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
-          fi
+          awk -v heading="## $VERSION" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print; if (NF) content = 1 }
+            END { if (!content) exit 1 }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md" || {
+            echo "::error::Missing release notes for $VERSION in CHANGELOG.md."
+            exit 1
+          }
+          notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
 
           cd release
           packages=()
@@ -249,23 +234,19 @@ jobs:
             packages+=("ToneShelf-$VERSION-debian-$arch.deb" "ToneShelf-$VERSION-fedora-$arch.rpm" \
                        "ToneShelf-$VERSION-linux-$arch.zip")
           done
-          packages+=("ToneShelf-$VERSION-x86_64.AppImage" "ToneShelf-$VERSION-aarch64.AppImage")
-          if [[ "$PREVIEW" == false ]]; then
-            packages+=("ToneShelf-$VERSION.exe" "ToneShelf-$VERSION.msi" "ToneShelf-$VERSION-windows-x64.zip")
-          fi
+          packages+=("ToneShelf-$VERSION-x86_64.AppImage" "ToneShelf-$VERSION-aarch64.AppImage" \
+                     "ToneShelf-$VERSION.exe" "ToneShelf-$VERSION.msi" "ToneShelf-$VERSION-windows-x64.zip")
           for package in "${packages[@]}"; do
             test -s "$package"
           done
           source_archive="ToneShelf-$VERSION-source.tar.gz"
-          git archive --prefix="ToneShelf-$VERSION/" --format=tar.gz -o "$source_archive" "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" archive --prefix="ToneShelf-$VERSION/" --format=tar.gz -o "$PWD/$source_archive" "$GITHUB_SHA"
           sha256sum "${packages[@]}" "$source_archive" > SHA256SUMS
           if [[ "$state" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS --clobber
           else
             gh release create "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS \
-              --verify-tag --draft --prerelease="$PREVIEW" --title "ToneShelf $VERSION" "${notes[@]}"
+              --verify-tag --draft --title "ToneShelf $VERSION" "${notes[@]}"
           fi
 
-          if [[ "$PREVIEW" == false ]]; then
-            gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --latest "${notes[@]}"
-          fi
+          gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --prerelease=false --latest "${notes[@]}"
