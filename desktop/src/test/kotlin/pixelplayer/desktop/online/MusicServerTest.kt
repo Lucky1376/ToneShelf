@@ -414,7 +414,11 @@ class MusicServerTest {
                             check(requests.isEmpty() && model.state.value.offlineTransfers.isEmpty())
                             model.dismissError()
                             model.setServerDownloadFolder(firstFolder)
-                            withTimeout(10_000) { model.state.first { it.offlineFolder == firstFolder.toString() } }
+                            val firstRoot = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != null }
+                            }.offlineFolder!!)
+                            check(firstRoot.parent == firstFolder)
+                            Files.write(firstRoot.resolve("${"0".repeat(64)}.wav"), wav)
                             model.downloadServerPlaylist(id)
                             withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.tracks.size == 1 && it.error != null }
@@ -422,7 +426,10 @@ class MusicServerTest {
                             check(requests.toList() == listOf("b", "a"))
                             model.dismissError()
                             model.setServerDownloadFolder(nextFolder)
-                            withTimeout(10_000) { model.state.first { it.offlineFolder == nextFolder.toString() } }
+                            val nextRoot = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != firstRoot.toString() }
+                            }.offlineFolder!!)
+                            check(nextRoot.parent == nextFolder)
                             model.downloadServerPlaylist(id)
                             val complete = withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.tracks.size == 2 }
@@ -442,12 +449,15 @@ class MusicServerTest {
                             val state = offline.state.value
                             check(state.serverLabel == null && state.offlineFiles.size == 2)
                             check(state.offlinePlaylists.single().tracks.size == 3)
-                            check(state.offlineFolder == nextFolder.toString())
+                            check(Path.of(state.offlineFolder!!).parent == nextFolder)
                             offline.clearOfflineDownloads()
                             withTimeout(10_000) {
                                 offline.state.first { it.offlineFiles.isEmpty() && it.offlinePlaylists.isEmpty() }
                             }
                             check(Files.readString(unrelated) == "keep")
+                            check(Files.list(firstFolder).use { folders ->
+                                folders.filter(Files::isDirectory).anyMatch { Files.isRegularFile(it.resolve("${"0".repeat(64)}.wav")) }
+                            })
                         }
                     }
                 }

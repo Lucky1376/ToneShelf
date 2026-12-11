@@ -37,12 +37,26 @@ internal fun TrackDownloadBadge(track: Track?) {
 @Composable
 internal fun DownloadedBadge() {
     val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(19.dp).clip(CircleShape).background(colors.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        PixelIcon(Glyph.Download, tr("Скачано"), Modifier.size(12.dp), tint = colors.onSecondaryContainer)
+    val label = tr("Скачано")
+    DownloadTooltip(label) {
+        Box(
+            Modifier.size(19.dp).clip(CircleShape).background(colors.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            PixelIcon(Glyph.Download, label, Modifier.size(12.dp), tint = colors.onSecondaryContainer)
+        }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DownloadTooltip(label: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+        content = content,
+    )
 }
 
 internal fun withServerDownloadFolder(state: PlayerState, model: PlayerModel, action: () -> Unit) {
@@ -160,6 +174,7 @@ internal fun OfflineDownloadsPage(
     val tracks = remember(files) { files.map { it.track } }
     val playlists = remember(state.offlinePlaylists, matcher) {
         state.offlinePlaylists.filter { matcher.matches(it.name) }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
     val list = rememberLazyListState()
     LaunchedEffect(view, query, sort) { list.scrollToItem(0) }
@@ -209,84 +224,84 @@ internal fun OfflineDownloadsPage(
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
             verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (view == DownloadView.Queue) items(state.offlineTransfers, key = { "transfer:${it.key}" }) { entry ->
-            Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val detail = when {
-                            entry.failure != null -> entry.failure
-                            state.offlineFolder == null -> tr("Сначала выбери папку загрузок.")
-                            entry.waiting -> tr("Ожидает подключения")
-                            entry.active && entry.total > 0 -> tr("{0} из {1}", downloadSize(entry.received), downloadSize(entry.total))
-                            entry.active -> tr("Скачивается")
-                            else -> tr("В очереди")
+            if (view == DownloadView.Queue) items(state.offlineTransfers, key = { "transfer:${it.key}" }) { entry ->
+                Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val detail = when {
+                                entry.failure != null -> entry.failure
+                                state.offlineFolder == null -> tr("Сначала выбери папку загрузок.")
+                                entry.waiting -> tr("Ожидает подключения")
+                                entry.active && entry.total > 0 -> tr("{0} из {1}", downloadSize(entry.received), downloadSize(entry.total))
+                                entry.active -> tr("Скачивается")
+                                else -> tr("В очереди")
+                            }
+                            Text(detail, style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.failure != null) colors.error else colors.onSurfaceVariant)
+                            if (entry.active && entry.total > 0) {
+                                LinearProgressIndicator({ (entry.received.toDouble() / entry.total).toFloat().coerceIn(0f, 1f) },
+                                    Modifier.fillMaxWidth())
+                            } else if (entry.active) LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
-                        Text(detail, style = MaterialTheme.typography.bodySmall,
-                            color = if (entry.failure != null) colors.error else colors.onSurfaceVariant)
-                        if (entry.active && entry.total > 0) {
-                            LinearProgressIndicator({ (entry.received.toDouble() / entry.total).toFloat().coerceIn(0f, 1f) },
-                                Modifier.fillMaxWidth())
-                        } else if (entry.active) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (entry.failure != null) TextButton(onClick = {
+                            withServerDownloadFolder(state, model) { model.retryOfflineDownload(entry.key) }
+                        }) {
+                            Text(tr("Повторить"))
+                        }
+                        ToolIcon(Glyph.Close, tr("Отменить загрузку")) { model.cancelOfflineDownload(entry.key) }
                     }
-                    if (entry.failure != null) TextButton(onClick = {
-                        withServerDownloadFolder(state, model) { model.retryOfflineDownload(entry.key) }
-                    }) {
-                        Text(tr("Повторить"))
-                    }
-                    ToolIcon(Glyph.Close, tr("Отменить загрузку")) { model.cancelOfflineDownload(entry.key) }
                 }
             }
-        }
-        if (view == DownloadView.Playlists) items(playlists, key = { "playlist:${it.id}" }) { playlist ->
-            Surface(
-                Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = { openPlaylist(playlist.id) }),
-                shape = SoftCorner, color = colors.surfaceContainerLow,
-            ) {
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(Glyph.Playlist, null, Modifier.size(20.dp))
-                    Text(playlist.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
-                    PixelIcon(Glyph.Forward, null, Modifier.size(16.dp))
+            if (view == DownloadView.Playlists) items(playlists, key = { "playlist:${it.id}" }) { playlist ->
+                Surface(
+                    Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = { openPlaylist(playlist.id) }),
+                    shape = SoftCorner, color = colors.surfaceContainerLow,
+                ) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        PixelIcon(Glyph.Playlist, null, Modifier.size(20.dp))
+                        Text(playlist.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
+                        PixelIcon(Glyph.Forward, null, Modifier.size(16.dp))
+                    }
                 }
             }
-        }
-        if (view == DownloadView.Tracks) items(files, key = { it.track.path }) { file ->
-            val track = file.track
-            Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, tracks) },
+            if (view == DownloadView.Tracks) items(files, key = { it.track.path }) { file ->
+                val track = file.track
+                Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Cover(rememberArtwork(model, track), Modifier.size(36.dp), track = track)
-                        Column(Modifier.weight(1f)) {
-                            Text(track.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.displayArtist(), style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, tracks) },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Cover(rememberArtwork(model, track), Modifier.size(36.dp), track = track)
+                            Column(Modifier.weight(1f)) {
+                                Text(track.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.displayArtist(), style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TrackDownloadBadge(track)
                         }
-                        TrackDownloadBadge(track)
+                        Text(downloadSize(file.bytes), style = MaterialTheme.typography.labelSmall)
+                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { remove = track }
                     }
-                    Text(downloadSize(file.bytes), style = MaterialTheme.typography.labelSmall)
-                    ToolIcon(Glyph.Close, tr("Удалить загрузку")) { remove = track }
                 }
             }
-        }
-        val empty = when (view) {
-            DownloadView.Tracks -> files.isEmpty()
-            DownloadView.Playlists -> playlists.isEmpty()
-            DownloadView.Queue -> state.offlineTransfers.isEmpty()
-        }
-        if (empty) item {
-            val label = when {
-                view == DownloadView.Queue -> tr("Очередь пуста")
-                query.isNotBlank() -> tr("Ничего не найдено")
-                view == DownloadView.Tracks -> tr("Скачанных треков пока нет")
-                else -> tr("Скачанных плейлистов пока нет")
+            val empty = when (view) {
+                DownloadView.Tracks -> files.isEmpty()
+                DownloadView.Playlists -> playlists.isEmpty()
+                DownloadView.Queue -> state.offlineTransfers.isEmpty()
             }
-            Hint(label, "", view.icon, Modifier.fillMaxWidth().padding(top = 24.dp))
-        }
+            if (empty) item {
+                val label = when {
+                    view == DownloadView.Queue -> tr("Очередь пуста")
+                    query.isNotBlank() -> tr("Ничего не найдено")
+                    view == DownloadView.Tracks -> tr("Скачанных треков пока нет")
+                    else -> tr("Скачанных плейлистов пока нет")
+                }
+                Hint(label, "", view.icon, Modifier.fillMaxWidth().padding(top = 24.dp))
+            }
         }
     }
     if (clearAll) {

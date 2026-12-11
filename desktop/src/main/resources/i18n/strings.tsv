@@ -821,6 +821,7 @@ Soulseek отклонил вход. Проверь имя пользовател
 Повторить неудавшиеся	Retry failed downloads	重试失败的下载
 Сначала выбери папку загрузок.	Choose a download folder first.	请先选择下载文件夹。
 Папка загрузок недоступна.	The download folder is unavailable.	下载文件夹不可用。
+Для очистки подключи все папки загрузок.	Reconnect all download folders before clearing downloads.	请重新连接所有下载文件夹后再清除下载。
 Скачанных треков пока нет	No downloaded tracks yet	还没有下载的曲目
 Скачанных плейлистов пока нет	No downloaded playlists yet	还没有下载的歌单
 Скачанные с сервера файлы и сохранённые плейлисты будут удалены. Очередь загрузок отменится.	Downloaded server files and saved playlists will be removed. Queued downloads will be canceled.	将移除从服务器下载的文件和已保存的歌单，并取消排队中的下载。

@@ -351,7 +351,11 @@ internal fun LibraryPage(
                     val total = playlist.tracks.size
                     val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
                     val complete = saved != null && !updated && ready == total
-                    val inQueue = playlist.tracks.any { it.path in state.queuedDownloadPaths }
+                    val missing = playlist.tracks.filterNot { it.path in state.downloadedPaths }
+                    val inQueue = missing.any { it.path in state.queuedDownloadPaths }
+                    val pending = state.offlineFolder != null && saved != null && !updated && missing.isNotEmpty() &&
+                        missing.all { it.path in state.queuedDownloadPaths }
+                    val canDownload = (!complete && total > 0) || updated
                     var confirm by remember(playlist.id) { mutableStateOf(false) }
                     val action = when {
                         updated -> tr("Обновить загрузку")
@@ -366,9 +370,11 @@ internal fun LibraryPage(
                         keepOccurrences = true,
                         titleStatus = { if (complete) DownloadedBadge() },
                         extraControl = {
-                            if (!complete && total > 0) {
-                                FilledTonalIconButton(enabled = !inQueue, onClick = download, modifier = Modifier.size(40.dp)) {
-                                    PixelIcon(Glyph.Download, action, Modifier.size(18.dp))
+                            if (canDownload) {
+                                DownloadTooltip(action) {
+                                    FilledTonalIconButton(enabled = !pending, onClick = download, modifier = Modifier.size(40.dp)) {
+                                        PixelIcon(Glyph.Download, action, Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         },
@@ -385,7 +391,7 @@ internal fun LibraryPage(
                         Box {
                             ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
                             PlayerMenu(showActions, { showActions = false }) {
-                                if (!complete) PlayerMenuItem(text = { Text(action) }, enabled = total > 0 && !inQueue, onClick = {
+                                if (canDownload) PlayerMenuItem(text = { Text(action) }, enabled = !pending, onClick = {
                                     showActions = false
                                     download()
                                 })
