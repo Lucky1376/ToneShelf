@@ -1341,6 +1341,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private fun downloadRoots(data: OfflineDownloads) =
         (data.pastFolders.map(Path::of) + legacyServerDownloads).filter(::availableDownloadRoot).toSet()
 
+    internal fun serverDownloadKey(path: String): String? = remote[path]?.downloadKey
+
     fun download(track: Track) = libraryAction(false) {
         requireServerDownloadFolder()
         val connection = server ?: return@libraryAction
