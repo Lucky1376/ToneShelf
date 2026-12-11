@@ -611,6 +611,10 @@ class MusicServerTest {
                             check(firstRoot == firstFolder.resolve("ToneShelf-Offline"))
                             Files.write(firstRoot.resolve("${"0".repeat(64)}.wav"), wav)
                             model.downloadServerPlaylist(id)
+                            val queued = withTimeout(10_000) {
+                                model.state.first { it.offlineTransfers.isNotEmpty() && it.offlineFiles.isEmpty() }
+                            }
+                            check(queued.offlinePlaylists.single().tracks.isEmpty())
                             withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.offlineFiles.size == 1 && it.error != null }
                             }
@@ -654,10 +658,30 @@ class MusicServerTest {
                             }
                             check(cleared.error == null)
                             check(Path.of(cleared.offlineFiles.single().track.path).parent.parent == firstFolder)
+                            check(cleared.offlinePlaylists.single().tracks.isNotEmpty())
+                            offline.setServerDownloadFolder(firstFolder)
+                            withTimeout(10_000) {
+                                offline.state.first { it.offlineFolder == firstFolder.resolve("ToneShelf-Offline").toString() }
+                            }
+                            offline.clearOfflineDownloads()
+                            val empty = withTimeout(10_000) { offline.state.first { it.offlineFiles.isEmpty() } }
+                            check(empty.offlinePlaylists.isEmpty() && empty.offlineTransfers.isEmpty())
                             check(Files.readString(unrelated) == "keep")
                             check(Files.list(firstFolder).use { folders ->
                                 folders.filter(Files::isDirectory).anyMatch { Files.isRegularFile(it.resolve("${"0".repeat(64)}.wav")) }
                             })
+                        }
+                        PlayerModel(directory).use { offline ->
+                            withTimeout(10_000) { offline.startupReady.first { it } }
+                            check(offline.state.value.offlinePlaylists.isEmpty())
+                            offline.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            withTimeout(10_000) { offline.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy } }
+                            offline.downloadServerCatalog()
+                            val bulkQueued = withTimeout(10_000) { offline.state.first { it.offlineCatalogDownload != null } }
+                            check(bulkQueued.offlinePlaylists.isEmpty())
+                            withTimeout(10_000) {
+                                offline.state.first { it.offlineCatalogDownload == null && it.offlinePlaylists.singleOrNull()?.tracks?.size == 3 }
+                            }
                         }
                     }
                 }
