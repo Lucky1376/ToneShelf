@@ -1,10 +1,12 @@
 package pixelplayer.desktop.platform
 
+import com.sun.jna.Native
 import com.sun.jna.Platform
 import java.awt.EventQueue
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.freedesktop.dbus.DBusPath
@@ -28,7 +30,13 @@ class LinuxFileChooserTest {
                 override fun getObjectPath() = "/org/freedesktop/portal/desktop"
 
                 override fun OpenFile(parent: String, title: String, options: Map<String, Variant<*>>): DBusPath {
-                    if (title == "Folder") assertEquals(true, options["directory"]?.value)
+                    if (title == "Folder") {
+                        assertEquals(true, options["directory"]?.value)
+                        assertContentEquals(
+                            Native.toByteArray(System.getProperty("user.home"), Native.DEFAULT_CHARSET),
+                            (options["current_folder"]?.value as List<*>).map { it as Byte }.toByteArray(),
+                        )
+                    }
                     return respond(options, if (title == "Cancel") 1 else 0)
                 }
 

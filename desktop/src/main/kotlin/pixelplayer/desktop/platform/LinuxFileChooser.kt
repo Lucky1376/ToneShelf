@@ -37,11 +37,17 @@ internal fun chooseLinuxPath(
     choosingFile = true
     try {
         val toolkit = Toolkit.getDefaultToolkit()
-        val parentId = if (parent?.isDisplayable == true && toolkit.javaClass.name == "sun.awt.X11.XToolkit") {
+        val wayland = !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() ||
+            System.getenv("XDG_SESSION_TYPE").equals("wayland", ignoreCase = true)
+        // Giving the GTK portal an X11 parent on Wayland breaks file chooser popovers.
+        val parentId = if (!wayland && parent?.isDisplayable == true && toolkit.javaClass.name == "sun.awt.X11.XToolkit") {
             runCatching { "x11:${Native.getWindowID(parent).toString(16)}" }.getOrDefault("")
         } else ""
         val options = mutableMapOf<String, Variant<*>>("modal" to Variant(true))
-        if (directory) options["directory"] = Variant(true)
+        if (directory) {
+            options["directory"] = Variant(true)
+            options["current_folder"] = Variant(Native.toByteArray(System.getProperty("user.home"), Native.DEFAULT_CHARSET), "ay")
+        }
         if (save && defaultName != null) options["current_name"] = Variant(defaultName)
         if (!directory && filter != null) {
             val extensions = filter.extensions.map { ext ->
