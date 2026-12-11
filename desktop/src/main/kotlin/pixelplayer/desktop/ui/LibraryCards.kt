@@ -64,6 +64,7 @@ internal fun playlistArtists(tracks: List<Track>): String =
 internal fun PlaylistCard(
     name: String, trackCount: Int, tracks: List<Track>, model: PlayerModel, open: () -> Unit,
     play: () -> Unit, shuffle: () -> Unit, source: String? = null,
+    progress: @Composable () -> Unit = {},
     actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -88,6 +89,7 @@ internal fun PlaylistCard(
             PlaylistControls(tracks.isNotEmpty(), play, shuffle)
             actions()
         }
+        progress()
     }
 }
 
