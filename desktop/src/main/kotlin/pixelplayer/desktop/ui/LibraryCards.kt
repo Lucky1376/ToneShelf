@@ -88,7 +88,7 @@ internal fun PlaylistCard(
 }
 
 @Composable
-internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () -> Unit) {
+internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () -> Unit, extra: @Composable () -> Unit = {}) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton(onClick = play, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
             PixelIcon(Glyph.Play, null, Modifier.size(16.dp))
@@ -98,6 +98,7 @@ internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () ->
         OutlinedIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(40.dp)) {
             PixelIcon(Glyph.Shuffle, tr("Перемешать"), Modifier.size(18.dp))
         }
+        extra()
     }
 }
 

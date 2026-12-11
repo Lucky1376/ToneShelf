@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +88,7 @@ internal fun SettingsPage(
     openOfflinePlaylist: (String) -> Unit = {},
 ) {
     var section by remember(resetKey) { mutableStateOf(initialSection) }
+    var offlineManager by rememberSaveable(resetKey) { mutableStateOf(false) }
     var onlineTab by remember(resetKey) { mutableStateOf(OnlineSettingsTab.Soulseek) }
     var search by remember(resetKey) { mutableStateOf("") }
     var serverDialog by remember { mutableStateOf(false) }
@@ -126,8 +128,15 @@ internal fun SettingsPage(
                 )
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToolIcon(Glyph.Back, tr("К списку настроек")) { section = null }
-                    Box(Modifier.weight(1f)) { ScreenTitle(selected.title, selected.description) }
+                    val manager = selected == SettingsSection.OFFLINE && offlineManager
+                    ToolIcon(Glyph.Back, if (manager) tr("Скачанное и офлайн") else tr("К списку настроек")) {
+                        if (manager) offlineManager = false else section = null
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (manager) ScreenTitle(tr("Управление загрузками"))
+                        else if (selected == SettingsSection.OFFLINE) ScreenTitle(selected.title)
+                        else ScreenTitle(selected.title, selected.description)
+                    }
                 }
             }
 
@@ -136,7 +145,8 @@ internal fun SettingsPage(
             } else if (selected == SettingsSection.AI) {
                 AiOptions(state, model, Modifier.weight(1f))
             } else if (selected == SettingsSection.OFFLINE) {
-                OfflineDownloadsPage(state, model, openOfflinePlaylist, Modifier.weight(1f))
+                if (offlineManager) OfflineDownloadsPage(state, model, openOfflinePlaylist, Modifier.weight(1f))
+                else OfflineSettingsPage(state, model, { offlineManager = true }, Modifier.weight(1f))
             } else {
                 LazyColumn(
                     state = if (selected == null) categoryList else rememberLazyListState(),

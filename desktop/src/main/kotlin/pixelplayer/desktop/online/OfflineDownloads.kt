@@ -6,9 +6,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import pixelplayer.desktop.library.Track
 
-data class OfflineFile(val track: Track, val bytes: Long)
+data class OfflineFile(val track: Track, val bytes: Long, val modifiedAt: Long)
 
-data class OfflinePlaylist(val id: String, val name: String, val tracks: List<Track>, val total: Int)
+data class OfflinePlaylist(val id: String, val name: String, val tracks: List<Track>, val keys: List<String>) {
+    val total: Int get() = keys.size
+}
 
 data class OfflineTransfer(
     val key: String, val title: String, val artist: String, val active: Boolean, val waiting: Boolean,
@@ -28,6 +30,9 @@ internal data class OfflineDownloads(
     val queue: List<DownloadRequest> = emptyList(),
     val playlists: List<SavedServerPlaylist> = emptyList(),
     val singles: Set<String> = emptySet(),
+    val folder: String? = null,
+    val pastFolders: Set<String> = emptySet(),
+    val autoDownloadFavorites: Boolean = false,
 ) {
     fun enqueue(requests: List<DownloadRequest>, playlist: SavedServerPlaylist? = null) = copy(
         queue = (queue.filter { it.failure == null || requests.none { item -> item.key == it.key } } + requests)

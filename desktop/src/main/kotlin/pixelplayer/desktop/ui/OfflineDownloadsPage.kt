@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,12 +23,19 @@ import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
 import java.text.NumberFormat
+import java.nio.file.Path
+import javax.swing.JFileChooser
 
 internal val LocalDownloadedPaths = compositionLocalOf<Set<String>> { emptySet() }
 
 @Composable
 internal fun TrackDownloadBadge(track: Track?) {
     if (track?.path !in LocalDownloadedPaths.current) return
+    DownloadedBadge()
+}
+
+@Composable
+internal fun DownloadedBadge() {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.size(19.dp).clip(CircleShape).background(colors.secondaryContainer),
@@ -35,6 +43,95 @@ internal fun TrackDownloadBadge(track: Track?) {
     ) {
         PixelIcon(Glyph.Download, tr("Скачано"), Modifier.size(12.dp), tint = colors.onSecondaryContainer)
     }
+}
+
+internal fun withServerDownloadFolder(state: PlayerState, model: PlayerModel, action: () -> Unit) {
+    if (state.offlineFolder != null) action()
+    else choosePath(tr("Папка загрузок"), JFileChooser.DIRECTORIES_ONLY)?.let {
+        model.setServerDownloadFolder(it, action)
+    }
+}
+
+@Composable
+internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openManager: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val soulseek by model.soulseekDownload.collectAsState()
+    val jioSaavn by model.jioSaavnDownload.collectAsState()
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item {
+            Surface(
+                onClick = openManager, modifier = Modifier.fillMaxWidth(),
+                shape = LargeCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+            ) {
+                Row(
+                    Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(shape = CircleShape, color = colors.secondary, contentColor = colors.onSecondary) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            PixelIcon(Glyph.Download, null)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(tr("Управление загрузками"), style = MaterialTheme.typography.titleLarge)
+                        Text(tr("{0} треков · {1}", state.offlineFiles.size, downloadSize(state.offlineFiles.sumOf { it.bytes })),
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (state.offlineTransfers.isNotEmpty()) {
+                            Text(tr("В очереди · {0}", state.offlineTransfers.size), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    PixelIcon(Glyph.Forward, null, Modifier.size(20.dp))
+                }
+            }
+        }
+        item {
+            SettingsCard(tr("Папки загрузок")) {
+                DownloadLocationRow(tr("Музыкальный сервер"), state.offlineFolder, true) { model.setServerDownloadFolder(it) }
+                HorizontalDivider(color = colors.outlineVariant)
+                DownloadLocationRow("Soulseek", state.soulseekDownloadFolder, soulseek == null, model::setSoulseekDownloadFolder)
+                HorizontalDivider(color = colors.outlineVariant)
+                DownloadLocationRow("JioSaavn", state.jioSaavnDownloadFolder, jioSaavn == null, model::setJioSaavnDownloadFolder)
+            }
+        }
+        item {
+            SettingsCard(tr("Автозагрузка")) {
+                SettingsSwitch(tr("Скачивать избранное"), tr("Сохранять треки с музыкального сервера при добавлении в избранное."),
+                    state.offlineAutoDownloadFavorites && state.offlineFolder != null) { enabled ->
+                    if (enabled) withServerDownloadFolder(state, model) { model.setAutoDownloadFavorites(true) }
+                    else model.setAutoDownloadFavorites(false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadLocationRow(source: String, folder: String?, enabled: Boolean, change: (Path?) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.weight(1f).clip(SoftCorner).clickable(enabled = enabled, onClickLabel = tr("Выбрать папку")) {
+                choosePath(tr("Папка загрузок"), JFileChooser.DIRECTORIES_ONLY)?.let(change)
+            }.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PixelIcon(Glyph.Folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(source, style = MaterialTheme.typography.titleSmall)
+                Text(folder ?: tr("Выбрать папку"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            PixelIcon(Glyph.Forward, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (folder != null) ToolIcon(Glyph.Close, tr("Сбросить папку загрузок"), enabled = enabled) { change(null) }
+    }
+}
+
+private enum class DownloadView(val title: String, val icon: Glyph) {
+    Tracks("Треки", Glyph.Music), Playlists("Плейлисты", Glyph.Playlist), Queue("Очередь", Glyph.Queue),
+}
+
+private enum class DownloadSort(val title: String) {
+    Recent("Сначала новые"), Name("Название"), Size("Размер файла"),
 }
 
 @Composable
@@ -45,33 +142,74 @@ internal fun OfflineDownloadsPage(
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var view by rememberSaveable { mutableStateOf(if (state.offlineTransfers.isEmpty()) DownloadView.Tracks else DownloadView.Queue) }
+    var sort by rememberSaveable { mutableStateOf(DownloadSort.Recent) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var clearAll by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf<Track?>(null) }
     val colors = MaterialTheme.colorScheme
     val matcher = remember(query) { LibraryQuery(query) }
-    val files = state.offlineFiles.filter { matcher.matches(it.track) }
-    val playlists = state.offlinePlaylists.filter { matcher.matches(it.name) }
+    val files = remember(state.offlineFiles, matcher, sort) {
+        val matched = state.offlineFiles.filter { matcher.matches(it.track) }
+        when (sort) {
+            DownloadSort.Recent -> matched.sortedByDescending { it.modifiedAt }
+            DownloadSort.Name -> matched.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.track.displayTitle() })
+            DownloadSort.Size -> matched.sortedByDescending { it.bytes }
+        }
+    }
+    val tracks = remember(files) { files.map { it.track } }
+    val playlists = remember(state.offlinePlaylists, matcher) {
+        state.offlinePlaylists.filter { matcher.matches(it.name) }
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(view, query, sort) { list.scrollToItem(0) }
 
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item {
-            Surface(shape = LargeCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PixelIcon(Glyph.Download, null, Modifier.size(24.dp))
-                    Column {
-                        Text(tr("Скачано · {0}", state.offlineFiles.size), style = MaterialTheme.typography.titleLarge)
-                        Text(tr("Занято на диске · {0}", downloadSize(state.offlineFiles.sumOf { it.bytes })),
-                            style = MaterialTheme.typography.bodyMedium)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("{0} треков · {1}", state.offlineFiles.size, downloadSize(state.offlineFiles.sumOf { it.bytes })),
+                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (state.offlineFiles.isNotEmpty() || state.offlinePlaylists.isNotEmpty() || state.offlineTransfers.isNotEmpty()) {
+                TextButton(onClick = { clearAll = true }) { Text(tr("Очистить загрузки"), color = colors.error) }
+            }
+        }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            DownloadView.entries.forEachIndexed { index, option ->
+                SegmentedButton(selected = view == option, onClick = { view = option },
+                    shape = SegmentedButtonDefaults.itemShape(index, DownloadView.entries.size),
+                    icon = { PixelIcon(option.icon, null, Modifier.size(16.dp)) },
+                ) { Text(tr(option.title), maxLines = 1) }
+            }
+        }
+        if (view != DownloadView.Queue) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text(tr("Поиск по скачанному"), maxLines = 1) },
+                    leadingIcon = { PixelIcon(Glyph.Search, null) },
+                    trailingIcon = if (query.isBlank()) null else ({ ToolIcon(Glyph.Close, tr("Очистить поиск")) { query = "" } }),
+                    modifier = Modifier.weight(1f), shape = CircleShape,
+                )
+                if (view == DownloadView.Tracks) Box {
+                    FilledTonalButton(onClick = { sortMenu = true }) { Text(tr(sort.title), maxLines = 1) }
+                    PlayerMenu(sortMenu, { sortMenu = false }) {
+                        DownloadSort.entries.forEach { option ->
+                            PlayerMenuItem(text = { Text(tr(option.title)) }, chosen = option == sort, onClick = {
+                                sortMenu = false
+                                sort = option
+                            })
+                        }
                     }
                 }
             }
+        } else if (state.serverLabel != null && state.offlineTransfers.any { it.failure != null }) {
+            TextButton(onClick = { withServerDownloadFolder(state, model, model::retryFailedDownloads) }) {
+                Text(tr("Повторить неудавшиеся"))
+            }
         }
-        if (state.offlineTransfers.isNotEmpty()) item {
-            Text(tr("Загрузки"), style = MaterialTheme.typography.titleMedium)
-        }
-        items(state.offlineTransfers, key = { "transfer:${it.key}" }) { entry ->
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+            verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (view == DownloadView.Queue) items(state.offlineTransfers, key = { "transfer:${it.key}" }) { entry ->
             Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -79,6 +217,7 @@ internal fun OfflineDownloadsPage(
                         Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val detail = when {
                             entry.failure != null -> entry.failure
+                            state.offlineFolder == null -> tr("Сначала выбери папку загрузок.")
                             entry.waiting -> tr("Ожидает подключения")
                             entry.active && entry.total > 0 -> tr("{0} из {1}", downloadSize(entry.received), downloadSize(entry.total))
                             entry.active -> tr("Скачивается")
@@ -91,22 +230,16 @@ internal fun OfflineDownloadsPage(
                                 Modifier.fillMaxWidth())
                         } else if (entry.active) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
-                    if (entry.failure != null) TextButton(onClick = { model.retryOfflineDownload(entry.key) }) {
+                    if (entry.failure != null) TextButton(onClick = {
+                        withServerDownloadFolder(state, model) { model.retryOfflineDownload(entry.key) }
+                    }) {
                         Text(tr("Повторить"))
                     }
                     ToolIcon(Glyph.Close, tr("Отменить загрузку")) { model.cancelOfflineDownload(entry.key) }
                 }
             }
         }
-        item {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                label = { Text(tr("Поиск по скачанному")) }, leadingIcon = { PixelIcon(Glyph.Search, null) },
-                modifier = Modifier.fillMaxWidth(), shape = SoftCorner,
-            )
-        }
-        if (playlists.isNotEmpty()) item { Text(tr("Скачанные плейлисты"), style = MaterialTheme.typography.titleMedium) }
-        items(playlists, key = { "playlist:${it.id}" }) { playlist ->
+        if (view == DownloadView.Playlists) items(playlists, key = { "playlist:${it.id}" }) { playlist ->
             Surface(
                 Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = { openPlaylist(playlist.id) }),
                 shape = SoftCorner, color = colors.surfaceContainerLow,
@@ -116,16 +249,16 @@ internal fun OfflineDownloadsPage(
                     PixelIcon(Glyph.Playlist, null, Modifier.size(20.dp))
                     Text(playlist.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
+                    PixelIcon(Glyph.Forward, null, Modifier.size(16.dp))
                 }
             }
         }
-        if (files.isNotEmpty()) item { Text(tr("Скачанные треки"), style = MaterialTheme.typography.titleMedium) }
-        items(files, key = { it.track.path }) { file ->
+        if (view == DownloadView.Tracks) items(files, key = { it.track.path }) { file ->
             val track = file.track
             Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
                 Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, files.map { it.track }) },
+                    Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, tracks) },
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Cover(rememberArtwork(model, track), Modifier.size(36.dp), track = track)
                         Column(Modifier.weight(1f)) {
@@ -140,10 +273,32 @@ internal fun OfflineDownloadsPage(
                 }
             }
         }
-        if (files.isEmpty() && playlists.isEmpty()) item {
-            Text(if (query.isBlank()) tr("Скачай трек или плейлист с музыкального сервера.") else tr("Ничего не найдено"),
-                color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+        val empty = when (view) {
+            DownloadView.Tracks -> files.isEmpty()
+            DownloadView.Playlists -> playlists.isEmpty()
+            DownloadView.Queue -> state.offlineTransfers.isEmpty()
         }
+        if (empty) item {
+            val label = when {
+                view == DownloadView.Queue -> tr("Очередь пуста")
+                query.isNotBlank() -> tr("Ничего не найдено")
+                view == DownloadView.Tracks -> tr("Скачанных треков пока нет")
+                else -> tr("Скачанных плейлистов пока нет")
+            }
+            Hint(label, "", view.icon, Modifier.fillMaxWidth().padding(top = 24.dp))
+        }
+        }
+    }
+    if (clearAll) {
+        AlertDialog(
+            onDismissRequest = { clearAll = false },
+            title = { Text(tr("Очистить загрузки")) },
+            text = { Text(tr("Скачанные с сервера файлы и сохранённые плейлисты будут удалены. Очередь загрузок отменится.")) },
+            confirmButton = { TextButton(onClick = { clearAll = false; model.clearOfflineDownloads() }) {
+                Text(tr("Удалить"), color = colors.error)
+            } },
+            dismissButton = { TextButton(onClick = { clearAll = false }) { Text(tr("Отмена")) } },
+        )
     }
     remove?.let { track ->
         AlertDialog(

@@ -13,6 +13,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -382,6 +383,9 @@ class MusicServerTest {
             }
         }.toByteArray()
         val directory = Files.createTempDirectory("toneshelf-playlist-download-")
+        val firstFolder = Files.createDirectory(directory.resolve("first"))
+        val nextFolder = Files.createDirectory(directory.resolve("next"))
+        val unrelated = Files.writeString(firstFolder.resolve("keep.txt"), "keep")
         try {
             subsonicPlaylistFixture { exchange ->
                 requests += exchange.query().getValue("id")
@@ -405,16 +409,28 @@ class MusicServerTest {
                             model.dismissError()
                             model.downloadServerPlaylist(id)
                             withTimeout(10_000) {
+                                model.state.first { it.error != null }
+                            }
+                            check(requests.isEmpty() && model.state.value.offlineTransfers.isEmpty())
+                            model.dismissError()
+                            model.setServerDownloadFolder(firstFolder)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder == firstFolder.toString() } }
+                            model.downloadServerPlaylist(id)
+                            withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.tracks.size == 1 && it.error != null }
                             }
                             check(requests.toList() == listOf("b", "a"))
                             model.dismissError()
+                            model.setServerDownloadFolder(nextFolder)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder == nextFolder.toString() } }
                             model.downloadServerPlaylist(id)
                             val complete = withTimeout(10_000) {
                                 model.state.first { !it.serverBusy && it.tracks.size == 2 }
                             }
                             check(complete.error == null && complete.offlineTransfers.isEmpty())
                             check(requests.toList() == listOf("b", "a", "b"))
+                            val folders = complete.offlineFiles.map { Path.of(it.track.path).parent.parent }.toSet()
+                            check(folders == setOf(firstFolder, nextFolder))
                             val playlist = complete.offlinePlaylists.single()
                             check(playlist.tracks.size == 3 && playlist.tracks.first() == playlist.tracks.last())
                             check(connected.serverTracks.all { it.path in complete.downloadedPaths })
@@ -426,6 +442,12 @@ class MusicServerTest {
                             val state = offline.state.value
                             check(state.serverLabel == null && state.offlineFiles.size == 2)
                             check(state.offlinePlaylists.single().tracks.size == 3)
+                            check(state.offlineFolder == nextFolder.toString())
+                            offline.clearOfflineDownloads()
+                            withTimeout(10_000) {
+                                offline.state.first { it.offlineFiles.isEmpty() && it.offlinePlaylists.isEmpty() }
+                            }
+                            check(Files.readString(unrelated) == "keep")
                         }
                     }
                 }
