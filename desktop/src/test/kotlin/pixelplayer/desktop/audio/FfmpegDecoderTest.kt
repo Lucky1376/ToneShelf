@@ -1,6 +1,7 @@
 package pixelplayer.desktop.audio
 
 import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -10,7 +11,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -19,6 +22,8 @@ import org.bytedeco.ffmpeg.ffmpeg
 import org.bytedeco.javacpp.Loader
 import pixelplayer.desktop.library.LyricsLocation
 import pixelplayer.desktop.library.MusicLibrary
+import pixelplayer.desktop.online.MusicServer
+import pixelplayer.desktop.online.ServerKind
 
 class FfmpegDecoderTest {
     @Test
@@ -72,6 +77,75 @@ class FfmpegDecoderTest {
     }
 
     @Test
+    fun `server playback recovers from short responses at the start and mid track`() {
+        val second = PCM_RATE * PCM_FRAME_BYTES
+        val pcm = ByteArray(second * 6)
+        for (index in 0 until pcm.size step 2) putSample(pcm, index, 1000 + index / second * 200)
+        val full = wav(pcm)
+
+        for (shortResponse in listOf(true, false)) {
+            val requests = AtomicInteger()
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/rest/stream.view") { exchange ->
+                exchange.use {
+                    val range = it.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore('-')
+                    val from = range?.toIntOrNull() ?: 0
+                    val firstRequest = requests.getAndIncrement() == 0
+                    it.responseHeaders.set("Content-Type", "audio/wav")
+                    if (firstRequest && shortResponse) {
+                        it.sendResponseHeaders(200, 0)
+                        it.responseBody.write(wav(pcm.copyOf(second * 3 / 4)))
+                    } else {
+                        val remaining = full.size - from
+                        if (range != null) {
+                            it.responseHeaders.set("Accept-Ranges", "bytes")
+                            it.responseHeaders.set("Content-Range", "bytes $from-${full.lastIndex}/${full.size}")
+                        }
+                        it.sendResponseHeaders(if (range == null) 200 else 206, remaining.toLong())
+                        it.responseBody.write(full, from, if (firstRequest) 44 + second * 2 else remaining)
+                    }
+                }
+            }
+            server.createContext("/rest") { exchange ->
+                exchange.use {
+                    val payload = when (it.requestURI.path) {
+                        "/rest/ping.view" -> ""
+                        "/rest/getAlbumList2.view" -> if ("offset=0" in it.requestURI.rawQuery) {
+                            ""","albumList2":{"album":[{"id":"album"}]}"""
+                        } else ""","albumList2":{"album":[]}"""
+                        "/rest/getAlbum.view" -> ""","album":{"song":[{"id":"track","duration":6,"suffix":"wav"}]}"""
+                        else -> error("Unexpected Subsonic request")
+                    }
+                    val json = """{"subsonic-response":{"status":"ok"$payload}}""".encodeToByteArray()
+                    it.sendResponseHeaders(200, json.size.toLong())
+                    it.responseBody.write(json)
+                }
+            }
+            server.start()
+            try {
+                MusicServer.connect(ServerKind.SUBSONIC, "http://127.0.0.1:${server.address.port}", "test", "test").use { music ->
+                    val track = music.tracks().single()
+                    DecodeResources().use { resources ->
+                        FfmpegDecoder(serverDurationMs = { track.durationMs }).open(track.streamUrl, 0, resources).use { stream ->
+                            val samples = ByteArray(PCM_CHUNK_BYTES)
+                            val decoded = ByteArrayOutputStream()
+                            while (true) {
+                                val count = stream.read(samples, samples.size)
+                                if (count == 0) break
+                                decoded.write(samples, 0, count)
+                            }
+                            assertContentEquals(pcm, decoded.toByteArray())
+                        }
+                    }
+                }
+                assertTrue(requests.get() >= 2)
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
+    @Test
     fun `truncated server audio fails instead of reaching a normal end`() {
         val second = PCM_RATE * PCM_FRAME_BYTES
         val data = wav(ByteArray(second * 5))
@@ -87,7 +161,7 @@ class FfmpegDecoderTest {
         try {
             val source = "http://127.0.0.1:${server.address.port}/track"
             DecodeResources().use { resources ->
-                FfmpegDecoder(strictInput = { it == source }).open(source, 0, resources).use { stream ->
+                FfmpegDecoder(serverDurationMs = { 5_000 }).open(source, 0, resources).use { stream ->
                     val samples = ByteArray(PCM_CHUNK_BYTES)
                     var decodedBytes = stream.read(samples, samples.size)
                     assertTrue(decodedBytes > 0)
