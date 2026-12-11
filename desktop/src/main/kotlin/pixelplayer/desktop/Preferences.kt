@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption
 import pixelplayer.desktop.i18n.AppLanguage
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
+import pixelplayer.desktop.online.PlaybackCache
 
 @Serializable
 internal data class Preferences(
@@ -58,6 +59,9 @@ internal data class Preferences(
     val useOnlineServiceProxy: Boolean = false,
     val dailyMixFromAi: Boolean = false,
     val navidromeRemembered: Boolean = false,
+    val playbackCacheEnabled: Boolean = false,
+    val playbackCacheLimit: Long = PlaybackCache.DEFAULT_LIMIT,
+    val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
 )
 
 internal class PreferencesStore(private val path: Path) {

@@ -342,7 +342,7 @@ internal fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel) {
     } else {
         FilledTonalIconButton(
             onClick = { model.downloadJioSaavn(match) },
-            enabled = state.jioSaavnDownloadFolder != null && transfer == null,
+            enabled = transfer == null,
             modifier = Modifier.size(46.dp),
         ) { PixelIcon(Glyph.Download, tr("Скачать")) }
     }

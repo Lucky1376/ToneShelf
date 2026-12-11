@@ -60,13 +60,6 @@ internal fun DownloadTooltip(label: String, state: TooltipState = rememberToolti
     )
 }
 
-internal fun withServerDownloadFolder(state: PlayerState, model: PlayerModel, action: () -> Unit) {
-    if (state.offlineFolder != null) action()
-    else choosePath(tr("Папка загрузок"), JFileChooser.DIRECTORIES_ONLY)?.let {
-        model.setServerDownloadFolder(it, action)
-    }
-}
-
 @Composable
 internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openManager: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -116,13 +109,41 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
         item {
             SettingsCard(tr("Автозагрузка")) {
                 SettingsSwitch(tr("Скачивать избранное"), tr("Сохранять треки с музыкального сервера при добавлении в избранное."),
-                    state.offlineAutoDownloadFavorites && state.offlineFolder != null) { enabled ->
-                    if (enabled) withServerDownloadFolder(state, model) { model.setAutoDownloadFavorites(true) }
-                    else model.setAutoDownloadFavorites(false)
-                }
+                    state.offlineAutoDownloadFavorites, model::setAutoDownloadFavorites)
+                if (state.serverPlaylists.isNotEmpty()) AutomaticPlaylistDownloads(state, model)
             }
         }
+        item { DownloadQualitySettings(state, model) }
+        item { PlaybackCacheSettings(model) }
     }
+}
+
+@Composable
+private fun AutomaticPlaylistDownloads(state: PlayerState, model: PlayerModel) {
+    var show by rememberSaveable { mutableStateOf(false) }
+    val playlists = remember(state.serverPlaylists) {
+        state.serverPlaylists.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
+    OutlinedButton(onClick = { show = true }) { Text(tr("Плейлисты для автозагрузки")) }
+    if (show) AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text(tr("Плейлисты для автозагрузки")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Новые треки из выбранных плейлистов скачаются при обновлении сервера."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    items(playlists, key = { it.offlineId }) { playlist ->
+                        SettingsSwitch(playlist.name, "", playlist.offlineId in state.autoDownloadPlaylists) {
+                            if (it && state.offlineFolder == null) show = false
+                            model.setAutoDownloadPlaylist(playlist.offlineId, it)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Готово")) } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,7 +268,7 @@ internal fun OfflineDownloadsPage(
                 }
             }
         } else if (state.serverLabel != null && state.offlineTransfers.any { it.failure != null }) {
-            TextButton(onClick = { withServerDownloadFolder(state, model, model::retryFailedDownloads) }) {
+            TextButton(onClick = model::retryFailedDownloads) {
                 Text(tr("Повторить неудавшиеся"))
             }
         }
@@ -275,7 +296,7 @@ internal fun OfflineDownloadsPage(
                             } else if (entry.active) LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
                         if (entry.failure != null) TextButton(onClick = {
-                            withServerDownloadFolder(state, model) { model.retryOfflineDownload(entry.key) }
+                            model.retryOfflineDownload(entry.key)
                         }) {
                             Text(tr("Повторить"))
                         }
@@ -337,7 +358,9 @@ internal fun OfflineDownloadsPage(
         AlertDialog(
             onDismissRequest = { clearAll = false },
             title = { Text(tr("Очистить загрузки")) },
-            text = { Text(tr("Скачанные с сервера файлы и сохранённые плейлисты будут удалены. Очередь загрузок отменится.")) },
+            text = { Text(state.offlineFolder?.let {
+                tr("Файлы ToneShelf будут удалены из выбранной папки «{0}». Очередь загрузок остановится.", it)
+            } ?: tr("Выбери папку музыкального сервера в разделе «Папки загрузок».")) },
             confirmButton = { TextButton(onClick = { clearAll = false; model.clearOfflineDownloads() }) {
                 Text(tr("Удалить"), color = colors.error)
             } },
@@ -355,7 +378,7 @@ internal fun OfflineDownloadsPage(
     }
 }
 
-private fun downloadSize(bytes: Long): String {
+internal fun downloadSize(bytes: Long): String {
     val gib = 1024.0 * 1024 * 1024
     val formatter = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     return if (bytes >= gib) tr("{0} ГиБ", formatter.format(bytes / gib))

@@ -718,7 +718,7 @@ private fun LyricsOptionSlider(
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T) -> Unit) {
+internal fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         choices.forEach { (value, label) -> Pill(label, value == selected, compact = true) { pick(value) } }
     }

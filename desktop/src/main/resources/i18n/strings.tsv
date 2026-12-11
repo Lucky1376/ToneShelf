@@ -832,3 +832,23 @@ Soulseek отклонил вход. Проверь имя пользовател
 Скачанных треков пока нет	No downloaded tracks yet	还没有下载的曲目
 Скачанных плейлистов пока нет	No downloaded playlists yet	还没有下载的歌单
 Скачанные с сервера файлы и сохранённые плейлисты будут удалены. Очередь загрузок отменится.	Downloaded server files and saved playlists will be removed. Queued downloads will be canceled.	将移除从服务器下载的文件和已保存的歌单，并取消排队中的下载。
+Открой Настройки → Скачанное и офлайн → Папки загрузок и выбери папку в строке «{0}».	Open Settings → Downloads and offline → Download folders and select a folder for “{0}”.	打开设置 → 下载与离线 → 下载文件夹，在“{0}”一栏选择文件夹。
+Файлы ToneShelf будут удалены из выбранной папки «{0}». Очередь загрузок остановится.	ToneShelf files will be removed from the selected folder “{0}”. Queued downloads will be canceled.	将删除所选文件夹“{0}”中的 ToneShelf 文件，并取消排队中的下载。
+Выбери папку музыкального сервера в разделе «Папки загрузок».	Select the music server folder under “Download folders”.	请在“下载文件夹”中选择音乐服务器的文件夹。
+Скачать всё	Download all	全部下载
+Всё скачано	All downloaded	已全部下载
+Плейлисты для автозагрузки	Playlists to download automatically	自动下载的歌单
+Новые треки из выбранных плейлистов скачаются при обновлении сервера.	New tracks in the selected playlists will download when the server library updates.	服务器曲库更新时会下载所选歌单中的新曲目。
+Готово	Done	完成
+Кэш прослушивания	Playback cache	播放缓存
+Кэшировать прослушанное	Cache played tracks	缓存已播放的曲目
+Сохранять полностью полученные аудиопотоки с музыкального сервера.	Save complete audio streams from the music server.	保存从音乐服务器完整接收的音频流。
+Лимит кэша	Cache limit	缓存上限
+Занято · {0} из {1}	Used · {0} of {1}	已用 · {0} / {1}
+Очистить кэш	Clear cache	清除缓存
+Качество загрузки	Download quality	下载音质
+MP3 · до {0} кбит/с	MP3 · up to {0} kbit/s	MP3 · 最高 {0} kbit/s
+Для новых загрузок с Navidrome и совместимых серверов Subsonic. Jellyfin загружает оригиналы.	Applies to new downloads from Navidrome and compatible Subsonic servers. Jellyfin downloads originals.	适用于从 Navidrome 和兼容的 Subsonic 服务器新下载的文件。Jellyfin 下载原始文件。
+Сервер не предоставил MP3 выбранного качества	The server did not provide an MP3 at the selected quality	服务器未提供所选音质的 MP3
+Обновление серверной медиатеки	Updating server library	正在更新服务器媒体库
+Повторить обновление серверной медиатеки	Retry server library update	重试更新服务器媒体库

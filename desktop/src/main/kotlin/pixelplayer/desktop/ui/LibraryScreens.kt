@@ -296,7 +296,7 @@ internal fun LibraryPage(
     }
 
     fun downloadPlaylist(playlist: ServerPlaylist) {
-        withServerDownloadFolder(state, model) { model.downloadServerPlaylist(playlist.id) }
+        model.downloadServerPlaylist(playlist.id)
     }
 
     val catalog = model.libraryGroups
@@ -637,22 +637,32 @@ internal fun LibraryPage(
                         (downloadedPaths == null || track.path in downloadedPaths) && matcher.matches(track)
                     }.sortedTracks(sort, descending)
                 }
-                if (tab == LibraryTab.Server) {
-                    FilterChip(selected = downloadedOnly, onClick = {
-                        downloadedOnly = !downloadedOnly
-                        resetSectionScroll()
-                    }, label = { Text(tr("Скачанные")) })
-                }
-                if (tracks.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = { model.playCollection(tracks, shuffle = true) },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.tertiaryContainer),
-                    ) {
-                        PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(tr("Перемешать"))
+                if (tab == LibraryTab.Server || tracks.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (tab == LibraryTab.Server) {
+                            FilterChip(selected = downloadedOnly, onClick = {
+                                downloadedOnly = !downloadedOnly
+                                resetSectionScroll()
+                            }, label = { Text(tr("Скачанные")) }, modifier = Modifier.align(Alignment.CenterVertically))
+                        }
+                        if (tracks.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = { model.playCollection(tracks, shuffle = true) },
+                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.tertiaryContainer),
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            ) {
+                                PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Перемешать"))
+                            }
+                        }
+                        if (tab == LibraryTab.Server && state.serverTracks.isNotEmpty()) {
+                            Box(Modifier.align(Alignment.CenterVertically)) { ServerCatalogDownloadAction(state, model) }
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
+                }
+                if (tracks.isNotEmpty()) {
                     TrackList(tracks, state, model, edit, modifier = Modifier.weight(1f), remote = tab == LibraryTab.Server, scroll = scroll)
                 } else if (downloadedPaths != null) {
                     EmptyLibraryList(matcher.active, tr("Скачанных треков пока нет"),
@@ -709,6 +719,38 @@ private fun PlaylistDownloadProgress(ready: Int, keys: List<String>, transfers: 
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun ServerCatalogDownloadAction(state: PlayerState, model: PlayerModel) {
+    val batch = state.offlineCatalogDownload
+    val transfers = state.offlineTransfers.filter { batch != null && it.key in batch.keys }
+    if (batch != null && transfers.any { it.failure == null }) {
+        val active = transfers.firstOrNull { it.active && it.total > 0 }
+        val partial = if (active == null) 0.0 else (active.received.toDouble() / active.total).coerceIn(0.0, 1.0)
+        val fraction = ((batch.ready + partial) / batch.keys.size).toFloat().coerceIn(0f, 1f)
+        val colors = MaterialTheme.colorScheme
+        Surface(shape = SoftCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+            Row(
+                Modifier.width(146.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PixelIcon(Glyph.Download, tr("Скачивается"), Modifier.size(16.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(tr("{0} из {1}", batch.ready, batch.keys.size), style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    } else {
+        val allSaved = state.serverTracks.all { it.path in state.downloadedPaths }
+        FilledTonalButton(enabled = !allSaved, onClick = model::downloadServerCatalog) {
+            PixelIcon(if (allSaved) Glyph.Check else Glyph.Download, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (allSaved) tr("Всё скачано") else tr("Скачать всё"), maxLines = 1)
+        }
+    }
 }
 
 private class ServerPlaylistDownload(playlist: ServerPlaylist, state: PlayerState) {
@@ -1288,7 +1330,7 @@ private fun SearchContents(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             if (match.id !in state.jioSaavnDownloaded) {
-                                TextButton(enabled = state.jioSaavnDownloadFolder != null && jioDownload == null,
+                                TextButton(enabled = jioDownload == null,
                                     onClick = { model.downloadJioSaavn(match) }) { Text(tr("Скачать")) }
                             }
                         }
@@ -1337,7 +1379,7 @@ private fun SearchContents(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             TextButton(
-                                enabled = state.soulseekDownloadFolder != null && transfer == null,
+                                enabled = transfer == null,
                                 onClick = { model.downloadSoulseek(match) },
                             ) { Text(tr("Скачать")) }
                         }
@@ -1435,7 +1477,7 @@ internal fun TrackRow(
                 if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
                     onClick = { menu = false; model.removeOfflineTrack(track) })
                 else if (remote) PlayerMenuItem(text = { Text(tr("Скачать трек")) },
-                    onClick = { menu = false; withServerDownloadFolder(state, model) { model.download(track) } })
+                    onClick = { menu = false; model.download(track) })
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }

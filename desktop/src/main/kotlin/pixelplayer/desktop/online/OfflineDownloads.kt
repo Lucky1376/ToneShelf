@@ -17,6 +17,8 @@ data class OfflineTransfer(
     val received: Long, val total: Long, val failure: String?,
 )
 
+data class OfflineCatalogDownload(val keys: Set<String>, val ready: Int)
+
 @Serializable
 internal data class SavedServerPlaylist(val id: String, val name: String, val keys: List<String>)
 
@@ -33,13 +35,17 @@ internal data class OfflineDownloads(
     val folder: String? = null,
     val pastFolders: Set<String> = emptySet(),
     val autoDownloadFavorites: Boolean = false,
+    val autoDownloadPlaylists: Set<String> = emptySet(),
+    val catalogDownloads: Map<String, Set<String>> = emptyMap(),
 ) {
-    fun enqueue(requests: List<DownloadRequest>, playlist: SavedServerPlaylist? = null) = copy(
-        queue = (queue.filter { it.failure == null || requests.none { item -> item.key == it.key } } + requests)
-            .distinctBy(DownloadRequest::key),
-        playlists = if (playlist == null) playlists else playlists.filterNot { it.id == playlist.id } + playlist,
-        singles = if (playlist == null) singles + requests.map(DownloadRequest::key) else singles,
-    )
+    fun enqueue(requests: List<DownloadRequest>, playlist: SavedServerPlaylist? = null): OfflineDownloads {
+        val keys = requests.mapTo(hashSetOf(), DownloadRequest::key)
+        return copy(
+            queue = (queue.filter { it.failure == null || it.key !in keys } + requests).distinctBy(DownloadRequest::key),
+            playlists = if (playlist == null) playlists else playlists.filterNot { it.id == playlist.id } + playlist,
+            singles = if (playlist == null) singles + keys else singles,
+        )
+    }
 }
 
 internal class OfflineDownloadsStore(private val path: Path) {

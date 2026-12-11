@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,7 +240,10 @@ internal fun PixelPlayerApp(
                     spatialMotion(animated), label = "Dock height",
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
-                    Header(page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, state.busy, logo, onMinimizeToTray)
+                    Header(
+                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
+                        state.busy, state.serverBusy, state.serverSyncError, model::retryServerSync, logo, onMinimizeToTray,
+                    )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
                         val stageHeight = maxHeight
@@ -403,6 +407,7 @@ private fun ContentVisibility(
     AnimatedVisibility(visible, modifier, enter, exit, content = content)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Header(
     activePage: Page,
@@ -411,6 +416,9 @@ private fun Header(
     playerOnly: Boolean,
     openPlayer: () -> Unit,
     busy: Boolean,
+    serverBusy: Boolean,
+    serverError: String?,
+    retryServer: () -> Unit,
     logo: Painter?,
     onMinimizeToTray: (() -> Unit)?,
 ) {
@@ -456,6 +464,24 @@ private fun Header(
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (serverBusy) {
+                val label = tr("Обновление серверной медиатеки")
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp).semantics { contentDescription = label },
+                        strokeWidth = 2.dp,
+                    )
+                }
+            } else if (serverError != null) {
+                val retryLabel = tr("Повторить обновление серверной медиатеки")
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                    tooltip = { PlainTooltip { Text("$serverError $retryLabel") } },
+                    state = rememberTooltipState(),
+                ) {
+                    ToolIcon(Glyph.Info, "$serverError $retryLabel", tint = colors.error, onClick = retryServer)
+                }
+            }
             if (onMinimizeToTray != null && !compact) {
                 ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
             }
