@@ -1305,9 +1305,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 val directory = knownFolders.asSequence().map(Path::of).firstOrNull {
                     it.parent == base && availableDownloadRoot(it) && Files.isWritable(it)
                 } ?: try {
-                    Files.createDirectory(base.resolve("ToneShelf Offline"))
+                    Files.createDirectory(base.resolve("ToneShelf-Offline"))
                 } catch (_: java.nio.file.FileAlreadyExistsException) {
-                    Files.createTempDirectory(base, "ToneShelf Offline-")
+                    Files.createTempDirectory(base, "ToneShelf-Offline-")
                 }
                 require(availableDownloadRoot(directory) && Files.isWritable(directory)) { tr("Папка загрузок недоступна.") }
                 directory.toString()

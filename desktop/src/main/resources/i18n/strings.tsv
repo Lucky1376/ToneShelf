@@ -815,6 +815,9 @@ Soulseek отклонил вход. Проверь имя пользовател
 В очереди · {0}	Queued · {0}	排队中 · {0}
 Папки загрузок	Download folders	下载文件夹
 Музыкальный сервер	Music server	音乐服务器
+Треки и плейлисты, скачанные с Navidrome или Jellyfin.	Tracks and playlists downloaded from Navidrome or Jellyfin.	从 Navidrome 或 Jellyfin 下载的曲目和歌单。
+Файлы, скачанные из поиска Soulseek.	Files downloaded from Soulseek search results.	从 Soulseek 搜索结果下载的文件。
+Треки, скачанные из поиска JioSaavn.	Tracks downloaded from JioSaavn search results.	从 JioSaavn 搜索结果下载的曲目。
 Автозагрузка	Automatic downloads	自动下载
 Скачивать избранное	Download favorites	下载收藏
 Сохранять треки с музыкального сервера при добавлении в избранное.	Save tracks from the music server when you favorite them.	收藏音乐服务器上的曲目时自动保存。

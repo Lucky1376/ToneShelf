@@ -64,6 +64,7 @@ internal fun playlistArtists(tracks: List<Track>): String =
 internal fun PlaylistCard(
     name: String, trackCount: Int, tracks: List<Track>, model: PlayerModel, open: () -> Unit,
     play: () -> Unit, shuffle: () -> Unit, source: String? = null,
+    actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(26.dp)
@@ -83,7 +84,10 @@ internal fun PlaylistCard(
                     color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        PlaylistControls(tracks.isNotEmpty(), play, shuffle)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            PlaylistControls(tracks.isNotEmpty(), play, shuffle)
+            actions()
+        }
     }
 }
 

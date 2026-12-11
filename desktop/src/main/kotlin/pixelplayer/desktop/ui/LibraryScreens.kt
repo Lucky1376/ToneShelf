@@ -50,10 +50,12 @@ import kotlinx.coroutines.delay
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
+import pixelplayer.desktop.ServerPlaylist
 import pixelplayer.desktop.library.AlbumGroup
 import pixelplayer.desktop.library.AlbumKey
 import pixelplayer.desktop.library.ArtistGroup
 import pixelplayer.desktop.library.LibraryQuery
+import pixelplayer.desktop.library.Playlist
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.displayArtist
@@ -61,6 +63,7 @@ import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.searchLibrary
 import pixelplayer.desktop.library.suggestHomeTracks
 import pixelplayer.desktop.online.SoulseekMatch
+import pixelplayer.desktop.online.OfflinePlaylist
 import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.AiProvider
 
@@ -272,11 +275,29 @@ internal fun LibraryPage(
     var showAi by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<Long?>(null) }
+    var offlineToRemove by remember { mutableStateOf<OfflinePlaylist?>(null) }
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val library = state.tracks
     val tabs = if (state.serverLabel == null) LibraryTab.entries.filterNot { it == LibraryTab.Server } else LibraryTab.entries
     val colors = MaterialTheme.colorScheme
     val playlistFilter = remember { FileNameExtensionFilter(tr("Плейлисты M3U"), "m3u8", "m3u") }
+
+    fun renamePlaylist(playlist: Playlist) {
+        renameId = playlist.id
+        name = playlist.name
+        showName = true
+    }
+
+    fun exportPlaylist(playlist: Playlist) {
+        choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
+            val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
+            model.exportPlaylist(playlist.id, path)
+        }
+    }
+
+    fun downloadPlaylist(playlist: ServerPlaylist) {
+        withServerDownloadFolder(state, model) { model.downloadServerPlaylist(playlist.id) }
+    }
 
     val catalog = model.libraryGroups
     val sectionState = rememberSaveableStateHolder()
@@ -315,29 +336,9 @@ internal fun LibraryPage(
                         remove = { model.removeFromPlaylist(playlist.id, it) },
                         playPlaylist = { model.playPlaylist(playlist.id, shuffle = it) },
                     ) {
-                        var showActions by remember { mutableStateOf(false) }
-                        Box {
-                            ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
-                            PlayerMenu(showActions, { showActions = false }) {
-                                PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = {
-                                    showActions = false
-                                    renameId = playlist.id
-                                    name = playlist.name
-                                    showName = true
-                                })
-                                PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = {
-                                    showActions = false
-                                    choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
-                                        val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
-                                        model.exportPlaylist(playlist.id, path)
-                                    }
-                                })
-                                PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = {
-                                    showActions = false
-                                    model.deletePlaylist(playlist.id)
-                                    onBack()
-                                })
-                            }
+                        LocalPlaylistMenu(rename = { renamePlaylist(playlist) }, export = { exportPlaylist(playlist) }) {
+                            model.deletePlaylist(playlist.id)
+                            onBack()
                         }
                     }
                 }
@@ -346,65 +347,31 @@ internal fun LibraryPage(
                 val playlist = state.serverPlaylists.firstOrNull { it.id == destination.id }
                 if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
                 else {
-                    val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
-                    val ready = playlist.tracks.count { it.path in state.downloadedPaths }
-                    val total = playlist.tracks.size
-                    val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
-                    val complete = saved != null && !updated && ready == total
-                    val missing = playlist.tracks.filterNot { it.path in state.downloadedPaths }
-                    val inQueue = missing.any { it.path in state.queuedDownloadPaths }
-                    val pending = state.offlineFolder != null && saved != null && !updated && missing.isNotEmpty() &&
-                        missing.all { it.path in state.queuedDownloadPaths }
-                    val canDownload = (!complete && total > 0) || updated
-                    var confirm by remember(playlist.id) { mutableStateOf(false) }
-                    val action = when {
-                        updated -> tr("Обновить загрузку")
-                        saved != null -> tr("Доскачать")
-                        else -> tr("Скачать плейлист")
-                    }
-                    val download = {
-                        withServerDownloadFolder(state, model) { model.downloadServerPlaylist(playlist.id) }
-                    }
+                    val status = ServerPlaylistDownload(playlist, state)
+                    val download = { downloadPlaylist(playlist) }
                     TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
                         playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
                         keepOccurrences = true,
-                        titleStatus = { if (complete) DownloadedBadge() },
+                        titleStatus = { if (status.complete) DownloadedBadge() },
                         extraControl = {
-                            if (canDownload) {
-                                DownloadTooltip(action) {
-                                    FilledTonalIconButton(enabled = !pending, onClick = download, modifier = Modifier.size(40.dp)) {
-                                        PixelIcon(Glyph.Download, action, Modifier.size(18.dp))
+                            if (status.canDownload) {
+                                DownloadTooltip(status.action) {
+                                    FilledTonalIconButton(enabled = !status.pending, onClick = download, modifier = Modifier.size(40.dp)) {
+                                        PixelIcon(Glyph.Download, status.action, Modifier.size(18.dp))
                                     }
                                 }
                             }
                         },
                         playlistActions = {
-                            if (saved != null && !complete) {
-                                Text(tr("{0} из {1}", ready, total), style = MaterialTheme.typography.labelMedium)
-                                if (inQueue && total > 0) {
-                                    LinearProgressIndicator({ ready.toFloat() / total }, Modifier.fillMaxWidth())
+                            if (status.saved != null && !status.complete) {
+                                Text(tr("{0} из {1}", status.ready, status.total), style = MaterialTheme.typography.labelMedium)
+                                if (status.inQueue && status.total > 0) {
+                                    LinearProgressIndicator({ status.ready.toFloat() / status.total }, Modifier.fillMaxWidth())
                                 }
                             }
                         },
                     ) {
-                        var showActions by remember(playlist.id) { mutableStateOf(false) }
-                        Box {
-                            ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
-                            PlayerMenu(showActions, { showActions = false }) {
-                                if (canDownload) PlayerMenuItem(text = { Text(action) }, enabled = !pending, onClick = {
-                                    showActions = false
-                                    download()
-                                })
-                                if (saved != null) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
-                                    showActions = false
-                                    confirm = true
-                                })
-                            }
-                        }
-                    }
-                    if (confirm && saved != null) RemoveSavedPlaylistDialog(saved.name, { confirm = false }) {
-                        confirm = false
-                        model.removeOfflinePlaylist(saved.id)
+                        ServerPlaylistMenu(status, download) { offlineToRemove = it }
                     }
                 }
             }
@@ -412,7 +379,6 @@ internal fun LibraryPage(
                 val playlist = state.offlinePlaylists.firstOrNull { it.id == destination.id }
                 if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
                 else {
-                    var confirm by remember(playlist.id) { mutableStateOf(false) }
                     TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
                         playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
                         keepOccurrences = true,
@@ -421,12 +387,7 @@ internal fun LibraryPage(
                             Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
                         },
                     ) {
-                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { confirm = true }
-                    }
-                    if (confirm) RemoveSavedPlaylistDialog(playlist.name, { confirm = false }) {
-                        confirm = false
-                        model.removeOfflinePlaylist(playlist.id)
-                        onBack()
+                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { offlineToRemove = playlist }
                     }
                 }
             }
@@ -526,7 +487,14 @@ internal fun LibraryPage(
                                 play = { model.playOfflinePlaylist(list.tracks) },
                                 shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
                                 source = tr("{0} из {1}", list.tracks.size, list.total),
-                            )
+                            ) {
+                                PlaylistOptions { close ->
+                                    PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
+                                        close()
+                                        offlineToRemove = list
+                                    })
+                                }
+                            }
                         }
                     }
                 } else if (entries.isEmpty() && serverEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
@@ -539,16 +507,22 @@ internal fun LibraryPage(
                             open = { onOpen(LibraryDestination.Playlist(list.id)) },
                             play = { model.playPlaylist(list.id, shuffle = false) },
                             shuffle = { model.playPlaylist(list.id, shuffle = true) },
-                        )
+                        ) {
+                            LocalPlaylistMenu(rename = { renamePlaylist(list) }, export = { exportPlaylist(list) }) {
+                                model.deletePlaylist(list.id)
+                            }
+                        }
                     }
                     items(serverEntries, key = { "server:${it.id}" }) { list ->
+                        val status = ServerPlaylistDownload(list, state)
                         PlaylistCard(list.name, list.tracks.size, list.tracks, model,
                             open = { onOpen(LibraryDestination.ServerPlaylist(list.id)) },
                             play = { model.playCollection(list.tracks) },
                             shuffle = { model.playCollection(list.tracks, shuffle = true) },
-                            source = if (list.tracks.isNotEmpty() && list.tracks.all { it.path in state.downloadedPaths }) tr("Скачано")
-                            else state.serverLabel,
-                        )
+                            source = if (status.complete) tr("Скачано") else state.serverLabel,
+                        ) {
+                            ServerPlaylistMenu(status, { downloadPlaylist(list) }) { offlineToRemove = it }
+                        }
                     }
                 }
             }
@@ -668,6 +642,13 @@ internal fun LibraryPage(
     }
     }
 
+    offlineToRemove?.let { playlist ->
+        RemoveSavedPlaylistDialog(playlist.name, { offlineToRemove = null }) {
+            offlineToRemove = null
+            model.removeOfflinePlaylist(playlist.id)
+            if (destination == LibraryDestination.OfflinePlaylist(playlist.id)) onBack()
+        }
+    }
     if (showAi) AiPlaylistDialog(state, model) { showAi = false }
     if (showName) {
         AlertDialog(
@@ -683,6 +664,61 @@ internal fun LibraryPage(
             },
             dismissButton = { TextButton(onClick = { showName = false }) { Text(tr("Отмена")) } },
         )
+    }
+}
+
+private class ServerPlaylistDownload(playlist: ServerPlaylist, state: PlayerState) {
+    val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
+    val total = playlist.tracks.size
+    private val missing = playlist.tracks.filterNot { it.path in state.downloadedPaths }
+    val ready = total - missing.size
+    private val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
+    val complete = saved != null && !updated && missing.isEmpty()
+    val inQueue = missing.any { it.path in state.queuedDownloadPaths }
+    val pending = state.offlineFolder != null && saved != null && !updated && missing.isNotEmpty() &&
+        missing.all { it.path in state.queuedDownloadPaths }
+    val canDownload = (!complete && total > 0) || updated
+    val action: String get() = when {
+        updated -> tr("Обновить загрузку")
+        saved != null -> tr("Доскачать")
+        else -> tr("Скачать плейлист")
+    }
+}
+
+@Composable
+private fun PlaylistOptions(actions: @Composable (close: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val close = { expanded = false }
+    Box {
+        ToolIcon(Glyph.More, tr("Действия с плейлистом")) { expanded = true }
+        PlayerMenu(expanded, close) { actions(close) }
+    }
+}
+
+@Composable
+private fun LocalPlaylistMenu(rename: () -> Unit, export: () -> Unit, delete: () -> Unit) {
+    PlaylistOptions { close ->
+        PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = { close(); rename() })
+        PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = { close(); export() })
+        PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = { close(); delete() })
+    }
+}
+
+@Composable
+private fun ServerPlaylistMenu(status: ServerPlaylistDownload, download: () -> Unit, remove: (OfflinePlaylist) -> Unit) {
+    PlaylistOptions { close ->
+        if (status.canDownload || status.saved == null) {
+            PlayerMenuItem(text = { Text(status.action) }, enabled = status.canDownload && !status.pending, onClick = {
+                close()
+                download()
+            })
+        }
+        status.saved?.let { saved ->
+            PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
+                close()
+                remove(saved)
+            })
+        }
     }
 }
 
