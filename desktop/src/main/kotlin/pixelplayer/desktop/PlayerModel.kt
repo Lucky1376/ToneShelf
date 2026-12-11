@@ -112,7 +112,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     ))
     private val engine = AudioEngine(FfmpegDecoder(
         allowSequentialSeek = ::isJioSaavnStream,
-        strictInput = { it in remote },
+        serverDurationMs = { remote[it]?.durationMs },
     ) { source ->
         val downloaded = remote[source]?.let { MusicServer.downloadedFile(it, serverDownloads) }
         when {

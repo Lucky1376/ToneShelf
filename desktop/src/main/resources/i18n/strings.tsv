@@ -20,6 +20,7 @@
 90 дней	90 days	90天
 Deezer не смог выполнить поиск исполнителя	Deezer couldn't search for artist	Deezer 无法搜索艺术家
 FFmpeg не смог декодировать аудио.	FFmpeg could not decode the audio	FFmpeg 无法解码音频。
+Сервер прервал поток до конца трека.	The server stopped streaming before the end of the track.	服务器在曲目结束前中断了串流。
 GPL-3.0 или более поздняя версия	GPL-3.0 or later	GPL-3.0 或更高版本
 LRCLIB вернул ошибку HTTP {0}.	LRCLIB returned HTTP error {0}.	LRCLIB 返回 HTTP 错误 {0}。
 LRCLIB ограничил число запросов. Попробуй чуть позже.	LRCLIB has limited the number of requests. Try again later.	LRCLIB 限制了请求的数量。稍后再试。

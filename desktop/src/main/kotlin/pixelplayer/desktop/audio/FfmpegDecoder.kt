@@ -59,7 +59,7 @@ internal class DecodeResources : AutoCloseable {
 
 internal class FfmpegDecoder(
     private val allowSequentialSeek: (String) -> Boolean = { false },
-    private val strictInput: (String) -> Boolean = { false },
+    private val serverDurationMs: (String) -> Long? = { null },
     private val resolveNetworkInput: (String) -> String = { it },
 ) : DecoderFactory {
     private val decoderPath by lazy { Loader.load(ffmpeg::class.java) }
@@ -71,6 +71,7 @@ internal class FfmpegDecoder(
     override fun open(source: String, startMs: Long, resources: DecodeResources): PcmStream {
         val resolved = if (source.isNetworkAudio()) resolveNetworkInput(source) else source
         val isNetwork = resolved.isNetworkAudio()
+        val serverDuration = if (isNetwork) serverDurationMs(source) else null
         val input = if (isNetwork) resolved else try {
             Path.of(resolved).toAbsolutePath().normalize().also {
                 if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
@@ -81,25 +82,32 @@ internal class FfmpegDecoder(
         val inputOptions = if (isNetwork) {
             buildList {
                 addAll(listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000"))
+                if (serverDuration != null) {
+                    addAll(listOf(
+                        "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "408,429,5xx",
+                        "-reconnect_max_retries", "2", "-reconnect_delay_max", "2", "-reconnect_delay_total_max", "4",
+                    ))
+                }
                 if (input.startsWith("https://", true)) {
                     val host = URI(input).host ?: throw IOException("Missing media hostname")
                     addAll(listOf("-tls_verify", "1", "-verifyhost", host, "-ca_file", tlsAuthorities.toString()))
                 }
             }
         } else listOf("-protocol_whitelist", "file")
-        val duration = synchronized(durations) { durations[input] } ?: probe(input, inputOptions, resources).also {
-            if (it > 0) synchronized(durations) { durations[input] = it }
-        }
+        val duration = serverDuration?.takeIf { it > 0 } ?: synchronized(durations) { durations[input] }
+            ?: probe(input, inputOptions, resources).also {
+                if (it > 0) synchronized(durations) { durations[input] = it }
+            }
 
-        val offset = listOf("-ss", "${startMs / 1000}.${(startMs % 1000).toString().padStart(3, '0')}")
-        fun start(sequential: Boolean): ProcessPcm {
+        fun start(positionMs: Long, sequential: Boolean = false): ProcessPcm {
+            val offset = listOf("-ss", "${positionMs / 1000}.${(positionMs % 1000).toString().padStart(3, '0')}")
             val command = buildList {
                 addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
                 // FFmpeg can return success after an HTTP read error if it decoded some audio.
-                if (isNetwork && strictInput(source)) add("-xerror")
+                if (serverDuration != null) add("-xerror")
                 addAll(inputOptions)
                 if (sequential) addAll(listOf("-seekable", "0"))
-                if (startMs > 0 && !sequential) addAll(offset)
+                if (positionMs > 0 && !sequential) addAll(offset)
                 addAll(listOf("-i", input))
                 if (sequential) addAll(offset)
                 addAll(listOf("-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
@@ -108,7 +116,10 @@ internal class FfmpegDecoder(
             val process = resources.start(ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD))
             return ProcessPcm(duration, process, resources)
         }
-        val first = start(sequential = false)
+        val first = start(startMs)
+        if (serverDuration != null) return recoverServerStream(first, startMs, serverDuration) { positionMs ->
+            start(positionMs, sequential = positionMs > 0)
+        }
         if (!isNetwork || startMs <= 0 || (duration > 0 && startMs >= duration) || !allowSequentialSeek(source)) return first
 
         return object : PcmStream {
@@ -127,13 +138,45 @@ internal class FfmpegDecoder(
                 if (count > 0) return count
                 // Some media servers serve the file from byte zero but reject FFmpeg's seek request.
                 stream.close()
-                stream = start(sequential = true)
+                stream = start(startMs, sequential = true)
                 return stream.read(buffer, limit)
             }
 
             override fun close() = stream.close()
         }
     }
+
+    private fun recoverServerStream(first: PcmStream, startMs: Long, expectedMs: Long, reopen: (Long) -> PcmStream): PcmStream =
+        object : PcmStream {
+            override val durationMs = first.durationMs
+            private var stream = first
+            private var frames = 0L
+            private var retried = false
+
+            override fun read(buffer: ByteArray, limit: Int): Int {
+                while (true) {
+                    val positionMs = startMs + frames * 1000 / PCM_RATE
+                    val failure = try {
+                        val count = stream.read(buffer, limit)
+                        if (count > 0) {
+                            frames += count / PCM_FRAME_BYTES
+                            return count
+                        }
+                        // Catalog durations are often rounded to whole seconds.
+                        if (expectedMs == 0L || positionMs >= expectedMs - 2_000) return 0
+                        IOException(tr("Сервер прервал поток до конца трека."))
+                    } catch (e: IOException) {
+                        e
+                    }
+                    if (retried) throw failure
+                    retried = true
+                    stream.close()
+                    stream = reopen(positionMs)
+                }
+            }
+
+            override fun close() = stream.close()
+        }
 
     private fun probe(input: String, options: List<String>, resources: DecodeResources): Long {
         val process = resources.start(ProcessBuilder(
