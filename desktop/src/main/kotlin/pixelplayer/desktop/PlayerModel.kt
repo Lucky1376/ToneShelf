@@ -1658,8 +1658,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val files = offlineFiles
         val paths = files.values.mapTo(hashSetOf()) { it.track.path }
         remote.forEach { (path, item) -> if (item.downloadKey in files) paths += path }
-        val collections = offline.playlists.map { list ->
-            OfflinePlaylist(list.id, list.name, list.keys.mapNotNull { files[it]?.track }, list.keys)
+        val requestedKeys = offline.queue.filterNot(offline::isCatalogOnly).mapTo(hashSetOf(), DownloadRequest::key)
+        val collections = offline.playlists.mapNotNull { list ->
+            val tracks = list.keys.mapNotNull { files[it]?.track }
+            if (tracks.isEmpty() && list.keys.none { it in requestedKeys }) return@mapNotNull null
+            OfflinePlaylist(list.id, list.name, tracks, list.keys)
         }
         val active = activeTransfer
         val transfers = offline.queue.map { request ->
