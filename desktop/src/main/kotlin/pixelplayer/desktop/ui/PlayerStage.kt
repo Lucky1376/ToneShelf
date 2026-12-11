@@ -11,6 +11,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +77,7 @@ import java.util.Locale
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pixelplayer.desktop.PlayerModel
@@ -223,7 +226,7 @@ private fun NowPlayingBody(
                         TrackLabel(displayed.track, Modifier.fillMaxWidth(), large = true,
                             artists = artists.takeIf { displayed.track.path == current.path }.orEmpty(), openArtist = openArtist)
                     }
-                    JioSaavnDownloadAction(state, model)
+                    PlayerDownloadAction(state, model)
                 }
                 Spacer(Modifier.height(if (landscape) 10.dp else 4.dp))
                 SeekBar(state, model, showFile = state.appearance.fileInfo)
@@ -323,28 +326,137 @@ internal fun Modifier.playerLink(label: String, action: (() -> Unit)?, onArt: Bo
         .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = action)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel) {
-    val match = model.jioSaavnMatch(state.current?.path) ?: return
-    if (match.id in state.jioSaavnDownloaded) return
+internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
+    val track = state.current ?: return
+    val key = model.serverDownloadKey(track.path)
+    if (key == null) {
+        JioSaavnDownloadAction(state, model, track)
+        return
+    }
+
+    val transfer = remember(state.offlineTransfers, key) {
+        state.offlineTransfers.firstOrNull { it.key == key }
+    }
+    val status = when {
+        track.path in state.downloadedPaths -> null
+        transfer?.active == true -> {
+            val progress = if (transfer.total > 0) {
+                (transfer.received.toDouble() / transfer.total).toFloat().coerceIn(0f, 1f)
+            } else null
+            PlayerDownloadStatus.Progress(progress)
+        }
+        transfer != null && transfer.failure == null -> {
+            val label = if (transfer.waiting) tr("Ожидает подключения") else tr("В очереди")
+            PlayerDownloadStatus.Button(enabled = false, label = label)
+        }
+        else -> PlayerDownloadStatus.Button(enabled = true, label = tr("Скачать"))
+    }
+    key(track.path) {
+        PlayerDownloadControl(status) { model.download(track) }
+    }
+}
+
+@Composable
+private fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel, track: Track) {
+    val match = model.jioSaavnMatch(track.path) ?: return
     val transfer by model.jioSaavnDownload.collectAsState()
-    if (transfer?.match?.id == match.id) {
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-            val progress = transfer?.progress
-            if (progress == null) {
-                CircularWavyProgressIndicator(modifier = Modifier.fillMaxSize().padding(3.dp))
-            } else {
-                CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(3.dp))
-                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+    val active = transfer
+    val status = when {
+        match.id in state.jioSaavnDownloaded -> null
+        active?.match?.id == match.id -> PlayerDownloadStatus.Progress(active.progress)
+        else -> PlayerDownloadStatus.Button(enabled = active == null, label = tr("Скачать"))
+    }
+    key(track.path) {
+        PlayerDownloadControl(status) { model.downloadJioSaavn(match) }
+    }
+}
+
+private sealed interface PlayerDownloadStatus {
+    data class Button(val enabled: Boolean, val label: String) : PlayerDownloadStatus
+    data class Progress(val fraction: Float?) : PlayerDownloadStatus
+}
+
+@Composable
+private fun PlayerDownloadControl(status: PlayerDownloadStatus?, onClick: () -> Unit) {
+    val motion = LocalPixelMotion.current
+    var wasDownloading by remember { mutableStateOf(false) }
+    SideEffect {
+        if (status != null) wasDownloading = status is PlayerDownloadStatus.Progress
+    }
+    LaunchedEffect(status == null, motion) {
+        if (status == null && wasDownloading) {
+            if (motion) delay(380)
+            wasDownloading = false
+        }
+    }
+    val finishing = status == null && wasDownloading && motion
+    val displayedStatus = if (finishing) PlayerDownloadStatus.Progress(1f) else status
+    AnimatedVisibility(
+        visible = displayedStatus != null,
+        enter = if (motion) fadeIn(tween(160)) + expandHorizontally(tween(180), clip = false) else EnterTransition.None,
+        exit = if (motion) fadeOut(tween(140)) + shrinkHorizontally(tween(180), clip = false) else ExitTransition.None,
+    ) {
+        AnimatedContent(
+            targetState = displayedStatus,
+            modifier = Modifier.size(46.dp),
+            contentKey = {
+                when (it) {
+                    null, is PlayerDownloadStatus.Button -> "button"
+                    is PlayerDownloadStatus.Progress -> if (it.fraction == null) "waiting" else "progress"
+                }
+            },
+            transitionSpec = {
+                if (motion) fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                else EnterTransition.None togetherWith ExitTransition.None
+            },
+            label = "Player download",
+        ) { displayed ->
+            when (displayed) {
+                is PlayerDownloadStatus.Button -> FilledTonalIconButton(
+                    onClick = onClick,
+                    enabled = displayed.enabled && (status as? PlayerDownloadStatus.Button)?.enabled == true,
+                    modifier = Modifier.fillMaxSize(),
+                ) { PixelIcon(Glyph.Download, displayed.label) }
+                is PlayerDownloadStatus.Progress -> PlayerDownloadProgress(displayed.fraction)
+                null -> Unit
             }
         }
-    } else {
-        FilledTonalIconButton(
-            onClick = { model.downloadJioSaavn(match) },
-            enabled = transfer == null,
-            modifier = Modifier.size(46.dp),
-        ) { PixelIcon(Glyph.Download, tr("Скачать")) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerDownloadProgress(progress: Float?) {
+    val motion = LocalPixelMotion.current
+    val label = tr("Скачивается")
+    Box(Modifier.fillMaxSize().semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        val indicator = Modifier.fillMaxSize().padding(3.dp)
+        when {
+            progress != null && motion -> {
+                var target by remember { mutableFloatStateOf(0f) }
+                SideEffect { target = progress }
+                val arc = animateFloatAsState(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = .001f),
+                    label = "Download progress",
+                )
+                val percent by remember { derivedStateOf { (arc.value.coerceIn(0f, 1f) * 100).roundToInt() } }
+                CircularWavyProgressIndicator(progress = { arc.value.coerceIn(0f, 1f) }, modifier = indicator)
+                Text("$percent%", style = MaterialTheme.typography.labelSmall)
+            }
+            progress != null -> {
+                CircularWavyProgressIndicator(
+                    progress = { progress },
+                    modifier = indicator,
+                    amplitude = { 0f },
+                    waveSpeed = 0.dp,
+                )
+                Text("${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            }
+            motion -> CircularWavyProgressIndicator(modifier = indicator)
+            else -> PixelIcon(Glyph.Download, null)
+        }
     }
 }
 

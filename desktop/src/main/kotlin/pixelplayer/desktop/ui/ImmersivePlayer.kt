@@ -98,7 +98,7 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
                                     color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        JioSaavnDownloadAction(state, model)
+                        PlayerDownloadAction(state, model)
                     }
                     SeekBar(state, model, showFile = settings.fileInfo)
                     Transport(state, model, if (height < 600.dp) 64.dp else 82.dp)
