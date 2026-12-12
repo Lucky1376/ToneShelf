@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.4.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 34"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 35"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
 </p>
@@ -65,7 +65,7 @@
 | --- | --- |
 | <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Запустите установщик. |
 | <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Установите через Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 2"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
+| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 3"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
 | [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Скачайте исходники релиза. |
 
 <!-- /badges:packages -->
