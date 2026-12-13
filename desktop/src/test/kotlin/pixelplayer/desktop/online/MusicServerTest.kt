@@ -53,7 +53,8 @@ import pixelplayer.desktop.i18n.tr
 class MusicServerTest {
     @Test
     fun serverOnlyCatalogCanGenerateAndRestoreAnAiPlaylistAfterReconnecting() {
-        if (!System.getProperty("os.name").startsWith("Windows")) return
+        if (!System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("TONESHELF_TEST_SECRET_SERVICE") != "1") return
         val directory = Files.createTempDirectory("toneshelf-server-playlist")
         try {
             withFixture { exchange ->
@@ -71,6 +72,7 @@ class MusicServerTest {
                     } else """{"status":"ok","albumList2":{}}"""
                     "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[
                         {"id":"song","title":"Server Song","artist":"Server Artist","duration":5,"suffix":"mp3"}]}}"""
+                    "/rest/getPlaylists.view" -> """{"status":"ok","playlists":{}}"""
                     else -> """{"status":"ok"}"""
                 }
                 exchange.respond(200, """{"subsonic-response":$response}""")
@@ -81,8 +83,11 @@ class MusicServerTest {
                             withTimeout(10_000) { model.startupReady.first { it } }
                             suspend fun connect(): Track {
                                 model.connectServer(ServerKind.SUBSONIC, fixture.base, "fixture-user", "fixture-password")
-                                return withTimeout(10_000) { model.state.first { it.serverTracks.isNotEmpty() && !it.serverBusy } }
-                                    .serverTracks.single()
+                                val connected = withTimeout(10_000) {
+                                    model.state.first { !it.serverBusy && (it.serverTracks.isNotEmpty() || it.serverSyncError != null) }
+                                }
+                                check(connected.serverSyncError == null) { connected.serverSyncError.orEmpty() }
+                                return connected.serverTracks.single()
                             }
                             val original = connect()
                             check(model.state.value.tracks.isEmpty())
