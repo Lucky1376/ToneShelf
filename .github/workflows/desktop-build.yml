@@ -70,9 +70,18 @@ jobs:
       - name: Install D-Bus and graphics test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin ffmpeg libegl1 libgl1 libx11-6 libfontconfig1
+          sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin gnome-keyring libsecret-tools ffmpeg libegl1 libgl1 libx11-6 libfontconfig1
       - name: Run desktop tests
-        run: dbus-run-session -- ./gradlew -p desktop test
+        env:
+          TONESHELF_TEST_SECRET_SERVICE: '1'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/toneshelf-runtime"
+          export XDG_DATA_HOME="$RUNNER_TEMP/toneshelf-data"
+          install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
+          dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "toneshelf-ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            exec ./gradlew -p desktop test
+          '
       - name: Build Linux distribution
         if: github.ref_type == 'tag'
         run: ./gradlew -p desktop createDistributable packagePortableZip
