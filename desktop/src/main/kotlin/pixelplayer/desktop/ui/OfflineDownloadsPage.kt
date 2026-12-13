@@ -279,7 +279,7 @@ internal fun OfflineDownloadsPage(
                     }
                 }
             }
-        } else if (state.serverLabel != null && state.offlineTransfers.any { it.failure != null }) {
+        } else if (state.offlineTransfers.any { it.retryable }) {
             TextButton(onClick = model::retryFailedDownloads) {
                 Text(tr("Повторить неудавшиеся"))
             }
@@ -307,7 +307,7 @@ internal fun OfflineDownloadsPage(
                                     Modifier.fillMaxWidth())
                             } else if (entry.active) LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
-                        if (entry.failure != null) TextButton(onClick = {
+                        if (entry.retryable) TextButton(onClick = {
                             model.retryOfflineDownload(entry.key)
                         }) {
                             Text(tr("Повторить"))

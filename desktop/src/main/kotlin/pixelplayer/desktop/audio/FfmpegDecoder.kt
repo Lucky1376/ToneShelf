@@ -69,46 +69,25 @@ internal class FfmpegDecoder(
     }
 
     override fun open(source: String, startMs: Long, resources: DecodeResources): PcmStream {
-        val resolved = if (source.isNetworkAudio()) resolveNetworkInput(source) else source
-        val isNetwork = resolved.isNetworkAudio()
+        val input = resolveInput(source)
+        val isNetwork = input.isNetworkAudio()
         val serverDuration = if (isNetwork) serverDurationMs(source) else null
-        val input = if (isNetwork) resolved else try {
-            Path.of(resolved).toAbsolutePath().normalize().also {
-                if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
-            }.toString()
-        } catch (_: IllegalArgumentException) {
-            throw IOException(tr("Неверный путь к аудиофайлу."))
-        }
-        val inputOptions = if (isNetwork) {
-            buildList {
-                addAll(listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000"))
-                if (serverDuration != null) {
-                    addAll(listOf(
-                        "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "408,429,5xx",
-                        "-reconnect_max_retries", "2", "-reconnect_delay_max", "2", "-reconnect_delay_total_max", "4",
-                    ))
-                }
-                if (input.startsWith("https://", true)) {
-                    val host = URI(input).host ?: throw IOException("Missing media hostname")
-                    addAll(listOf("-tls_verify", "1", "-verifyhost", host, "-ca_file", tlsAuthorities.toString()))
-                }
-            }
-        } else listOf("-protocol_whitelist", "file")
         val duration = serverDuration?.takeIf { it > 0 } ?: synchronized(durations) { durations[input] }
-            ?: probe(input, inputOptions, resources).also {
+            ?: probe(input, inputOptions(input, serverDuration != null), resources).also {
                 if (it > 0) synchronized(durations) { durations[input] = it }
             }
 
-        fun start(positionMs: Long, sequential: Boolean = false): ProcessPcm {
+        fun start(positionMs: Long, playbackInput: String = input, sequential: Boolean = false): ProcessPcm {
+            val serverStream = playbackInput.isNetworkAudio() && serverDuration != null
             val offset = listOf("-ss", "${positionMs / 1000}.${(positionMs % 1000).toString().padStart(3, '0')}")
             val command = buildList {
                 addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
                 // FFmpeg can return success after an HTTP read error if it decoded some audio.
-                if (serverDuration != null) add("-xerror")
-                addAll(inputOptions)
+                if (serverStream) add("-xerror")
+                addAll(inputOptions(playbackInput, serverStream))
                 if (sequential) addAll(listOf("-seekable", "0"))
                 if (positionMs > 0 && !sequential) addAll(offset)
-                addAll(listOf("-i", input))
+                addAll(listOf("-i", playbackInput))
                 if (sequential) addAll(offset)
                 addAll(listOf("-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
                     "-ar", "$PCM_RATE", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
@@ -117,8 +96,9 @@ internal class FfmpegDecoder(
             return ProcessPcm(duration, process, resources)
         }
         val first = start(startMs)
-        if (serverDuration != null) return recoverServerStream(first, startMs, serverDuration) { positionMs ->
-            start(positionMs, sequential = positionMs > 0)
+        if (serverDuration != null) return recoverServerStream(first, startMs, duration) { positionMs ->
+            val updated = resolveInput(source)
+            start(positionMs, updated, sequential = positionMs > 0 && updated.isNetworkAudio())
         }
         if (!isNetwork || startMs <= 0 || (duration > 0 && startMs >= duration) || !allowSequentialSeek(source)) return first
 
@@ -146,6 +126,33 @@ internal class FfmpegDecoder(
         }
     }
 
+    private fun resolveInput(source: String): String {
+        val resolved = if (source.isNetworkAudio()) resolveNetworkInput(source) else source
+        if (resolved.isNetworkAudio()) return resolved
+        return try {
+            Path.of(resolved).toAbsolutePath().normalize().also {
+                if (!Files.isRegularFile(it)) throw IOException(tr("Аудиофайл больше не существует."))
+            }.toString()
+        } catch (_: IllegalArgumentException) {
+            throw IOException(tr("Неверный путь к аудиофайлу."))
+        }
+    }
+
+    private fun inputOptions(input: String, serverStream: Boolean): List<String> {
+        if (!input.isNetworkAudio()) return listOf("-protocol_whitelist", "file")
+        return buildList {
+            addAll(listOf("-protocol_whitelist", "http,https,tcp,tls,crypto", "-rw_timeout", "8000000"))
+            if (serverStream) addAll(listOf(
+                "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_on_http_error", "408,429,5xx",
+                "-reconnect_max_retries", "2", "-reconnect_delay_max", "2", "-reconnect_delay_total_max", "4",
+            ))
+            if (input.startsWith("https://", true)) {
+                val host = URI(input).host ?: throw IOException("Missing media hostname")
+                addAll(listOf("-tls_verify", "1", "-verifyhost", host, "-ca_file", tlsAuthorities.toString()))
+            }
+        }
+    }
+
     private fun recoverServerStream(first: PcmStream, startMs: Long, expectedMs: Long, reopen: (Long) -> PcmStream): PcmStream =
         object : PcmStream {
             override val durationMs = first.durationMs
@@ -163,7 +170,7 @@ internal class FfmpegDecoder(
                             return count
                         }
                         // Catalog durations are often rounded to whole seconds.
-                        if (expectedMs == 0L || positionMs >= expectedMs - 2_000) return 0
+                        if (expectedMs == 0L || positionMs >= expectedMs - 1_000) return 0
                         IOException(tr("Сервер прервал поток до конца трека."))
                     } catch (e: IOException) {
                         e

@@ -280,6 +280,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Плейлист больше не существует.	Playlist no longer exists	播放列表已不存在。
 Плейлист не найден	Playlist not found	未找到播放列表
 Плейлист сохранён	Playlist saved	播放列表已保存
+Плейлист сохранён · пропущено: {0}	Playlist saved · skipped: {0}	播放列表已保存 · 已跳过：{0}
 Плейлисты	Playlists	播放列表
 Плейлисты M3U	M3U playlists	M3U 播放列表
 Плейлисты, избранное, настройки и история прослушиваний.	Playlists, favorites, settings and listening history.	播放列表、收藏夹、设置和收听历史记录。
@@ -363,8 +364,19 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Сервер не указал формат аудиофайла	The server did not specify the audio file format	服务器未指定音频文件格式
 Сервер ответил с ошибкой HTTP {0}	The server responded with HTTP error {0}	服务器响应 HTTP 错误 {0}
 Сервер прислал неполный файл	The server sent an incomplete file	服务器发送了不完整的文件
+Сессия Jellyfin истекла. Войди снова.	Your Jellyfin session expired. Sign in again.	Jellyfin 会话已过期。请重新登录。
+Этот формат аудио не поддерживается: {0}	Unsupported audio format: {0}	不支持的音频格式：{0}
 Серверная медиатека	Server library	服务器曲库
 Серверная медиатека подключена	Server library connected	已连接服务器曲库
+Серверная медиатека обновлена	Server library updated	服务器曲库已更新
+Синхронизировать	Sync	同步
+Синхронизация…	Syncing…	正在同步…
+Отменить синхронизацию	Cancel sync	取消同步
+Синхронизируй медиатеку, чтобы получить треки с сервера.	Sync the library to get tracks from the server.	同步曲库以获取服务器上的曲目。
+Войти снова	Sign in again	重新登录
+Не удалось прочитать очередь загрузок.	Could not read the download queue.	无法读取下载队列。
+Некоторые треки плейлиста недоступны на сервере.	Some tracks in this playlist are unavailable on the server.	服务器上的部分歌单曲目不可用。
+Не удалось открыть скачанный трек.	Could not open the downloaded track.	无法打开已下载的曲目。
 Не удалось сохранить настройки подключения Navidrome. {0}	Could not save the Navidrome connection settings. {0}	无法保存 Navidrome 的连接设置。{0}
 Подключись к Navidrome заново, чтобы сохранить пароль.	Connect to Navidrome again to save its password.	请重新连接 Navidrome 以保存密码。
 Сила размытия	Blur strength	模糊强度
@@ -816,6 +828,7 @@ Soulseek отклонил вход. Проверь имя пользовател
 В очереди	In queue	排队中
 {0} из {1}	{0} of {1}	{0} / {1}
 Отменить загрузку	Cancel download	取消下载
+Скачать отдельно	Download separately	单独下载
 Поиск по скачанному	Search downloads	搜索下载
 Скачанные плейлисты	Downloaded playlists	已下载的歌单
 Скачанные треки	Downloaded tracks	已下载的曲目
@@ -823,8 +836,14 @@ Soulseek отклонил вход. Проверь имя пользовател
 Доскачать	Download remaining tracks	下载剩余曲目
 Обновить загрузку	Update download	更新下载
 Удалить загрузку	Remove download	移除下载
+Состав загрузки изменился. Открой удаление ещё раз.	The downloaded tracks have changed. Open the removal dialog again.	下载的曲目已更改。请重新打开移除对话框。
 Удалить скачанный файл «{0}»?	Remove downloaded file “{0}”?	移除下载的文件“{0}”？
-Удалить сохранённый плейлист «{0}»?	Remove saved playlist “{0}”?	移除已保存的歌单“{0}”？
+Удалить с диска все скачанные треки плейлиста «{0}»?	Delete all tracks downloaded from “{0}” from disk?	从磁盘移除歌单“{0}”中全部已下载的曲目？
+Общие треки также исчезнут из офлайна других плейлистов.	Shared tracks will also become unavailable offline in other playlists.	其他歌单中的共用曲目也将无法离线播放。
+Удалить и общие треки	Delete shared tracks too	同时删除共用曲目
+Скачано треков · {0}	Downloaded tracks · {0}	已下载曲目 · {0}
+Скачано {0} из {1}	{0} of {1} downloaded	已下载 {0}/{1}
+Удалено файлов · {0}	Files deleted · {0}	已删除文件 · {0}
 Скачай трек или плейлист с музыкального сервера.	Download a track or playlist from your music server.	从音乐服务器下载曲目或歌单。
 Трек больше не найден на сервере.	The track is no longer available on the server.	服务器上已找不到此曲目。
 Не удалось скачать трек.	Could not download the track.	无法下载曲目。

@@ -207,7 +207,12 @@ internal fun SettingsPage(
                                 Column(Modifier.weight(1f)) {
                                     Text(state.serverLabel ?: tr("Navidrome / Subsonic и Jellyfin"))
                                     Text(
-                                        if (state.serverLabel == null) tr("Подключи свою серверную медиатеку") else tr("Серверная медиатека подключена"),
+                                        when {
+                                            state.serverBusy -> tr("Синхронизация…")
+                                            state.serverSyncError != null -> state.serverSyncError
+                                            state.serverLabel == null -> tr("Подключи свою серверную медиатеку")
+                                            else -> tr("Серверная медиатека подключена")
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -215,15 +220,19 @@ internal fun SettingsPage(
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!state.serverBusy) {
-                                    if (state.serverLabel == null) {
+                                    if (state.serverNeedsLogin) {
+                                        Pill(tr("Войти снова"), false, compact = true) { serverDialog = true }
+                                    } else if (state.serverLabel == null) {
                                         Pill(tr("Подключить"), false, compact = true) { serverDialog = true }
                                         if (state.navidromeRemembered) Pill(tr("Повторить"), false, compact = true) { model.restoreNavidrome() }
                                     } else {
-                                        Pill(tr("Обновить"), false, compact = true) { model.syncServer() }
+                                        Pill(tr("Синхронизировать"), false, compact = true) { model.syncServer() }
                                     }
-                                    if (state.serverLabel != null || state.navidromeRemembered) {
-                                        Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
-                                    }
+                                } else {
+                                    Pill(tr("Отменить синхронизацию"), false, compact = true) { model.cancelServerSync() }
+                                }
+                                if (state.serverLabel != null || state.navidromeRemembered) {
+                                    Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
                                 }
                             }
                         }
@@ -298,7 +307,9 @@ internal fun SettingsPage(
             dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text(tr("Отмена")) } },
         )
     }
-    if (serverDialog) ServerDialog(model) { serverDialog = false }
+    if (serverDialog) ServerDialog(model, if (state.serverNeedsLogin) ServerKind.JELLYFIN else ServerKind.SUBSONIC) {
+        serverDialog = false
+    }
 }
 @Composable
 private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
@@ -906,8 +917,8 @@ internal fun SettingsSwitch(title: String, body: String, checked: Boolean, chang
 }
 
 @Composable
-private fun ServerDialog(model: PlayerModel, dismiss: () -> Unit) {
-    var kind by remember { mutableStateOf(ServerKind.SUBSONIC) }
+private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(initialKind) }
     var address by remember { mutableStateOf("") }
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

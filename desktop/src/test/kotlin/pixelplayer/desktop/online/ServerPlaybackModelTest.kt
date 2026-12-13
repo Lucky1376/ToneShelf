@@ -1,0 +1,114 @@
+package pixelplayer.desktop.online
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.i18n.tr
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
+
+class ServerPlaybackModelTest {
+    @Test
+    fun serverFavoriteAndPlaylistSurviveReconnectAndUseDownloadedFileOffline() {
+        val directory = Files.createTempDirectory("toneshelf-playback-integration-").toRealPath()
+        val audio = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use {
+                AudioSystem.write(it, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.use {
+                when (it.requestURI.path) {
+                    "/Users/AuthenticateByName" -> it.respond("""{"AccessToken":"fixture-token","User":{"Id":"listener"}}""")
+                    "/Items" -> it.respond("""
+                        {"TotalRecordCount":2,"Items":[
+                          {"Id":"saved","Name":"Saved","Container":"wav","RunTimeTicks":10000000},
+                          {"Id":"stream","Name":"Stream only","Container":"wav","RunTimeTicks":10000000}
+                        ]}
+                    """.trimIndent())
+                    "/Items/saved/Download" -> {
+                        it.responseHeaders.set("Content-Type", "audio/wav")
+                        it.sendResponseHeaders(200, audio.size.toLong())
+                        it.responseBody.write(audio)
+                    }
+                    else -> it.sendResponseHeaders(404, -1)
+                }
+            }
+        }
+        server.start()
+        try {
+            runBlocking {
+                withContext(Dispatchers.Swing) {
+                    PlayerModel(directory.resolve("profile")).use { model ->
+                        val base = "http://127.0.0.1:${server.address.port}"
+                        val folder = Files.createDirectory(directory.resolve("downloads"))
+                        withTimeout(10_000) { model.startupReady.first { it } }
+                        model.connectServer(ServerKind.JELLYFIN, base, "listener", "fixture-password")
+                        val original = withTimeout(10_000) { model.state.first { it.serverTracks.size == 2 && !it.serverBusy } }
+                        val saved = original.serverTracks.first()
+                        model.toggleFavorite(saved)
+                        withTimeout(10_000) { model.state.first { it.favoriteTracks.singleOrNull()?.path == saved.path } }
+                        model.createPlaylist("Fixture", original.serverTracks.map { it.path })
+                        val id = withTimeout(10_000) { model.state.first { it.playlistTracks.size == 2 } }.playlists.single().id
+                        model.setServerDownloadFolder(folder)
+                        withTimeout(10_000) { model.state.first { it.offlineFolder != null } }
+                        model.download(saved)
+                        val local = withTimeout(10_000) {
+                            model.state.first { it.offlineFiles.size == 1 && it.tracks.isNotEmpty() && it.offlineTransfers.isEmpty() }
+                        }.offlineFiles.single().track
+
+                        val exported = directory.resolve("fixture.m3u8")
+                        model.exportPlaylist(id, exported)
+                        withTimeout(10_000) { model.state.first { it.notice == tr("Плейлист сохранён · пропущено: {0}", 1) } }
+                        assertEquals(listOf(exported.parent.relativize(java.nio.file.Path.of(local.path)).toString()),
+                            Files.readAllLines(exported).filterNot { it.startsWith('#') })
+
+                        model.disconnectServer()
+                        val disconnected = withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        assertEquals(listOf(local.path), model.tracksInPlaylist(id).map { it.path })
+                        assertTrue(local.path in disconnected.favorites)
+
+                        model.connectServer(ServerKind.JELLYFIN, base, "listener", "fixture-password")
+                        val reconnected = withTimeout(10_000) { model.state.first { !it.serverBusy && it.serverTracks.size == 2 } }
+                        val currentSource = reconnected.serverTracks.first()
+                        assertNotEquals(saved.path, currentSource.path)
+                        val favorites = withTimeout(10_000) { model.state.first { currentSource.path in it.favorites } }
+                        assertEquals(listOf(local.path), favorites.favoriteTracks.map { it.path })
+                        model.toggleFavorite(local)
+                        withTimeout(10_000) { model.state.first { it.favoriteTracks.isEmpty() } }
+                        assertFalse(currentSource.path in model.state.value.favorites)
+                    }
+                }
+            }
+        } finally {
+            server.stop(0)
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun HttpExchange.respond(json: String) {
+        val bytes = json.toByteArray()
+        responseHeaders.set("Content-Type", "application/json")
+        sendResponseHeaders(200, bytes.size.toLong())
+        responseBody.write(bytes)
+    }
+}

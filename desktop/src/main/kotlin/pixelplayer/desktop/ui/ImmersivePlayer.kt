@@ -96,6 +96,7 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(shown.track.displayArtist(), style = MaterialTheme.typography.titleLarge,
                                     color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (shown.track.path in state.downloadedPaths) DownloadedBadge()
                             }
                         }
                         PlayerDownloadAction(state, model)

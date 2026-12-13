@@ -242,7 +242,12 @@ internal fun PixelPlayerApp(
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
                     Header(
                         page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
-                        state.busy, state.serverBusy, state.serverSyncError, model::retryServerSync, logo, onMinimizeToTray,
+                        state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
+                            if (state.serverNeedsLogin) {
+                                selectPage(Page.Settings)
+                                settingsStart = SettingsSection.LIBRARY
+                            } else model.retryServerSync()
+                        }, logo, onMinimizeToTray,
                     )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
@@ -420,6 +425,7 @@ private fun Header(
     busy: Boolean,
     serverBusy: Boolean,
     serverError: String?,
+    serverNeedsLogin: Boolean,
     retryServer: () -> Unit,
     logo: Painter?,
     onMinimizeToTray: (() -> Unit)?,
@@ -475,7 +481,7 @@ private fun Header(
                     )
                 }
             } else if (serverError != null) {
-                val retryLabel = tr("Повторить обновление серверной медиатеки")
+                val retryLabel = tr(if (serverNeedsLogin) "Войти снова" else "Повторить обновление серверной медиатеки")
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
                     tooltip = { PlainTooltip { Text("$serverError $retryLabel") } },

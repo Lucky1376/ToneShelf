@@ -78,4 +78,24 @@ class PlaybackQueueTest {
         assertEquals(listOf("F", "G", "H"), queue.upcoming)
         assertEquals("F", queue.advance())
     }
+
+    @Test
+    fun serverDisconnectKeepsLocalOccurrencesAndTheirOrder() {
+        val queue = PlaybackQueue<String>()
+        queue.start("remote/A", listOf("remote/A", "local/B", "remote/A", "remote/C"), occurrence = 0)
+        val retainedIds = queue.entries.take(2).map { it.id }
+        queue.remap { path ->
+            when (path) {
+                "remote/A" -> "local/A"
+                "remote/C" -> null
+                else -> path
+            }
+        }
+
+        assertEquals("local/A", queue.current)
+        assertEquals(listOf("local/B", "local/A"), queue.upcoming)
+        assertEquals(retainedIds, queue.entries.map { it.id })
+        assertEquals("local/B", queue.advance())
+        assertEquals("local/A", queue.back())
+    }
 }

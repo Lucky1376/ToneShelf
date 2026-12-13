@@ -353,7 +353,15 @@ internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
         else -> PlayerDownloadStatus.Button(enabled = true, label = tr("Скачать"))
     }
     key(track.path) {
-        PlayerDownloadControl(status) { model.download(track) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayerDownloadControl(status) { model.download(track) }
+            if (track.path in state.queuedStandaloneDownloadPaths && transfer?.failure == null && status != null) {
+                val label = tr("Отменить загрузку")
+                DownloadTooltip(label) {
+                    ToolIcon(Glyph.Close, label, Modifier.size(36.dp), onClick = { model.cancelStandaloneDownload(key) })
+                }
+            }
+        }
     }
 }
 

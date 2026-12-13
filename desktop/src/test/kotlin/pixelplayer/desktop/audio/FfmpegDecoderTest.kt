@@ -181,6 +181,52 @@ class FfmpegDecoderTest {
     }
 
     @Test
+    fun `server playback resumes from a local copy downloaded during the stream`() {
+        val second = PCM_RATE * PCM_FRAME_BYTES
+        val pcm = ByteArray(second * 2)
+        for (index in 0 until pcm.size step 2) putSample(pcm, index, 1000 + index / second * 200)
+        val short = wav(pcm.copyOf(second * 3 / 4))
+        val local = Files.createTempFile("toneshelf-recovery-", ".wav")
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/track") { exchange ->
+            exchange.use {
+                requests.incrementAndGet()
+                it.responseHeaders.set("Content-Type", "audio/wav")
+                it.sendResponseHeaders(200, 0)
+                it.responseBody.write(short)
+            }
+        }
+        server.start()
+        try {
+            val source = "http://127.0.0.1:${server.address.port}/track"
+            val decoder = FfmpegDecoder(serverDurationMs = { 2_000 }) {
+                local.toString().takeIf { Files.size(local) > 0 } ?: it
+            }
+            DecodeResources().use { resources ->
+                decoder.open(source, 0, resources).use { stream ->
+                    val samples = ByteArray(PCM_CHUNK_BYTES)
+                    val decoded = ByteArrayOutputStream()
+                    val initial = stream.read(samples, samples.size)
+                    assertTrue(initial > 0)
+                    decoded.write(samples, 0, initial)
+                    Files.write(local, wav(pcm))
+                    while (true) {
+                        val count = stream.read(samples, samples.size)
+                        if (count == 0) break
+                        decoded.write(samples, 0, count)
+                    }
+                    assertContentEquals(pcm, decoded.toByteArray())
+                }
+            }
+            assertEquals(1, requests.get())
+        } finally {
+            server.stop(0)
+            deleteFixture(local)
+        }
+    }
+
+    @Test
     fun `removing embedded lyrics works while Windows FFmpeg holds the FLAC`() {
         if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
         val directory = Files.createTempDirectory("pixelplayer-audio-")

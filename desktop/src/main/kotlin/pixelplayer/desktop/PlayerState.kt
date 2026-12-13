@@ -19,6 +19,7 @@ data class PlayerState(
     val tracks: List<Track> = emptyList(),
     val folders: List<String> = emptyList(),
     val favorites: Set<String> = emptySet(),
+    val favoriteTracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val selectedPlaylist: Long? = null,
     val playlistTracks: List<Track> = emptyList(),
@@ -43,13 +44,17 @@ data class PlayerState(
     val serverLabel: String? = null,
     val serverBusy: Boolean = false,
     val serverSyncError: String? = null,
+    val serverNeedsLogin: Boolean = false,
     val offlineFiles: List<OfflineFile> = emptyList(),
     val offlinePlaylists: List<OfflinePlaylist> = emptyList(),
     val offlineTransfers: List<OfflineTransfer> = emptyList(),
+    val downloadsByPlaylist: Map<String, Set<String>> = emptyMap(),
     val offlineFolder: String? = null,
     val offlineAutoDownloadFavorites: Boolean = false,
     val downloadedPaths: Set<String> = emptySet(),
+    val downloadedServerKeys: Set<String> = emptySet(),
     val queuedDownloadPaths: Set<String> = emptySet(),
+    val queuedStandaloneDownloadPaths: Set<String> = emptySet(),
     val offlineCatalogDownload: pixelplayer.desktop.online.OfflineCatalogDownload? = null,
     val autoDownloadPlaylists: Set<String> = emptySet(),
     val navidromeRemembered: Boolean = false,
@@ -94,7 +99,10 @@ data class PlayerState(
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
 }
 
-data class ServerPlaylist(val id: String, val name: String, val tracks: List<Track>, val offlineId: String, val downloadKeys: List<String>)
+data class ServerPlaylist(
+    val id: String, val name: String, val tracks: List<Track>, val offlineId: String, val downloadKeys: List<String>,
+    val unresolvedCount: Int = 0,
+)
 
 data class SongFileInfo(
     val codec: String,
