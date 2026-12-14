@@ -97,13 +97,14 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
                 DownloadLocationRow(
                     tr("Музыкальный сервер"), tr("Треки и плейлисты, скачанные с Navidrome или Jellyfin."),
                     state.offlineFolder, true,
+                    supportingText = tr("В выбранной папке создаётся подпапка ToneShelf-Offline."),
                 ) { model.setServerDownloadFolder(it) }
                 HorizontalDivider(color = colors.outlineVariant)
                 DownloadLocationRow("Soulseek", tr("Файлы, скачанные из поиска Soulseek."),
-                    state.soulseekDownloadFolder, soulseek == null, model::setSoulseekDownloadFolder)
+                    state.soulseekDownloadFolder, soulseek == null, change = model::setSoulseekDownloadFolder)
                 HorizontalDivider(color = colors.outlineVariant)
                 DownloadLocationRow("JioSaavn", tr("Треки, скачанные из поиска JioSaavn."),
-                    state.jioSaavnDownloadFolder, jioSaavn == null, model::setJioSaavnDownloadFolder)
+                    state.jioSaavnDownloadFolder, jioSaavn == null, change = model::setJioSaavnDownloadFolder)
             }
         }
         item {
@@ -148,7 +149,14 @@ private fun AutomaticPlaylistDownloads(state: PlayerState, model: PlayerModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DownloadLocationRow(source: String, hint: String, folder: String?, enabled: Boolean, change: (Path?) -> Unit) {
+private fun DownloadLocationRow(
+    source: String,
+    hint: String,
+    folder: String?,
+    enabled: Boolean,
+    supportingText: String? = null,
+    change: (Path?) -> Unit,
+) {
     val tooltip = rememberTooltipState()
     val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -170,6 +178,13 @@ private fun DownloadLocationRow(source: String, hint: String, folder: String?, e
                 }
                 Text(folder ?: tr("Выбрать папку"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (supportingText != null) {
+                    Text(
+                        supportingText, Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             PixelIcon(Glyph.Forward, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
