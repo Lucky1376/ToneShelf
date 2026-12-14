@@ -337,7 +337,8 @@ private fun collectPaths(
     for (node in group) {
         when (node) {
             is VectorGroup -> collectPaths(node, matrix, out)
-            is VectorPath -> out += node.pathData.toPath().asAndroidPath().apply { transform(matrix) }
+            is VectorPath -> out += node.pathData.toPath().apply { fillType = node.pathFillType }
+                .asAndroidPath().apply { transform(matrix) }
         }
     }
 }

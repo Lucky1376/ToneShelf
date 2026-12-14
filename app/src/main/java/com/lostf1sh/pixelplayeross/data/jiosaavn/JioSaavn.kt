@@ -13,6 +13,7 @@ import com.lostf1sh.pixelplayeross.data.stream.CloudStreamProxy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -34,7 +35,7 @@ internal data class JioRoute(
     val endpoint: String = "",
     val username: String = "",
     val password: String = "",
-    val useWithVpn: Boolean = false,
+    val bypassWithVpn: Boolean = true,
 )
 
 internal data class JioTrack(
@@ -46,7 +47,7 @@ internal data class JioTrack(
     val media: HttpUrl,
     val artwork: HttpUrl?,
 ) {
-    fun asSong(): Song {
+    fun asSong(artworkUri: String? = null): Song {
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(media.toString().encodeToByteArray())
         val uri = "jiosaavn://stream/$token"
         return Song.emptySong().copy(
@@ -58,6 +59,7 @@ internal data class JioTrack(
             path = uri,
             contentUriString = uri,
             mimeType = "audio/mp4",
+            albumArtUriString = artworkUri,
         )
     }
 }
@@ -67,6 +69,7 @@ internal data class JioTrack(
 class JioSaavn @Inject constructor(
     @ApplicationContext private val context: Context,
     baseClient: OkHttpClient,
+    private val downloadFolders: com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadFolders,
 ) {
     private val direct = baseClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
     private val preferences by lazy {
@@ -83,7 +86,7 @@ class JioSaavn @Inject constructor(
             preferences.getString("endpoint", "").orEmpty(),
             preferences.getString("username", "").orEmpty(),
             preferences.getString("password", "").orEmpty(),
-            preferences.getBoolean("with_vpn", false),
+            preferences.getBoolean("bypass_with_vpn", !preferences.getBoolean("with_vpn", false)),
         )
     }
 
@@ -100,7 +103,7 @@ class JioSaavn @Inject constructor(
         check(preferences.edit().putString("endpoint", endpoint)
             .putString("username", user.takeIf { endpoint.isNotEmpty() }.orEmpty())
             .putString("password", route.password.takeIf { endpoint.isNotEmpty() }.orEmpty())
-            .putBoolean("with_vpn", route.useWithVpn).commit())
+            .putBoolean("bypass_with_vpn", route.bypassWithVpn).remove("with_vpn").commit())
     }
 
     internal suspend fun client(): OkHttpClient {
@@ -109,7 +112,7 @@ class JioSaavn @Inject constructor(
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val onVpn = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        if (onVpn && !route.useWithVpn) return direct
+        if (onVpn && route.bypassWithVpn) return direct
         return getProxyClient(route, endpoint)
     }
 
@@ -143,7 +146,44 @@ class JioSaavn @Inject constructor(
         return alternative
     }
 
-    internal suspend fun artwork(track: JioTrack): ByteArray? = withContext(Dispatchers.IO) {
+    private val artworkMutex = kotlinx.coroutines.sync.Mutex()
+
+    internal suspend fun artworkUri(track: JioTrack): String? = withContext(Dispatchers.IO) {
+        val item = artworkFile(track) ?: return@withContext null
+        val directory = checkNotNull(item.parentFile).apply { mkdirs() }
+        if (!item.isFile) {
+            val bytes = artwork(track) ?: return@withContext null
+            artworkMutex.withLock {
+                if (!item.isFile) {
+                    val partial = java.io.File.createTempFile("cover-", ".part", directory)
+                    try {
+                        partial.writeBytes(bytes)
+                        check(partial.renameTo(item))
+                    } finally {
+                        partial.delete()
+                    }
+                    val stale = directory.listFiles().orEmpty().filter { it.extension == "jpg" && it != item }
+                        .sortedByDescending { it.lastModified() }.drop(159)
+                    stale.forEach { it.delete() }
+                }
+            }
+        }
+        item.setLastModified(System.currentTimeMillis())
+        artworkReference(track)
+    }
+
+    internal fun artworkReference(track: JioTrack): String? = artworkFile(track)?.let { image ->
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", image).toString()
+    }
+
+    private fun artworkFile(track: JioTrack): java.io.File? {
+        val artwork = track.artwork ?: return null
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(artwork.toString().encodeToByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return java.io.File(context.cacheDir, "jiosaavn-artwork/$key.jpg")
+    }
+
+    private suspend fun artwork(track: JioTrack): ByteArray? = withContext(Dispatchers.IO) {
         val artwork = track.artwork ?: return@withContext null
         client().newCall(Request.Builder().url(artwork).build()).execute().use { response ->
             if (!response.isSuccessful || response.body.contentType()?.type != "image") return@use null
@@ -187,6 +227,23 @@ class JioSaavn @Inject constructor(
             val source = response.body.source()
             val header = source.readByteArray(12)
             if (header.decodeToString(4, 8) != "ftyp") throw IOException("Invalid MP4 track")
+            downloadFolders.writeIfSelected(
+                com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource.JIOSAAVN, filename, "audio/mp4"
+            ) { output ->
+                output.write(header)
+                var size = header.size.toLong()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    ensureActive()
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    size += count
+                    if (size > limit) throw IOException("The track exceeded its size limit")
+                    output.write(buffer, 0, count)
+                }
+                if (length >= 0L && length != size) throw IOException("Incomplete download")
+            }.takeIf { it }?.let { return@withContext }
+
             val item = resolver.insert(collection, values) ?: throw IOException("Cannot create download")
             try {
                 (resolver.openOutputStream(item) ?: throw IOException("Cannot write download")).use { out ->

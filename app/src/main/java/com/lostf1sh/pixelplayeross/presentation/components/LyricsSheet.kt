@@ -353,9 +353,9 @@ fun LyricsSheet(
     val showLyricsTranslation by showLyricsTranslationFlow.collectAsStateWithLifecycle(initialValue = true)
 
     val showLyricsRomanizationFlow = remember(context) {
-        context.dataStore.data.map { it[booleanPreferencesKey("show_lyrics_romanization")] ?: true }
+        context.dataStore.data.map { it[booleanPreferencesKey("show_lyrics_romanization")] ?: false }
     }
-    val showLyricsRomanization by showLyricsRomanizationFlow.collectAsStateWithLifecycle(initialValue = true)
+    val showLyricsRomanization by showLyricsRomanizationFlow.collectAsStateWithLifecycle(initialValue = false)
 
     val useAnimatedLyricsFlow = remember(context) {
         context.dataStore.data.map { it[booleanPreferencesKey("use_animated_lyrics")] ?: false }
@@ -919,7 +919,7 @@ fun LyricsSheet(
                                         romanization = plainLyricsRomanization?.getOrNull(index),
                                         lyricsAlignment = lyricsAlignment,
                                         showTranslation = if (hasTranslatedLyrics) showLyricsTranslation else true,
-                                        showRomanization = if (hasRomanizedLyrics) showLyricsRomanization else true,
+                                        showRomanization = showLyricsRomanization,
                                         modifier = Modifier.fillMaxWidth(),
                                         onLongClick = {
                                             copyLyricsToClipboard(

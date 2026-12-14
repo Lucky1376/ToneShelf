@@ -121,6 +121,7 @@ fun MixComposerSheet(
     onUseForToday: () -> Unit,
     /** Rows of suggestions built from the library and habits (see MixSuggestionEngine). */
     suggestions: List<List<MixSuggestion>> = emptyList(),
+    useAi: Boolean = false,
 ) {
     var request by rememberSaveable(isDailyMix) { mutableStateOf("") }
     var selectedCount by rememberSaveable(isDailyMix) { mutableStateOf<Int?>(null) }
@@ -150,7 +151,12 @@ fun MixComposerSheet(
     )
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * .94f
     val page = when { preview != null -> MixComposerPage.Preview; refining -> MixComposerPage.Refine; else -> MixComposerPage.Request }
-    val composerTitle = stringResource(if (isDailyMix) R.string.mix_tune_today else R.string.mix_title)
+    val composerTitle = stringResource(when {
+        useAi && isDailyMix -> R.string.toneshelf_ai_daily
+        useAi -> R.string.toneshelf_ai_playlist
+        isDailyMix -> R.string.mix_tune_today
+        else -> R.string.mix_title
+    })
     val requestScroll = rememberScrollState()
     val refineScroll = rememberScrollState()
     val stage = remember { NeuralMixStage() }

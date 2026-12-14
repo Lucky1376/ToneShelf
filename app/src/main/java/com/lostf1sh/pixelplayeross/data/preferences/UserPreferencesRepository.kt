@@ -248,6 +248,8 @@ constructor(
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
         val ARTIST_IMAGE_SOURCE = stringPreferencesKey("artist_image_source")
+        val ONLINE_LYRICS_PROVIDERS = stringSetPreferencesKey("online_lyrics_providers")
+        val SHOW_LYRICS_ROMANIZATION = booleanPreferencesKey("show_lyrics_romanization")
         val ONLINE_LYRICS_PROVIDER = stringPreferencesKey("online_lyrics_provider")
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
@@ -732,14 +734,27 @@ constructor(
         }
     }
 
-    val onlineLyricsProviderFlow: Flow<LyricsProvider> =
-        dataStore.data.map { preferences ->
-            val selected = preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDER]
-            LyricsProvider.entries.firstOrNull { it.name == selected } ?: LyricsProvider.LRCLIB
-        }.distinctUntilChanged()
+    val onlineLyricsProvidersFlow: Flow<Set<LyricsProvider>> = dataStore.data.map { preferences ->
+        val names = preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDERS]
+            ?: setOf(preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDER] ?: LyricsProvider.LRCLIB.name)
+        LyricsProvider.entries.filterTo(linkedSetOf()) { it.name in names }
+    }.distinctUntilChanged()
 
-    suspend fun setOnlineLyricsProvider(provider: LyricsProvider) {
-        dataStore.edit { it[PreferencesKeys.ONLINE_LYRICS_PROVIDER] = provider.name }
+    suspend fun setOnlineLyricsProviderEnabled(provider: LyricsProvider, enabled: Boolean) {
+        dataStore.edit { preferences ->
+            val previous = preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDERS]
+                ?: setOf(preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDER] ?: LyricsProvider.LRCLIB.name)
+            preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDERS] =
+                if (enabled) previous + provider.name else previous - provider.name
+        }
+    }
+
+    val showLyricsRomanizationFlow: Flow<Boolean> = dataStore.data.map {
+        it[PreferencesKeys.SHOW_LYRICS_ROMANIZATION] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setShowLyricsRomanization(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.SHOW_LYRICS_ROMANIZATION] = enabled }
     }
 
     val externalLyricsEnabledFlow: Flow<Boolean> =

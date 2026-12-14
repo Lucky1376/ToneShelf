@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.collections.immutable.toImmutableList
@@ -230,7 +231,8 @@ class LyricsStateHolder @Inject constructor(
                 }
             }
 
-            if (forcePickResults) {
+            val severalProviders = userPreferencesRepository.onlineLyricsProvidersFlow.first().size > 1
+            if (forcePickResults || severalProviders) {
                 musicRepository.searchRemoteLyrics(song)
                     .onSuccess { (query, results) ->
                         _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList())

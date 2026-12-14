@@ -10,6 +10,8 @@ sealed class Screen(val route: String) {
     object Search : Screen("search")
     object Library : Screen("library")
     object Settings : Screen("settings")
+    object AiSettings : Screen("toneshelf_ai_settings")
+    object OnlineServices : Screen("toneshelf_online_services")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =
             if (highlightKey != null) "settings_accounts?highlightKey=$highlightKey" else "settings_accounts"

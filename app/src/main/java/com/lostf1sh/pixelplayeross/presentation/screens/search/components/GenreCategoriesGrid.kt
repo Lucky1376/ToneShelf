@@ -3,6 +3,19 @@ package com.lostf1sh.pixelplayeross.presentation.screens.search.components
 import com.lostf1sh.pixelplayeross.ui.theme.withInterfaceFont
 
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import com.lostf1sh.pixelplayeross.data.preferences.dataStore
+import com.lostf1sh.pixelplayeross.utils.GenreParser
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -92,6 +105,20 @@ fun GenreCategoriesGrid(
     contentPadding: PaddingValues? = null,
     gridState: LazyGridState = rememberLazyGridState()
 ) {
+    val settings = LocalContext.current.dataStore
+    val scope = rememberCoroutineScope()
+    val key = remember { booleanPreferencesKey("toneshelf_genre_tiles") }
+    val useToneShelf by remember(settings, key) { settings.data.map { it[key] ?: true } }
+        .collectAsStateWithLifecycle(initialValue = true)
+    val songs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
+    val covers = remember(songs, useToneShelf) {
+        if (useToneShelf) buildMap {
+            songs.forEach { song ->
+                val art = song.albumArtUriString?.takeIf(String::isNotBlank) ?: return@forEach
+                GenreParser.split(song.genre).forEach { name -> putIfAbsent(GenreParser.key(name), art) }
+            }
+        } else emptyMap()
+    }
     if (genres.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize().padding(16.dp),
@@ -177,6 +204,14 @@ fun GenreCategoriesGrid(
                 }
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = useToneShelf, onClick = { scope.launch { settings.edit { it[key] = true } } },
+                    label = { Text("ToneShelf") })
+                FilterChip(selected = !useToneShelf, onClick = { scope.launch { settings.edit { it[key] = false } } },
+                    label = { Text("PixelPlayerOSS") })
+            }
+        }
         items(genres, key = { it.id }) { genre ->
             GenreCard(
                 genre = genre,
@@ -188,7 +223,9 @@ fun GenreCategoriesGrid(
                 selectionIndex = getSelectionIndex(genre.id),
                 onLongPress = { onGenreLongPress(genre) },
                 onSelectionToggle = { onGenreSelectionToggle(genre) },
-                showSongCount = showSongCount
+                showSongCount = showSongCount,
+                useToneShelf = useToneShelf,
+                cover = covers[GenreParser.key(genre.name)],
             )
         }
     }
@@ -205,7 +242,9 @@ private fun GenreCard(
     selectionIndex: Int?,
     onLongPress: () -> Unit,
     onSelectionToggle: () -> Unit,
-    showSongCount: Boolean
+    showSongCount: Boolean,
+    useToneShelf: Boolean,
+    cover: String?,
 ) {
     val isDark = LocalPixelPlayerDarkTheme.current
     val themeColor = remember(genre, isDark) {
@@ -230,7 +269,9 @@ private fun GenreCard(
         label = "genreCardSelectionBorder"
     )
 
-    val cardModifier = if (isGridView) {
+    val cardModifier = if (useToneShelf) {
+        Modifier.fillMaxWidth().height(116.dp)
+    } else if (isGridView) {
         Modifier.aspectRatio(1.2f)
     } else {
         Modifier.fillMaxWidth().height(100.dp)
@@ -263,68 +304,112 @@ private fun GenreCard(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(20.dp))
-                .background(backgroundColor)
+                .then(
+                    if (useToneShelf) Modifier.background(Brush.horizontalGradient(listOf(
+                        backgroundColor, lerp(backgroundColor, MaterialTheme.colorScheme.tertiaryContainer, 0.6f)
+                    ))) else Modifier.background(backgroundColor)
+                )
         ) {
-            val titleStartPadding = 14.dp
-            val titleEndPadding = if (isGridView) 14.dp else 96.dp
-            val titlePresentation = remember(
-                genre.id,
-                genre.name,
-                isGridView,
-            ) {
-                GenreTypography.resolveTitlePresentationFast(
-                    genreId = genre.id,
-                    genreName = genre.name,
-                    isGridView = isGridView,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(90.dp) 
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 16.dp, y = 16.dp) 
-            ) {
+            if (useToneShelf) {
+                val illustration = cover ?: GenreIconProvider.getGenreImageResource(genre.name, customIcons)
                 SmartImage(
-                    model = GenreIconProvider.getGenreImageResource(genre.name, customIcons),
-                    contentDescription = stringResource(R.string.cd_genre_illustration),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(0.55f),
-                    colorFilter = ColorFilter.tint(onBackgroundColor),
-                    contentScale = ContentScale.Crop
+                    model = illustration,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 11.dp)
+                        .rotate(14f).size(if (isGridView) 68.dp else 90.dp).clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, onBackgroundColor.copy(alpha = 0.20f), RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop,
                 )
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .padding(start = titleStartPadding, top = 14.dp, end = titleEndPadding),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                // Shrinks within bounds and wraps between words to fit the tile; ellipsizes
-                // only when the name still does not fit at the smallest size.
-                Text(
-                    text = titlePresentation.text,
-                    style = titlePresentation.style.withInterfaceFont(),
-                    color = onBackgroundColor,
-                    autoSize = titlePresentation.autoSize,
-                    maxLines = titlePresentation.maxLines,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (showSongCount && genre.songCount > 0) {
-                    Text(
-                        text = formatSongCount(genre.songCount),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = onBackgroundColor.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp)
+                val typography = remember(isGridView) {
+                    GenreTitleAutoSize(
+                        maxFontSizeSp = if (isGridView) 21f else 25f,
+                        minFontSizeSp = 13f,
+                        singleLineMinFontSizeSp = 17f,
                     )
                 }
+                Column(
+                    Modifier.align(Alignment.TopStart).fillMaxWidth()
+                        .padding(start = 14.dp, top = 14.dp, end = if (isGridView) 12.dp else 104.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = genre.name,
+                        style = MaterialTheme.typography.titleLarge.withInterfaceFont(),
+                        color = onBackgroundColor,
+                        autoSize = typography,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = formatSongCount(genre.songCount),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onBackgroundColor.copy(alpha = .8f),
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                val titleStartPadding = 14.dp
+                val titleEndPadding = if (isGridView) 14.dp else 96.dp
+                val titlePresentation = remember(
+                    genre.id,
+                    genre.name,
+                    isGridView,
+                ) {
+                    GenreTypography.resolveTitlePresentationFast(
+                        genreId = genre.id,
+                        genreName = genre.name,
+                        isGridView = isGridView,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(90.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 16.dp, y = 16.dp)
+                ) {
+                    SmartImage(
+                        model = GenreIconProvider.getGenreImageResource(genre.name, customIcons),
+                        contentDescription = stringResource(R.string.cd_genre_illustration),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.55f),
+                        colorFilter = ColorFilter.tint(onBackgroundColor),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(start = titleStartPadding, top = 14.dp, end = titleEndPadding),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    // Shrinks within bounds and wraps between words to fit the tile; ellipsizes
+                    // only when the name still does not fit at the smallest size.
+                    Text(
+                        text = titlePresentation.text,
+                        style = titlePresentation.style.withInterfaceFont(),
+                        color = onBackgroundColor,
+                        autoSize = titlePresentation.autoSize,
+                        maxLines = titlePresentation.maxLines,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (showSongCount && genre.songCount > 0) {
+                        Text(
+                            text = formatSongCount(genre.songCount),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = onBackgroundColor.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
             }
 
             if (isSelected) {

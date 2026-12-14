@@ -447,11 +447,17 @@ class LyricsRepositoryImpl @Inject constructor(
      * Fetches lyrics from LRCLIB API with rate limiting (matching Rhythm)
      */
     private suspend fun fetchLyricsFromAPI(song: Song): Lyrics? = withContext(Dispatchers.IO) {
-        val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
-        if (provider != LyricsProvider.LRCLIB) {
-            val matches = onlineProviders.search(provider, song.title, song.displayArtist)
-            return@withContext rankedProviderResults(song, matches, RemoteLyricsMatchMode.AUTOMATIC)
-                .firstOrNull()?.lyrics
+        val selected = userPreferencesRepository.onlineLyricsProvidersFlow.first()
+        if (selected.isEmpty()) return@withContext null
+        if (selected != setOf(LyricsProvider.LRCLIB)) {
+            return@withContext collectProviderResults(song.title, selected) { provider ->
+                if (provider == LyricsProvider.LRCLIB) {
+                    searchLrcLibSong(song).getOrElse { throw it }.second
+                } else {
+                    val matches = onlineProviders.search(provider, song.title, song.displayArtist)
+                    rankedProviderResults(song, matches, RemoteLyricsMatchMode.AUTOMATIC)
+                }
+            }.getOrNull()?.second?.firstOrNull()?.lyrics
         }
         val cachedJson = loadLocalLyricsJson(song)
         if (cachedJson != null) {
@@ -1270,6 +1276,21 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchRemote(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+        if (!isExternalLyricsEnabled()) {
+            return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
+        }
+        val providers = userPreferencesRepository.onlineLyricsProvidersFlow.first()
+        collectProviderResults("${song.title} ${song.displayArtist}", providers) { provider ->
+            if (provider == LyricsProvider.LRCLIB) {
+                searchLrcLibSong(song).getOrThrow().second
+            } else {
+                val matches = onlineProviders.search(provider, song.title.trim(), song.displayArtist.trim())
+                matches.mapNotNull(::parseOnlineResult)
+            }
+        }
+    }
+
+    private suspend fun searchLrcLibSong(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         try {
             if (!isExternalLyricsEnabled()) {
                 return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
@@ -1280,13 +1301,6 @@ class LyricsRepositoryImpl @Inject constructor(
             val combinedQuery = "${song.title} ${song.displayArtist}"
             val cleanTitle = song.title.trim()
             val cleanArtist = song.displayArtist.trim()
-            val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
-            if (provider != LyricsProvider.LRCLIB) {
-                val candidates = onlineProviders.search(provider, cleanTitle, cleanArtist)
-                val results = rankedProviderResults(song, candidates, RemoteLyricsMatchMode.CANDIDATE)
-                return@withContext onlineSearchResult(combinedQuery, results)
-            }
-
             val strategies = buildList {
                 add(RemoteSearchStrategy("query+artist") {
                     lrcLibApiService.searchLyrics(query = combinedQuery, artistName = cleanArtist)
@@ -1359,6 +1373,21 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchRemoteByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+        if (!isExternalLyricsEnabled()) {
+            return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
+        }
+        val providers = userPreferencesRepository.onlineLyricsProvidersFlow.first()
+        val query = listOf(title, artist.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        collectProviderResults(query, providers) { provider ->
+            if (provider == LyricsProvider.LRCLIB) {
+                searchLrcLibByQuery(title, artist).getOrThrow().second
+            } else {
+                onlineProviders.search(provider, title.trim(), artist.orEmpty().trim()).mapNotNull(::parseOnlineResult)
+            }
+        }
+    }
+
+    private suspend fun searchLrcLibByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         try {
             if (!isExternalLyricsEnabled()) {
                 return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
@@ -1370,12 +1399,6 @@ class LyricsRepositoryImpl @Inject constructor(
                 cleanTitle.takeIf { it.isNotBlank() },
                 cleanArtist
             ).joinToString(" ")
-
-            val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
-            if (provider != LyricsProvider.LRCLIB) {
-                return@withContext onlineSearchResult(query,
-                    onlineProviders.search(provider, cleanTitle, cleanArtist.orEmpty()).mapNotNull(::parseOnlineResult))
-            }
 
             LogUtils.d(this@LyricsRepositoryImpl, "Manual lyrics search: title=$title, artist=$artist")
 
@@ -1439,8 +1462,28 @@ class LyricsRepositoryImpl @Inject constructor(
         return LyricsSearchResult(response, parsed, raw).takeIf { parsed.isValid() }
     }
 
-    private fun onlineSearchResult(query: String, results: List<LyricsSearchResult>): Result<Pair<String, List<LyricsSearchResult>>> =
-        if (results.isEmpty()) Result.failure(NoLyricsFoundException(query)) else Result.success(query to results)
+    private suspend fun collectProviderResults(
+        query: String,
+        providers: Set<LyricsProvider>,
+        fetch: suspend (LyricsProvider) -> List<LyricsSearchResult>,
+    ): Result<Pair<String, List<LyricsSearchResult>>> = coroutineScope {
+        val batches = LyricsProvider.entries.filter { it in providers }.map { provider ->
+            async {
+                try {
+                    Result.success(fetch(provider).map { it.copy(provider = provider) })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+        }.awaitAll()
+        val results = batches.flatMap { it.getOrNull().orEmpty() }
+            .distinctBy { Triple(it.provider, it.record.id, it.rawLyrics) }
+        if (results.isNotEmpty()) return@coroutineScope Result.success(query to results)
+        val failure = batches.firstNotNullOfOrNull { it.exceptionOrNull()?.takeUnless { error -> error is NoLyricsFoundException } }
+        Result.failure(failure ?: NoLyricsFoundException(query))
+    }
 
     override suspend fun updateLyrics(songId: Long, lyricsContent: String): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this@LyricsRepositoryImpl, "Updating lyrics for songId: $songId")
@@ -1634,7 +1677,12 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 }
 
-data class LyricsSearchResult(val record: LrcLibResponse, val lyrics: Lyrics, val rawLyrics: String)
+data class LyricsSearchResult(
+    val record: LrcLibResponse,
+    val lyrics: Lyrics,
+    val rawLyrics: String,
+    val provider: LyricsProvider = LyricsProvider.LRCLIB,
+)
 
 data class NoLyricsFoundException(val query: String? = null) : Exception()
 

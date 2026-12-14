@@ -91,7 +91,8 @@ fun PlaylistCreationTypeDialog(
     visible: Boolean,
     onDismiss: () -> Unit,
     onManualSelected: () -> Unit,
-    onSmartMixSelected: () -> Unit
+    onSmartMixSelected: () -> Unit,
+    onAiSelected: () -> Unit,
 ) {
     if (!visible) return
 
@@ -159,7 +160,18 @@ fun PlaylistCreationTypeDialog(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
 
-                // Smart Mix runs offline, so it never needs setup first.
+                CreationModeCard(
+                    title = stringResource(R.string.toneshelf_ai_playlist),
+                    subtitle = stringResource(R.string.toneshelf_ai_playlist_summary),
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_smart_mix), contentDescription = null)
+                    },
+                    onClick = onAiSelected,
+                    enabled = true,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+
                 CreationModeCard(
                     title = stringResource(R.string.mix_title),
                     subtitle = stringResource(R.string.mix_library_subtitle),

@@ -19,7 +19,10 @@ internal class SoulseekAccount(val username: String = "", val password: String =
 
 @Suppress("DEPRECATION")
 @Singleton
-class Soulseek @Inject constructor(@ApplicationContext private val context: Context) {
+class Soulseek @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val downloadFolders: com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadFolders,
+) {
     private val client = SoulseekClient()
     private val preferences by lazy {
         EncryptedSharedPreferences.create(
@@ -62,6 +65,21 @@ class Soulseek @Inject constructor(@ApplicationContext private val context: Cont
             val extension = filename.substringAfterLast('.').lowercase()
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
                 ?.takeIf { it.startsWith("audio/") } ?: "audio/x-$extension"
+            val exported = downloadFolders.writeIfSelected(
+                com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource.SOULSEEK, filename, mime
+            ) { out ->
+                Files.newInputStream(file).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                    }
+                }
+            }
+            if (exported) return@withContext
+
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, filename)
                 put(MediaStore.Audio.Media.MIME_TYPE, mime)

@@ -60,7 +60,8 @@ internal fun List<OfflineDownload>.toCloudDownloadsUiState(): CloudDownloadsUiSt
 class CloudDownloadsViewModel @Inject constructor(
     private val repository: CloudOfflineRepository,
     private val musicRepository: MusicRepository,
-    private val exports: CloudDownloadExports
+    private val exports: CloudDownloadExports,
+    val onlineFolders: com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadFolders,
 ) : ViewModel() {
     val exportFolder = exports.folder
     private val _feedback = MutableSharedFlow<CloudDownloadFeedback>()
