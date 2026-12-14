@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sun.jna.Platform
 import java.awt.Frame
 import java.nio.file.Path
 import java.util.Locale
@@ -47,6 +48,7 @@ import pixelplayer.desktop.SettingsSection
 import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
@@ -67,12 +69,13 @@ private data class PageEntry(
 internal fun PixelPlayerApp(
     model: PlayerModel,
     updates: UpdateController,
-    onInstallerStarted: () -> Unit,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
+    onMinimizeToTray: (() -> Unit)? = null,
     onStartupPrepared: () -> Unit,
 ) {
     val state by model.state.collectAsState()
@@ -239,7 +242,12 @@ internal fun PixelPlayerApp(
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
                     Header(
                         page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
-                        state.busy, state.serverBusy, state.serverSyncError, model::retryServerSync, logo,
+                        state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
+                            if (state.serverNeedsLogin) {
+                                selectPage(Page.Settings)
+                                settingsStart = SettingsSection.LIBRARY
+                            } else model.retryServerSync()
+                        }, logo, onMinimizeToTray,
                     )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
@@ -331,7 +339,9 @@ internal fun PixelPlayerApp(
                     onDismissRequest = updates::dismissNotice,
                     icon = { PixelIcon(Glyph.Download, null) },
                     title = { Text(tr("Доступна версия {0}", release.version)) },
-                    text = { Text(tr("Открой обновления, чтобы посмотреть изменения и скачать установщик.")) },
+                    text = { Text(tr(if (updates.linuxFormat == null) {
+                        "Открой обновления, чтобы посмотреть изменения и скачать установщик."
+                    } else "Открой обновления, чтобы посмотреть изменения и скачать новую версию.")) },
                     confirmButton = {
                         FilledTonalButton(onClick = {
                             updates.dismissNotice()
@@ -415,8 +425,10 @@ private fun Header(
     busy: Boolean,
     serverBusy: Boolean,
     serverError: String?,
+    serverNeedsLogin: Boolean,
     retryServer: () -> Unit,
     logo: Painter?,
+    onMinimizeToTray: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
@@ -469,7 +481,7 @@ private fun Header(
                     )
                 }
             } else if (serverError != null) {
-                val retryLabel = tr("Повторить обновление серверной медиатеки")
+                val retryLabel = tr(if (serverNeedsLogin) "Войти снова" else "Повторить обновление серверной медиатеки")
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
                     tooltip = { PlainTooltip { Text("$serverError $retryLabel") } },
@@ -477,6 +489,9 @@ private fun Header(
                 ) {
                     ToolIcon(Glyph.Info, "$serverError $retryLabel", tint = colors.error, onClick = retryServer)
                 }
+            }
+            if (onMinimizeToTray != null && !compact) {
+                ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
             }
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
@@ -565,6 +580,11 @@ internal fun choosePath(
     title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
 ): Path? {
+    val parent = Frame.getFrames().firstOrNull { it.isActive }
+    if (Platform.isLinux()) {
+        val selection = chooseLinuxPath(parent, title, mode == JFileChooser.DIRECTORIES_ONLY, save, defaultName, filter)
+        if (selection.isSuccess) return selection.getOrNull()
+    }
     val chooser = JFileChooser().apply {
         locale = currentLocale
         dialogTitle = title
@@ -572,7 +592,6 @@ internal fun choosePath(
         filter?.let { fileFilter = it }
         defaultName?.let { selectedFile = java.io.File(it) }
     }
-    val parent = Frame.getFrames().firstOrNull { it.isActive }
     val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
     if (result != JFileChooser.APPROVE_OPTION) return null
     val selected = chooser.selectedFile

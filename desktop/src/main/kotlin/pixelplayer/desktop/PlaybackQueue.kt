@@ -98,6 +98,19 @@ internal class PlaybackQueue<T : Any>(private val random: kotlin.random.Random =
         context = context.filterNot(predicate)
     }
 
+    fun remap(transform: (T) -> T?) {
+        fun QueueEntry<T>.remapped() = transform(track)?.let { copy(track = it) }
+        fun MutableList<QueueEntry<T>>.remapEntries() {
+            val entries = mapNotNull { it.remapped() }
+            clear()
+            addAll(entries)
+        }
+        nowPlaying = nowPlaying?.remapped()
+        context = context.mapNotNull(transform)
+        pending.remapEntries()
+        history.remapEntries()
+    }
+
     fun peek(repeat: RepeatMode = RepeatMode.OFF, automatic: Boolean = false): T? = when {
         automatic && repeat == RepeatMode.ONE -> current
         pending.isNotEmpty() -> pending.first().track

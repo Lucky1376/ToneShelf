@@ -82,7 +82,7 @@ internal fun SettingsPage(
     state: PlayerState,
     model: PlayerModel,
     updates: UpdateController,
-    onInstallerStarted: () -> Unit,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
     resetKey: Int = 0,
     initialSection: SettingsSection? = null,
     openOfflinePlaylist: (String) -> Unit = {},
@@ -207,7 +207,12 @@ internal fun SettingsPage(
                                 Column(Modifier.weight(1f)) {
                                     Text(state.serverLabel ?: tr("Navidrome / Subsonic и Jellyfin"))
                                     Text(
-                                        if (state.serverLabel == null) tr("Подключи свою серверную медиатеку") else tr("Серверная медиатека подключена"),
+                                        when {
+                                            state.serverBusy -> tr("Синхронизация…")
+                                            state.serverSyncError != null -> state.serverSyncError
+                                            state.serverLabel == null -> tr("Подключи свою серверную медиатеку")
+                                            else -> tr("Серверная медиатека подключена")
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -215,15 +220,19 @@ internal fun SettingsPage(
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!state.serverBusy) {
-                                    if (state.serverLabel == null) {
+                                    if (state.serverNeedsLogin) {
+                                        Pill(tr("Войти снова"), false, compact = true) { serverDialog = true }
+                                    } else if (state.serverLabel == null) {
                                         Pill(tr("Подключить"), false, compact = true) { serverDialog = true }
                                         if (state.navidromeRemembered) Pill(tr("Повторить"), false, compact = true) { model.restoreNavidrome() }
                                     } else {
-                                        Pill(tr("Обновить"), false, compact = true) { model.syncServer() }
+                                        Pill(tr("Синхронизировать"), false, compact = true) { model.syncServer() }
                                     }
-                                    if (state.serverLabel != null || state.navidromeRemembered) {
-                                        Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
-                                    }
+                                } else {
+                                    Pill(tr("Отменить синхронизацию"), false, compact = true) { model.cancelServerSync() }
+                                }
+                                if (state.serverLabel != null || state.navidromeRemembered) {
+                                    Pill(tr("Отключить"), false, compact = true) { model.disconnectServer() }
                                 }
                             }
                         }
@@ -272,13 +281,8 @@ internal fun SettingsPage(
                         }
                     }
                     if (selected == SettingsSection.ABOUT) item {
-                        val update by updates.state.collectAsState()
                         AboutPage(
-                            update, state.notifyUpdatesAtStartup, model::setNotifyUpdatesAtStartup,
-                            onCheck = { updates.check() },
-                            onDownload = updates::download,
-                            onCancel = updates::cancelDownload,
-                            onInstall = { updates.install(onInstallerStarted) },
+                            updates, state.notifyUpdatesAtStartup, model::setNotifyUpdatesAtStartup, onInstallerStarted,
                         )
                     }
                 }
@@ -303,7 +307,9 @@ internal fun SettingsPage(
             dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text(tr("Отмена")) } },
         )
     }
-    if (serverDialog) ServerDialog(model) { serverDialog = false }
+    if (serverDialog) ServerDialog(model, if (state.serverNeedsLogin) ServerKind.JELLYFIN else ServerKind.SUBSONIC) {
+        serverDialog = false
+    }
 }
 @Composable
 private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
@@ -742,7 +748,7 @@ private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
     var login by remember(revision) { mutableStateOf(state.onlineServiceProxyUsername) }
     var password by remember(revision) { mutableStateOf(savedPassword) }
     var saving by remember { mutableStateOf(false) }
-    var saveError by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val draft = OnlineServiceProxy.fromFields(scheme, address, port, login, password)
     val blank = address.isBlank() && port.isBlank() && login.isBlank() && password.isEmpty()
@@ -769,17 +775,18 @@ private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
             Text(tr("Проверь адрес, порт и данные для входа."), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }
-        if (saveError) Text(tr("Не удалось сохранить настройки прокси."), color = MaterialTheme.colorScheme.error)
+        saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !saving && (changed || blank && saved != null) && (draft != null || blank && !enabled), onClick = {
-            saveError = false
+            saveError = null
             saving = true
             scope.launch {
                 try {
                     model.setOnlineServiceProxy(enabled, draft)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    saveError = true
+                } catch (e: Exception) {
+                    saveError = if (e is pixelplayer.desktop.platform.SecretStorageUnavailable)
+                        e.message else tr("Не удалось сохранить настройки прокси.")
                 } finally {
                     saving = false
                 }
@@ -910,8 +917,8 @@ internal fun SettingsSwitch(title: String, body: String, checked: Boolean, chang
 }
 
 @Composable
-private fun ServerDialog(model: PlayerModel, dismiss: () -> Unit) {
-    var kind by remember { mutableStateOf(ServerKind.SUBSONIC) }
+private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(initialKind) }
     var address by remember { mutableStateOf("") }
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

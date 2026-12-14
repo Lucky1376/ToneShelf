@@ -47,6 +47,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Аудиоустройство перестало принимать звук.	Audio output stopped accepting samples	音频设备已停止接收声音。
 Аудиофайл больше не существует.	Audio file no longer exists	音频文件已不存在。
 Аудиофайлы	Audio files	音频文件
+Все файлы	All files	所有文件
 Бас	Bass	低音
 Без альбома	No album	没有专辑
 Без жанра	No genre	无流派
@@ -64,6 +65,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Введи название композиции, альбома или исполнителя.	Enter the name of the song, album or artist.	输入歌曲、专辑或艺术家的名称。
 Вверх	Up	向上
 Версия {0} для Windows	Version {0} for Windows	Windows 版 {0}
+Версия {0} для Linux	Version {0} for Linux	Linux 版 {0}
 Взять время плеера	Use playback position	使用当前播放位置
 Вид текста	Lyrics display	歌词显示
 Включи поиск текстов через LRCLIB в настройках.	Enable LRCLIB lyrics search in Settings.	请在设置中启用 LRCLIB 歌词搜索。
@@ -278,6 +280,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Плейлист больше не существует.	Playlist no longer exists	播放列表已不存在。
 Плейлист не найден	Playlist not found	未找到播放列表
 Плейлист сохранён	Playlist saved	播放列表已保存
+Плейлист сохранён · пропущено: {0}	Playlist saved · skipped: {0}	播放列表已保存 · 已跳过：{0}
 Плейлисты	Playlists	播放列表
 Плейлисты M3U	M3U playlists	M3U 播放列表
 Плейлисты, избранное, настройки и история прослушиваний.	Playlists, favorites, settings and listening history.	播放列表、收藏夹、设置和收听历史记录。
@@ -348,6 +351,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Сбросить	Reset	重置
 Сбросить оформление	Reset design	重置设计
 Свернуть	Minimize	最小化
+Свернуть в трей (Ctrl+M)	Minimize to tray (Ctrl+M)	最小化到托盘 (Ctrl+M)
 Свернуть плеер	Collapse player	收起播放器
 Сверху	Top	顶部
 Светлая	Light	浅色
@@ -360,8 +364,19 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Сервер не указал формат аудиофайла	The server did not specify the audio file format	服务器未指定音频文件格式
 Сервер ответил с ошибкой HTTP {0}	The server responded with HTTP error {0}	服务器响应 HTTP 错误 {0}
 Сервер прислал неполный файл	The server sent an incomplete file	服务器发送了不完整的文件
+Сессия Jellyfin истекла. Войди снова.	Your Jellyfin session expired. Sign in again.	Jellyfin 会话已过期。请重新登录。
+Этот формат аудио не поддерживается: {0}	Unsupported audio format: {0}	不支持的音频格式：{0}
 Серверная медиатека	Server library	服务器曲库
 Серверная медиатека подключена	Server library connected	已连接服务器曲库
+Серверная медиатека обновлена	Server library updated	服务器曲库已更新
+Синхронизировать	Sync	同步
+Синхронизация…	Syncing…	正在同步…
+Отменить синхронизацию	Cancel sync	取消同步
+Синхронизируй медиатеку, чтобы получить треки с сервера.	Sync the library to get tracks from the server.	同步曲库以获取服务器上的曲目。
+Войти снова	Sign in again	重新登录
+Не удалось прочитать очередь загрузок.	Could not read the download queue.	无法读取下载队列。
+Некоторые треки плейлиста недоступны на сервере.	Some tracks in this playlist are unavailable on the server.	服务器上的部分歌单曲目不可用。
+Не удалось открыть скачанный трек.	Could not open the downloaded track.	无法打开已下载的曲目。
 Не удалось сохранить настройки подключения Navidrome. {0}	Could not save the Navidrome connection settings. {0}	无法保存 Navidrome 的连接设置。{0}
 Подключись к Navidrome заново, чтобы сохранить пароль.	Connect to Navidrome again to save its password.	请重新连接 Navidrome 以保存密码。
 Сила размытия	Blur strength	模糊强度
@@ -594,6 +609,26 @@ ToneShelf уже открыт.	ToneShelf is already open.	ToneShelf 已打开。
 Релиз на GitHub	Release on GitHub	GitHub 发布页面
 Сообщать о новой версии при запуске	Notify me about updates on startup	启动时提醒更新
 ToneShelf проверит GitHub при запуске.	ToneShelf will check GitHub for updates on startup.	ToneShelf 启动时会在 GitHub 检查更新。
+Открой обновления, чтобы посмотреть изменения и скачать новую версию.	Open updates to see what’s new and download the new version.	打开更新页面查看改动并下载新版本。
+Совместимых обновлений нет	No compatible updates	没有兼容的更新
+Размер загрузки · {0} МиБ	Download size · {0} MiB	下载大小 · {0} MiB
+Версия {0} скачана и проверена	Version {0} is downloaded and verified	版本 {0} 已下载并通过校验
+Для своего ярлыка используй путь к новому файлу.	Use the new file path in any shortcut you manage.	请在自行管理的快捷方式中使用新文件路径。
+Распакуй архив в выбранную папку и запусти ToneShelf.	Extract the archive to a folder of your choice and launch ToneShelf.	将压缩包解压到所选文件夹，然后启动 ToneShelf。
+Подтверди установку в системном установщике или используй команду ниже.	Confirm installation in the system package installer or use the command below.	请在系统软件包安装程序中确认安装，或使用下面的命令。
+Готовим запуск AppImage…	Preparing to run AppImage…	正在准备运行 AppImage…
+Не удалось скачать обновление	Couldn’t download the update	无法下载更新
+Не удалось проверить целостность обновления	Couldn’t verify update integrity	无法校验更新的完整性
+Не удалось запустить новый AppImage.	Couldn’t run the new AppImage.	无法运行新的 AppImage。
+Если запуск из этой папки запрещён, перенеси файл в папку, где запуск разрешён.	If this folder blocks execution, move the file to a folder that allows it.	如果此文件夹禁止执行，请将文件移至允许执行的文件夹。
+Не удалось открыть системный установщик	Couldn’t open the system package installer	无法打开系统软件包安装程序
+Установи проверенный пакет командой в терминале.	Run the command below in a terminal to install the verified package.	请在终端运行下面的命令来安装已校验的软件包。
+Не удалось открыть папку обновления	Couldn’t open the update folder	无法打开更新文件夹
+Открой папку вручную по пути ниже.	Open the folder manually using the path below.	请使用下面的路径手动打开文件夹。
+Папка текущего профиля · {0}	Current profile folder · {0}	当前配置文件夹 · {0}
+Запустить новую версию	Run new version	运行新版本
+Открыть в установщике пакетов	Open in package installer	在软件包安装程序中打开
+Открыть папку	Open folder	打开文件夹
 Windows не удалось открыть защищённое хранилище токена.	Windows could not open secure token storage.	Windows 无法打开安全令牌存储。
 Базовый адрес API	API base URL	API 基础地址
 Введи токен API для этого адреса.	Enter the API token for this address.	请输入此地址的 API 令牌。
@@ -769,6 +804,7 @@ Soulseek отклонил вход. Проверь имя пользовател
 Обложки JioSaavn в поиске	JioSaavn covers in search	JioSaavn 搜索结果封面
 Загружать обложки для найденных треков.	Load covers for tracks in the search results.	加载搜索结果中曲目的封面。
 Загрузка аудио…	Buffering audio…	正在缓冲音频…
+Хранилище паролей Linux недоступно. Разблокируй системную связку ключей и проверь, что установлен secret-tool.	The Linux password store is unavailable. Unlock your system keyring and check that secret-tool is installed.	Linux 密码存储不可用。请解锁系统密钥环并检查是否已安装 secret-tool。
 Больше всего времени — с {0} ({1}).	You spent the most time listening to {0} ({1}).	你听 {0} 的时间最长（{1}）。
 Больше всего музыки было {0} — {1}.	Your busiest listening day was {0}, with {1}.	你听音乐最多的一天是 {0}，共 {1}。
 В среднем за активный день	Average per listening day	活跃日平均时长
@@ -792,6 +828,7 @@ Soulseek отклонил вход. Проверь имя пользовател
 В очереди	In queue	排队中
 {0} из {1}	{0} of {1}	{0} / {1}
 Отменить загрузку	Cancel download	取消下载
+Скачать отдельно	Download separately	单独下载
 Поиск по скачанному	Search downloads	搜索下载
 Скачанные плейлисты	Downloaded playlists	已下载的歌单
 Скачанные треки	Downloaded tracks	已下载的曲目
@@ -801,6 +838,13 @@ Soulseek отклонил вход. Проверь имя пользовател
 Удалить загрузку	Remove download	移除下载
 Удалить скачанный файл «{0}»?	Remove downloaded file “{0}”?	移除下载的文件“{0}”？
 Удалить сохранённый плейлист «{0}»?	Remove saved playlist “{0}”?	移除已保存的歌单“{0}”？
+Состав загрузки изменился. Открой удаление ещё раз.	The downloaded tracks have changed. Open the removal dialog again.	下载的曲目已更改。请重新打开移除对话框。
+Удалить с диска все скачанные треки плейлиста «{0}»?	Delete all tracks downloaded from “{0}” from disk?	从磁盘移除歌单“{0}”中全部已下载的曲目？
+Общие треки также исчезнут из офлайна других плейлистов.	Shared tracks will also become unavailable offline in other playlists.	其他歌单中的共用曲目也将无法离线播放。
+Удалить и общие треки	Delete shared tracks too	同时删除共用曲目
+Скачано треков · {0}	Downloaded tracks · {0}	已下载曲目 · {0}
+Скачано {0} из {1}	{0} of {1} downloaded	已下载 {0}/{1}
+Удалено файлов · {0}	Files deleted · {0}	已删除文件 · {0}
 Скачай трек или плейлист с музыкального сервера.	Download a track or playlist from your music server.	从音乐服务器下载曲目或歌单。
 Трек больше не найден на сервере.	The track is no longer available on the server.	服务器上已找不到此曲目。
 Не удалось скачать трек.	Could not download the track.	无法下载曲目。

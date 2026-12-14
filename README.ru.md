@@ -4,83 +4,34 @@
   <img src="docs/toneshelf-hero.svg" width="640" alt="Иллюстрированный логотип ToneShelf с пластинкой">
 </p>
 
-<p align="center">Музыкальный плеер для Windows для вашей коллекции и музыкальных серверов. На базе PixelPlayerOSS.</p>
+<p align="center">Музыкальный плеер для локальной коллекции и музыкальных серверов на Linux. На базе PixelPlayerOSS.</p>
 
-<!-- badges:top -->
+[Скачать для Linux](#скачать) · [Все релизы](https://github.com/Lucky1376/ToneShelf/releases)
 
-<p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.4.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 33"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
-  <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
-</p>
-
-<!-- /badges:top -->
-
-<p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases">Скачать для Windows</a>
-  ·
-  <a href="#галерея">Галерея</a>
-  ·
-  <a href="#возможности">Возможности</a>
-  ·
-  <a href="#обновления">Обновления</a>
-  ·
-  <a href="#сборка-из-исходников">Сборка из исходников</a>
-</p>
-
-![Главная ToneShelf 0.4.0 с коллажем микса дня, недавними прослушиваниями и обновлённым плеером](docs/toneshelf-preview.webp)
-
-## Галерея
-
-| Плейлисты | Жанры |
-| :---: | :---: |
-| <a href="docs/toneshelf-playlists.webp"><img src="docs/toneshelf-playlists.webp" width="420" alt="Шесть плейлистов с коллажами обложек, именами исполнителей и кнопками воспроизведения"></a> | <a href="docs/toneshelf-genres.webp"><img src="docs/toneshelf-genres.webp" width="420" alt="Восемь цветных плиток жанров с обложками под углом"></a> |
-
-| Исполнители | Синхронный текст |
-| :---: | :---: |
-| <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="420" alt="Восемь карточек исполнителей с круглыми, фигурными и скруглёнными обложками"></a> | <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="420" alt="Синхронный текст на всё окно с выделенной текущей строкой"></a> |
-
-<details>
-  <summary>Развёрнутый и компактный плеер</summary>
-
-<p align="center">
-  <a href="docs/toneshelf-player.webp"><img src="docs/toneshelf-player.webp" width="840" alt="Плеер на всё окно с обложкой, волнистой шкалой и обновлёнными кнопками управления"></a>
-</p>
-
-<p align="center">
-  <a href="docs/toneshelf-compact-player.webp"><img src="docs/toneshelf-compact-player.webp" width="38%" alt="Главная ToneShelf с миксом дня и обновлённым мини-плеером в узком окне"></a>
-  <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Синхронный текст песни в узком окне ToneShelf"></a>
-</p>
-
-</details>
+![Главная ToneShelf на Linux с миксом дня и альбомами из медиатеки](docs/toneshelf-linux.webp)
 
 ## Скачать
 
-В сборки для Windows x64 уже входит среда Java. Чтобы обновить установленный плеер, закройте ToneShelf и запустите новый EXE или MSI. Ниже указаны файлы текущего опубликованного релиза. [Все релизы](https://github.com/Lucky1376/ToneShelf/releases)
+Пакеты Linux для amd64 и arm64 появятся в первом общем стабильном релизе. К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
 
-<!-- badges:packages -->
-
-| Пакет | Как использовать |
+| Пакет | Как запустить |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Запустите установщик. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Установите через Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 1"></a> | Распакуйте весь архив и запустите `ToneShelf.exe`. |
-| [ZIP с исходниками](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Скачайте исходники релиза. |
+| DEB | Установите через APT на Debian или Ubuntu. |
+| RPM | Установите через DNF на Fedora. |
+| ZIP | Распакуйте архив и запустите `ToneShelf/bin/ToneShelf`. |
+| AppImage | Сделайте файл исполняемым и запустите его. Если FUSE недоступен, используйте `--appimage-extract-and-run`. |
 
-<!-- /badges:packages -->
+Для компьютеров Intel и AMD выберите **amd64**, для 64-битного ARM — **arm64**. В именах AppImage эти архитектуры обозначены **x86_64** и **aarch64**.
 
-При первом запуске добавьте папку с музыкой или откройте отдельный аудиофайл. ToneShelf создаёт локальный индекс коллекции и воспроизводит музыку офлайн.
-
-ToneShelf хранит индекс медиатеки, настройки и параметры окна в `%LOCALAPPDATA%\ToneShelf`. При первом запуске плеер импортирует существующий профиль PixelPlayerOSS Desktop. Музыка и ранее скачанные треки остаются на прежних местах.
-
-Чтобы удалить программу, закройте плеер и запустите `Uninstall ToneShelf.exe` рядом с `ToneShelf.exe` в папке установки. Windows Installer удалит программу и сохранит профиль и музыку.
+Аудиоустройство выбирается в системных настройках. Для значка в трее нужна панель с поддержкой StatusNotifierItem. Выберите **Настройки → Оформление → Сворачивание окна → В трей** и нажмите **Ctrl+M**, чтобы свернуть плеер. Чтобы сохранять пароли и токены, включите службу Secret Service и установите `secret-tool` (пакет `libsecret-tools` для Debian и Ubuntu или `libsecret` для Fedora и Arch).
 
 ## Обновления
 
-Откройте **Настройки → О приложении → Проверить обновления**. Если на GitHub есть более новая версия, можно прочитать список изменений и скачать установщик. ToneShelf показывает прогресс скачивания и проверяет контрольную сумму SHA-256. По кнопке **Установить обновление** плеер закроется и запустит установщик.
+Откройте **Настройки → О приложении → Проверить обновления**, чтобы найти и скачать совместимое стабильное обновление. Там же можно включить уведомления при запуске. Откройте проверенный DEB или RPM в системном установщике или используйте показанную команду APT или DNF. Для ZIP откройте папку загрузки и распакуйте архив в выбранную папку.
 
-Переключатель **«Сообщать о новой версии при запуске»** включён по умолчанию. Его можно выключить в том же разделе и проверять обновления вручную.
+Для AppImage нажмите **Запустить новую версию**. ToneShelf сохраняет новый AppImage под именем из релиза с номером версии, а предыдущий файл оставляет для отката. Если вы сами добавили ярлык, укажите в нём новый путь из раздела «О приложении».
+
+Если у вас `0.5.0-linux.4`, скачайте и установите или распакуйте первую совместимую стабильную сборку с обновлятором вручную. Сохраните профиль, чтобы оставить медиатеку и настройки. Профиль хранится в `$XDG_DATA_HOME/toneshelf`, по умолчанию в `~/.local/share/toneshelf`. [Релизы на GitHub](https://github.com/Lucky1376/ToneShelf/releases)
 
 ## Возможности
 
@@ -92,7 +43,7 @@ ToneShelf хранит индекс медиатеки, настройки и п
 
 ### Плеер и тексты
 
-- Размещайте плеер слева или справа. Разворачивайте его на всё окно или сужайте окно до мини-плеера. Кнопки в обоих режимах анимируются при нажатии. Перетяните обложку вбок и отпустите, чтобы сменить трек. Есть воспроизведение без пауз, плавные переходы, десятиполосный эквалайзер и выбор аудиовыхода Windows.
+- Размещайте плеер слева или справа. Разворачивайте его на всё окно или сужайте окно до мини-плеера. Кнопки в обоих режимах анимируются при нажатии. Перетяните обложку вбок и отпустите, чтобы сменить трек. Есть воспроизведение без пауз, плавные переходы, десятиполосный эквалайзер и системный аудиовыход.
 - Ищите тексты по семи источникам с отдельными переключателями. Видно, какие источники ответили, откуда пришёл результат и есть ли у него тайминги. Можно открывать встроенные тексты, LRC и TTML, править синхронизацию и записывать сохранённые тексты в поддерживаемые аудиофайлы за один проход.
 - Меняйте размер текста через **Ctrl + колесо мыши**. Настройте, через сколько строк начнётся усиленное размытие и будет ли вращаться маленькая пластинка. Во вступлении и на инструментальных паузах, определяемых по таймингам, появляются анимированные ноты.
 
@@ -112,22 +63,17 @@ ToneShelf использует Material 3 Expressive, поддерживает �
 
 ## Сборка из исходников
 
-Клонируйте ветку `windows` и запустите Gradle Wrapper на Windows x64 с JDK 21. Ветка `main` содержит исходный проект Android и его историю.
+Клонируйте ветку `linux-v0.5.0` на amd64 или arm64 с JDK 21.
 
-```powershell
-git clone --branch windows https://github.com/Lucky1376/ToneShelf.git
+```bash
+git clone --branch linux-v0.5.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
-.\gradlew.bat -p desktop test
-.\gradlew.bat -p desktop run
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
 ```
 
-Для сборки пакетов нужен WiX Toolset 3.14.1. Передайте папку с `candle.exe` и `light.exe` через параметр `-PwixToolsetDir`. [Релизы WiX](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)
-
-```powershell
-.\gradlew.bat -p desktop "-PwixToolsetDir=C:\tools\wix" packagePortableZip packageExe packageMsi
-```
-
-Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль для Windows использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
+Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль настольного приложения использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
 
 ## Лицензия и авторы
 

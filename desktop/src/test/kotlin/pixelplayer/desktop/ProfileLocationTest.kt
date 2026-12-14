@@ -10,6 +10,16 @@ import kotlin.test.assertTrue
 
 class ProfileLocationTest {
     @Test
+    fun linuxProfileUsesOnlyAbsoluteXdgPaths() = withDataHome { home ->
+        val custom = home.resolve("xdg")
+        val standard = home.resolve(".local/share/toneshelf")
+        assertEquals(custom.resolve("toneshelf"), linuxProfile(custom.toString(), home))
+        assertEquals(standard, linuxProfile(null, home))
+        assertEquals(standard, linuxProfile("", home))
+        assertEquals(standard, linuxProfile("relative/path", home))
+    }
+
+    @Test
     fun importsSettingsAndCommittedWalWithoutMovingOriginalFiles() = withDataHome { home ->
         val old = Files.createDirectories(home.resolve("PixelPlayerOSS").resolve("Desktop"))
         val art = Files.createDirectories(old.resolve("artist-art"))

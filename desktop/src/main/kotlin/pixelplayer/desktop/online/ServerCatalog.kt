@@ -19,6 +19,8 @@ internal data class ServerTrackMetadata(
     val number: Int,
     val format: String,
     val coverId: String?,
+    val size: Long? = null,
+    val modifiedAt: String? = null,
 )
 
 @Serializable

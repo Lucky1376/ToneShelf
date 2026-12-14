@@ -1,8 +1,11 @@
 package pixelplayer.desktop.update
 
+import com.sun.jna.Platform
 import java.io.IOException
 import java.net.URI
+import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
@@ -10,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -80,6 +84,71 @@ class UpdateControllerTest {
             assertEquals(UpdateState.Failed(UpdateError.VERIFY, release),
                 controller.state.first { it is UpdateState.Failed })
             assertEquals(false, launched)
+        }
+    }
+
+    @Test
+    fun linuxPackagesKeepPlayerOpenAndFallbackToFolderWhenHandlerFails() = runBlocking {
+        withTimeout(3_000) {
+            for (format in listOf(LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM, LinuxUpdateFormat.ZIP)) {
+                val opened = Channel<Path>(Channel.UNLIMITED)
+                val controller = UpdateController(this, Source(), "0.1.0", format, openPath = {
+                    if (it == installer && format == LinuxUpdateFormat.RPM) throw IOException("No package handler")
+                    opened.trySend(it).getOrThrow()
+                }) { error("Windows installer") }
+                controller.check(atStartup = true)
+                assertEquals(release, controller.notice.first { it != null })
+                controller.download()
+                val ready = controller.state.first { it is UpdateState.Ready }
+                if (format == LinuxUpdateFormat.ZIP) {
+                    controller.openFolder()
+                    assertEquals(installer.parent, opened.receive())
+                } else {
+                    controller.install { error("must stay open") }
+                    if (format == LinuxUpdateFormat.DEB) {
+                        assertEquals(installer, opened.receive())
+                        assertEquals(ready, controller.state.first { it is UpdateState.Ready })
+                    } else {
+                        assertEquals(installer.parent, opened.receive())
+                        assertEquals(UpdateState.Failed(UpdateError.INSTALL, release, installer), controller.state.value)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun appImageLaunchPreservesProfileAndSetsExecutableBeforeClosing() = runBlocking {
+        if (!Platform.isLinux()) return@runBlocking
+        val directory = Files.createTempDirectory("toneshelf appimage profile '")
+        val file = Files.createFile(directory.resolve("ToneShelf-0.2.0-x86_64.AppImage"))
+        try {
+            withTimeout(3_000) {
+                val source = object : Source() {
+                    override suspend fun download(release: UpdateRelease, onProgress: (Long, Long) -> Unit): Path = file
+                }
+                val ready = CompletableDeferred<ProcessBuilder?>()
+                val controller = UpdateController(this, source, "0.1.0", LinuxUpdateFormat.APP_IMAGE, directory)
+                controller.check()
+                controller.state.first { it is UpdateState.Available }
+                controller.download()
+                controller.state.first { it is UpdateState.Ready }
+                controller.install { ready.complete(it) }
+                val restart = assertNotNull(ready.await())
+                assertTrue(Files.isExecutable(file))
+                assertEquals(listOf(file.toString(), "--profile=$directory"), restart.command())
+                val extracted = prepareAppImageLaunch(file, directory, "/tmp/appimage_extracted_0123456789abcdef0123456789abcdef")
+                assertEquals(listOf(file.toString(), "--appimage-extract-and-run", "--profile=$directory"), extracted.command())
+                val unrelated = prepareAppImageLaunch(file, directory, "/tmp/appimage_extracted_custom")
+                assertEquals(restart.command(), unrelated.command())
+                assertTrue(setOf("APPIMAGE", "APPDIR", "ARGV0", "OWD", "_JPACKAGE_LAUNCHER")
+                    .none { it in restart.environment() })
+                assertEquals("sudo apt install '/path with space/a'\"'\"'b.deb'",
+                    packageInstallCommand(LinuxUpdateFormat.DEB, Path.of("/path with space/a'b.deb")))
+            }
+        } finally {
+            Files.delete(file)
+            Files.delete(directory)
         }
     }
 

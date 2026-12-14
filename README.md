@@ -4,83 +4,34 @@
   <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf illustrated logo with a record sleeve">
 </p>
 
-<p align="center">A Windows music player for your local collection and music servers, built on PixelPlayerOSS.</p>
+<p align="center">A music player for your local collection and music servers on Linux, built on PixelPlayerOSS.</p>
 
-<!-- badges:top -->
+[Download for Linux](#download) · [All releases](https://github.com/Lucky1376/ToneShelf/releases)
 
-<p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.svg" alt="Release: 0.4.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 33"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg" alt="Stars: 3"></a>
-  <a href="LICENSE"><img src="docs/badges/badge-license.svg" alt="License: GPL-3.0+"></a>
-</p>
-
-<!-- /badges:top -->
-
-<p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases">Download for Windows</a>
-  ·
-  <a href="#gallery">Gallery</a>
-  ·
-  <a href="#features">Features</a>
-  ·
-  <a href="#updates">Updates</a>
-  ·
-  <a href="#build-from-source">Build from source</a>
-</p>
-
-![ToneShelf 0.4.0 Home with the Daily Mix collage, recently played tracks and the updated Now Playing panel](docs/toneshelf-preview.webp)
-
-## Gallery
-
-| Playlists | Genres |
-| :---: | :---: |
-| <a href="docs/toneshelf-playlists.webp"><img src="docs/toneshelf-playlists.webp" width="420" alt="Six playlist cards with cover collages, artist names, and play and shuffle buttons"></a> | <a href="docs/toneshelf-genres.webp"><img src="docs/toneshelf-genres.webp" width="420" alt="Eight genre tiles with color gradients and angled record covers"></a> |
-
-| Artists | Synchronized lyrics |
-| :---: | :---: |
-| <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="420" alt="Eight artist cards with circular, scalloped and rounded artwork"></a> | <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="420" alt="Full-window synchronized lyrics with the active line in focus"></a> |
-
-<details>
-  <summary>Full-window and compact player</summary>
-
-<p align="center">
-  <a href="docs/toneshelf-player.webp"><img src="docs/toneshelf-player.webp" width="840" alt="Full-window player with album art, a wavy seek bar and the updated playback controls"></a>
-</p>
-
-<p align="center">
-  <a href="docs/toneshelf-compact-player.webp"><img src="docs/toneshelf-compact-player.webp" width="38%" alt="Compact ToneShelf Home with the Daily Mix and updated mini-player"></a>
-  <a href="docs/toneshelf-compact-lyrics.webp"><img src="docs/toneshelf-compact-lyrics.webp" width="38%" alt="Compact ToneShelf window showing synchronized lyrics"></a>
-</p>
-
-</details>
+![ToneShelf on Linux with Daily Mix and albums from a demo library](docs/toneshelf-linux.webp)
 
 ## Download
 
-The Windows x64 packages include a Java runtime. To update an existing installation, close ToneShelf and run the new EXE or MSI. The current public downloads are listed below. [Releases](https://github.com/Lucky1376/ToneShelf/releases)
-
-<!-- badges:packages -->
+Linux packages for amd64 and arm64 will be available from the first shared stable release. Each release includes `SHA256SUMS`. All Linux packages include the Java runtime and FFmpeg.
 
 | Package | How to use it |
 | --- | --- |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.exe"><img src="docs/badges/badge-exe.svg" alt="EXE: 2"></a> | Run the graphical installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0.msi"><img src="docs/badges/badge-msi.svg" alt="MSI: 1"></a> | Install through Windows Installer. |
-| <a href="https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.4.0/ToneShelf-0.4.0-windows-x64.zip"><img src="docs/badges/badge-zip.svg" alt="Portable ZIP: 1"></a> | Extract the entire archive and run `ToneShelf.exe`. |
-| [Source ZIP](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0) | Download the source for that release. |
+| DEB | Install with APT on Debian or Ubuntu. |
+| RPM | Install with DNF on Fedora. |
+| ZIP | Extract the archive and run `ToneShelf/bin/ToneShelf`. |
+| AppImage | Make the file executable and run it. Use `--appimage-extract-and-run` if FUSE is unavailable. |
 
-<!-- /badges:packages -->
+Choose **amd64** for Intel or AMD PCs and **arm64** for 64-bit ARM. In AppImage filenames these are **x86_64** and **aarch64**.
 
-On first launch, add a folder with music or open a single audio file. ToneShelf indexes your collection locally and plays it offline.
-
-ToneShelf stores the library index, settings and window layout in `%LOCALAPPDATA%\ToneShelf`. On first launch it imports an existing PixelPlayerOSS Desktop profile. Music and earlier downloads stay in their original locations.
-
-To uninstall, close the player and run `Uninstall ToneShelf.exe` next to `ToneShelf.exe` in the installation folder. Windows Installer removes the program and keeps your profile and music.
+Use your desktop settings to select an audio device. For the tray icon, use a panel that supports StatusNotifierItem and choose **Settings → Appearance → Minimize window → To the system tray**. Press **Ctrl+M** to minimize the player. For saved credentials, enable a Secret Service provider and install `secret-tool` (`libsecret-tools` on Debian or Ubuntu and `libsecret` on Fedora or Arch).
 
 ## Updates
 
-Open **Settings → About → Check for updates**. When GitHub has a newer release, you can read its notes and download the installer. ToneShelf shows the download progress and checks the installer's SHA-256. Select **Install update** to close the player and start setup.
+Open **Settings → About → Check for updates** to find and download a compatible stable update. You can also enable startup notifications there. Open a verified DEB or RPM in the system installer or use the displayed APT or DNF command. For ZIP, open the download folder and extract the archive to a folder of your choice.
 
-**Notify me about updates on startup** is on by default. You can turn it off in **About** and continue to check manually.
+For AppImage, choose **Run new version**. ToneShelf saves the new AppImage under its versioned release filename and keeps the previous file available for rollback. If you manage your own launcher, update it to the new path shown in About.
+
+If you are using `0.5.0-linux.4`, download and install or extract the first compatible stable build with the updater manually. Keep your user profile to retain your library and settings. It is stored in `$XDG_DATA_HOME/toneshelf`, which defaults to `~/.local/share/toneshelf`. [GitHub Releases](https://github.com/Lucky1376/ToneShelf/releases)
 
 ## Features
 
@@ -92,7 +43,7 @@ Open **Settings → About → Check for updates**. When GitHub has a newer relea
 
 ### Playback and lyrics
 
-- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. The main and compact controls animate when pressed. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and Windows audio output selection.
+- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. The main and compact controls animate when pressed. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and system audio output.
 - Search up to seven lyrics sources. Choose providers individually and see which have finished, where each result came from and whether it has timing. Open embedded lyrics, LRC and TTML, edit timings, or write saved lyrics to supported audio files in one pass.
 - Hold **Ctrl** and scroll over the lyrics to resize them. Choose how close stronger blur starts and whether the small record spins. Animated notes appear during the intro and instrumental gaps identified by timed lyrics.
 
@@ -112,26 +63,21 @@ ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom a
 
 ## Build from source
 
-Clone the `windows` branch and run the Gradle wrapper on Windows x64 with JDK 21. The `main` branch holds the upstream Android project and its history.
+Clone the `linux-v0.5.0` branch on amd64 or arm64 with JDK 21.
 
-```powershell
-git clone --branch windows https://github.com/Lucky1376/ToneShelf.git
+```bash
+git clone --branch linux-v0.5.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
-.\gradlew.bat -p desktop test
-.\gradlew.bat -p desktop run
-```
-
-For distribution packages, use WiX Toolset 3.14.1. Pass the directory containing `candle.exe` and `light.exe` as `-PwixToolsetDir`. [WiX releases](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm)
-
-```powershell
-.\gradlew.bat -p desktop "-PwixToolsetDir=C:\tools\wix" packagePortableZip packageExe packageMsi
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
 ```
 
 The outputs are under `desktop/build/compose/binaries/main/`. The desktop module uses Kotlin/JVM, Compose Multiplatform, FFmpeg and SQLite.
 
 ## License and credits
 
-ToneShelf is a Windows fork of PixelPlayerOSS, maintained upstream by lostf1sh. Aureal designed the original PixelPlayerOSS logo. [Upstream project](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [lostf1sh](https://github.com/lostf1sh) · [Aureal](https://github.com/NPSummers)
+ToneShelf is a fork of PixelPlayerOSS, maintained upstream by lostf1sh. Aureal designed the original PixelPlayerOSS logo. [Upstream project](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [lostf1sh](https://github.com/lostf1sh) · [Aureal](https://github.com/NPSummers)
 
 The project is distributed under the GNU General Public License, version 3 or later (`GPL-3.0-or-later`). [License](LICENSE) · [Third-party notices](desktop/THIRD_PARTY_NOTICES.md)
 

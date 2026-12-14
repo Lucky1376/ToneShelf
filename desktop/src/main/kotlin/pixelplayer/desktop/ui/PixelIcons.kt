@@ -49,6 +49,7 @@ internal enum class Glyph(private val viewport: Float, private vararg val paths:
     More(24f, "M12,8 A2,2 0 1,0 12,4 A2,2 0 1,0 12,8 M12,14 A2,2 0 1,0 12,10 A2,2 0 1,0 12,14 M12,20 A2,2 0 1,0 12,16 A2,2 0 1,0 12,20"),
     Download(24f, "M11,3 H13 V13 L17,9 L18.4,10.4 L12,17 L5.6,10.4 L7,9 L11,13 Z M5,19 H19 V21 H5 Z"),
     Info(24f, "M12,2 A10,10 0 1,1 12,22 A10,10 0 1,1 12,2 Z M12,4 A8,8 0 1,0 12,20 A8,8 0 1,0 12,4 Z M11,7 H13 V9 H11 Z M11,11 H13 V17 H11 Z"),
+    Tray(24f, "M11,3 H13 V11 L16,8 L17.4,9.4 L12,14.8 L6.6,9.4 L8,8 L11,11 Z M4,15 H6 V19 H18 V15 H20 V21 H4 Z"),
     Reorder(24f, "M4,8 H20 V10 H4 Z M4,14 H20 V16 H4 Z");
 
     val vector: ImageVector by lazy {

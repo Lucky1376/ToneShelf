@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 
@@ -79,6 +80,7 @@ class PlaybackCacheTest {
     fun proxyCachesOnlyCompleteAudioAndSupportsRangesOnReplay() = runBlocking {
         val directory = Files.createTempDirectory("toneshelf-cache-test")
         val requests = AtomicInteger()
+        val replaced = AtomicBoolean()
         val fixture = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         fixture.createContext("/") { exchange ->
             exchange.use {
@@ -87,11 +89,17 @@ class PlaybackCacheTest {
                         val album = if ("offset=0" in it.requestURI.rawQuery) """{"album":[{"id":"album"}]}""" else "{}"
                         it.json(""""albumList2":$album""")
                     }
-                    "/rest/getAlbum.view" -> it.json(""""album":{"song":[{"id":"track","title":"Test","suffix":"mp3"}]}""")
+                    "/rest/getAlbum.view" -> it.json(""""album":{"song":[
+                        {"id":"track","title":"Test","suffix":"mp3","changed":"${replaced.get()}"}
+                    ]}""")
                     "/rest/stream.view" -> {
                         requests.incrementAndGet()
                         val full = it.requestHeaders.getFirst("Range") != "bytes=1-2"
-                        val bytes = if (full) "audio" else "ud"
+                        val bytes = when {
+                            !full -> "ud"
+                            replaced.get() -> "music"
+                            else -> "audio"
+                        }
                         it.responseHeaders.set("Content-Type", "audio/mpeg")
                         it.responseHeaders.set("Content-Range", if (full) "bytes 0-4/5" else "bytes 1-2/5")
                         it.sendResponseHeaders(206, bytes.length.toLong())
@@ -114,13 +122,17 @@ class PlaybackCacheTest {
                         HttpResponse.BodyHandlers.ofString(),
                     )
                     check(get("bytes=1-2").body() == "ud")
-                    check(cache.open(track.downloadKey) == null)
+                    check(cache.status.value.used == 0L)
                     check(get("bytes=0-").body() == "audio")
                     withTimeout(3_000) { cache.status.first { it.used == 5L } }
                     val replay = get("bytes=1-2")
                     check(replay.statusCode() == 206 && replay.body() == "ud")
                     check(replay.headers().firstValue("Content-Range").orElseThrow() == "bytes 1-2/5")
                     check(requests.get() == 2)
+                    replaced.set(true)
+                    check(server.tracks().single().streamUrl == track.streamUrl)
+                    check(get("bytes=0-").body() == "music")
+                    check(requests.get() == 3)
                 }
             }
         } finally {

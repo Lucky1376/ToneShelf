@@ -86,7 +86,7 @@ internal fun HomePage(
     val current = state.current
     val groups = model.libraryGroups
     val recent = state.recentTracks
-    val favorites = remember(tracks, state.favorites) { tracks.filter { it.path in state.favorites }.take(8) }
+    val favorites = state.favoriteTracks.take(8)
     val suggestions = remember(tracks, state.favorites, recent, current) {
         suggestHomeTracks(tracks, state.favorites, recent, current)
     }
@@ -352,7 +352,7 @@ internal fun LibraryPage(
                     TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
                         playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
                         keepOccurrences = true,
-                        titleStatus = { if (status.complete) DownloadedBadge() },
+                        titleStatus = { if (status.allReady) DownloadedBadge() },
                         extraControl = {
                             if (status.canDownload) {
                                 DownloadTooltip(status.action) {
@@ -363,7 +363,7 @@ internal fun LibraryPage(
                             }
                         },
                         playlistActions = {
-                            if (status.saved != null && !status.complete) {
+                            if (status.inQueue || status.ready > 0 && !status.allReady) {
                                 Text(tr("{0} из {1}", status.ready, status.total), style = MaterialTheme.typography.labelMedium)
                                 if (status.inQueue && status.total > 0) {
                                     LinearProgressIndicator({ status.ready.toFloat() / status.total }, Modifier.fillMaxWidth())
@@ -371,7 +371,9 @@ internal fun LibraryPage(
                             }
                         },
                     ) {
-                        ServerPlaylistMenu(status, download) { offlineToRemove = it }
+                        ServerPlaylistMenu(status, download, { model.cancelServerPlaylistDownload(playlist.offlineId) }) {
+                            offlineToRemove = it
+                        }
                     }
                 }
             }
@@ -529,16 +531,22 @@ internal fun LibraryPage(
                         val status = ServerPlaylistDownload(list, state)
                         PlaylistCard(list.name, list.tracks.size, list.tracks, model,
                             open = { onOpen(LibraryDestination.ServerPlaylist(list.id)) },
-                            play = { model.playCollection(list.tracks) },
-                            shuffle = { model.playCollection(list.tracks, shuffle = true) },
-                            source = if (status.complete) tr("Скачано") else state.serverLabel,
+                            play = { model.playOfflinePlaylist(list.tracks) },
+                            shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
+                            source = when {
+                                status.allReady -> tr("Скачано")
+                                status.ready > 0 -> tr("Скачано {0} из {1}", status.ready, status.total)
+                                else -> state.serverLabel
+                            },
                             progress = {
                                 if (status.saved != null && status.inQueue) {
                                     PlaylistDownloadProgress(status.ready, list.downloadKeys, state.offlineTransfers)
                                 }
                             },
                         ) {
-                            ServerPlaylistMenu(status, { downloadPlaylist(list) }) { offlineToRemove = it }
+                            ServerPlaylistMenu(status, { downloadPlaylist(list) }, { model.cancelServerPlaylistDownload(list.offlineId) }) {
+                                offlineToRemove = it
+                            }
                         }
                     }
                 }
@@ -627,9 +635,9 @@ internal fun LibraryPage(
             }
             else -> {
                 val downloadedPaths = state.downloadedPaths.takeIf { tab == LibraryTab.Server && downloadedOnly }
-                val tracks = remember(library, state.serverTracks, state.favorites, tab, matcher, sort, descending, downloadedPaths) {
+                val tracks = remember(library, state.serverTracks, state.favoriteTracks, tab, matcher, sort, descending, downloadedPaths) {
                     val source = when (tab) {
-                        LibraryTab.Favorites -> library.filter { it.path in state.favorites }
+                        LibraryTab.Favorites -> state.favoriteTracks
                         LibraryTab.Server -> state.serverTracks
                         else -> library
                     }
@@ -644,6 +652,17 @@ internal fun LibraryPage(
                                 downloadedOnly = !downloadedOnly
                                 resetSectionScroll()
                             }, label = { Text(tr("Скачанные")) }, modifier = Modifier.align(Alignment.CenterVertically))
+                            FilledTonalButton(
+                                onClick = model::syncServer,
+                                enabled = !state.serverBusy && !state.serverNeedsLogin,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            ) {
+                                if (state.serverBusy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(tr(if (state.serverBusy) "Синхронизация…" else "Синхронизировать"))
+                            }
                         }
                         if (tracks.isNotEmpty()) {
                             FilledTonalButton(
@@ -670,7 +689,7 @@ internal fun LibraryPage(
                 } else {
                     val message = when (tab) {
                         LibraryTab.Favorites -> tr("Нажми сердечко возле любимого трека.")
-                        LibraryTab.Server -> tr("Обнови медиатеку сервера в настройках.")
+                        LibraryTab.Server -> tr("Синхронизируй медиатеку, чтобы получить треки с сервера.")
                         else -> tr("Добавь папку с музыкой или открой файл.")
                     }
                     EmptyLibraryList(matcher.active, tr("Здесь пока пусто"), message, Glyph.Library)
@@ -682,9 +701,13 @@ internal fun LibraryPage(
     }
 
     offlineToRemove?.let { playlist ->
-        RemoveSavedPlaylistDialog(playlist.name, { offlineToRemove = null }) {
+        val keys = playlist.keys.toSet()
+        val shared = state.offlinePlaylists.any { other ->
+            other.id != playlist.id && other.keys.any { it in keys && it in state.downloadedServerKeys }
+        }
+        RemoveSavedPlaylistDialog(playlist.name, keys.count { it in state.downloadedServerKeys }, shared, { offlineToRemove = null }) {
             offlineToRemove = null
-            model.removeOfflinePlaylist(playlist.id)
+            model.removeOfflinePlaylist(playlist.id, keys)
             if (destination == LibraryDestination.OfflinePlaylist(playlist.id)) onBack()
         }
     }
@@ -763,15 +786,20 @@ private fun ServerCatalogDownloadAction(state: PlayerState, model: PlayerModel) 
 
 private class ServerPlaylistDownload(playlist: ServerPlaylist, state: PlayerState) {
     val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
-    val total = playlist.tracks.size
+    val total = playlist.tracks.size + playlist.unresolvedCount
     private val missing = playlist.tracks.filterNot { it.path in state.downloadedPaths }
-    val ready = total - missing.size
+    val ready = playlist.tracks.size - missing.size
+    val allReady = total > 0 && ready == total
+    val removable = if (saved != null || ready > 0) OfflinePlaylist(
+        playlist.offlineId, playlist.name, saved?.tracks.orEmpty(), (playlist.downloadKeys + saved?.keys.orEmpty()).distinct(),
+    ) else null
     private val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
-    val complete = saved != null && !updated && missing.isEmpty()
+    private val complete = saved != null && !updated && allReady
+    val canCancel = state.downloadsByPlaylist[playlist.offlineId].orEmpty().isNotEmpty()
     val inQueue = missing.any { it.path in state.queuedDownloadPaths }
     val pending = state.offlineFolder != null && saved != null && !updated && missing.isNotEmpty() &&
         missing.all { it.path in state.queuedDownloadPaths }
-    val canDownload = (!complete && total > 0) || updated
+    val canDownload = playlist.unresolvedCount == 0 && ((!complete && total > 0) || updated)
     val action: String get() = when {
         updated -> tr("Обновить загрузку")
         saved != null -> tr("Доскачать")
@@ -799,7 +827,9 @@ private fun LocalPlaylistMenu(rename: () -> Unit, export: () -> Unit, delete: ()
 }
 
 @Composable
-private fun ServerPlaylistMenu(status: ServerPlaylistDownload, download: () -> Unit, remove: (OfflinePlaylist) -> Unit) {
+private fun ServerPlaylistMenu(
+    status: ServerPlaylistDownload, download: () -> Unit, cancel: () -> Unit, remove: (OfflinePlaylist) -> Unit,
+) {
     PlaylistOptions { close ->
         if (status.canDownload || status.saved == null) {
             PlayerMenuItem(text = { Text(status.action) }, enabled = status.canDownload && !status.pending, onClick = {
@@ -807,7 +837,13 @@ private fun ServerPlaylistMenu(status: ServerPlaylistDownload, download: () -> U
                 download()
             })
         }
-        status.saved?.let { saved ->
+        if (status.canCancel) {
+            PlayerMenuItem(text = { Text(tr("Отменить загрузку")) }, onClick = {
+                close()
+                cancel()
+            })
+        }
+        status.removable?.let { saved ->
             PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
                 close()
                 remove(saved)
@@ -945,12 +981,20 @@ private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridStat
 }
 
 @Composable
-private fun RemoveSavedPlaylistDialog(name: String, dismiss: () -> Unit, remove: () -> Unit) {
+private fun RemoveSavedPlaylistDialog(
+    name: String, downloaded: Int, shared: Boolean, dismiss: () -> Unit, remove: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(tr("Удалить загрузку")) },
-        text = { Text(tr("Удалить сохранённый плейлист «{0}»?", name)) },
-        confirmButton = { TextButton(onClick = remove) { Text(tr("Удалить")) } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Удалить с диска все скачанные треки плейлиста «{0}»?", name))
+                Text(tr("Скачано треков · {0}", downloaded), style = MaterialTheme.typography.bodyMedium)
+                if (shared) Text(tr("Общие треки также исчезнут из офлайна других плейлистов."))
+            }
+        },
+        confirmButton = { TextButton(onClick = remove) { Text(tr(if (shared) "Удалить и общие треки" else "Удалить загрузку")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
     )
 }
@@ -1481,11 +1525,21 @@ internal fun TrackRow(
                     menu = false
                     model.toggleFavorite(track)
                 })
-                if (!remote) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
+                val serverTrack = remote || model.serverDownloadKey(track.path) != null
+                if (!serverTrack) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
                 if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
                     onClick = { menu = false; model.removeOfflineTrack(track) })
-                else if (remote) PlayerMenuItem(text = { Text(tr("Скачать трек")) },
-                    onClick = { menu = false; model.download(track) })
+                else if (serverTrack) {
+                    if (track.path in state.queuedStandaloneDownloadPaths) {
+                        PlayerMenuItem(text = { Text(tr("Отменить загрузку")) }, onClick = {
+                            menu = false
+                            model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
+                        })
+                    } else {
+                        val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
+                        PlayerMenuItem(text = { Text(label) }, onClick = { menu = false; model.download(track) })
+                    }
+                }
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }
