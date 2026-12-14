@@ -19,11 +19,21 @@ class ThemePreferencesRepository @Inject constructor(
         val PLAYER_THEME_PREFERENCE = stringPreferencesKey("player_theme_preference_v2")
         val ALBUM_ART_PALETTE_STYLE = stringPreferencesKey("album_art_palette_style_v1")
         val ALBUM_ART_COLOR_ACCURACY = intPreferencesKey("album_art_color_accuracy_v1")
+        val CUSTOM_ACCENT = intPreferencesKey("toneshelf_custom_accent_rgb")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val GLOBAL_NOW_PLAYING_THEME_ENABLED = booleanPreferencesKey("global_now_playing_theme_enabled_v1")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
         val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
         val INTERFACE_SCALE = intPreferencesKey("interface_scale_percent")
+    }
+
+    val customAccentFlow: Flow<Int?> = dataStore.data.map { preferences ->
+        preferences[Keys.CUSTOM_ACCENT]?.takeIf { it in 0..0xFFFFFF }
+    }
+
+    suspend fun setCustomAccent(rgb: Int?) = dataStore.edit { preferences ->
+        if (rgb == null) preferences.remove(Keys.CUSTOM_ACCENT)
+        else preferences[Keys.CUSTOM_ACCENT] = rgb.coerceIn(0, 0xFFFFFF)
     }
 
     val appThemeModeFlow: Flow<String> = dataStore.data.map { preferences ->

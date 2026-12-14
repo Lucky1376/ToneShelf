@@ -70,6 +70,7 @@ data class SettingsUiState(
     val isLoadingDirectories: Boolean = false,
     val appLanguageTag: String = AppLanguage.SYSTEM.tag,
     val appThemeMode: String = AppThemeMode.FOLLOW_SYSTEM,
+    val customAccentRgb: Int? = null,
     val globalNowPlayingThemeEnabled: Boolean = false,
     val themePreset: String = ThemePreset.DEFAULT,
     val interfaceAppearance: InterfaceAppearance = InterfaceAppearance(),
@@ -272,6 +273,11 @@ class SettingsViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            themePreferencesRepository.customAccentFlow.collect { accent ->
+                _uiState.update { it.copy(customAccentRgb = accent) }
+            }
+        }
         viewModelScope.launch {
             themePreferencesRepository.themePresetFlow.collect { preset ->
                 _uiState.update { it.copy(themePreset = preset) }
@@ -714,6 +720,10 @@ class SettingsViewModel @Inject constructor(
         val normalized = AppLanguage.normalize(languageTag)
         AppLocaleManager.applyLanguage(context, normalized)
         _uiState.update { it.copy(appLanguageTag = normalized) }
+    }
+
+    fun setCustomAccent(rgb: Int?) {
+        viewModelScope.launch { themePreferencesRepository.setCustomAccent(rgb) }
     }
 
     fun setAppThemeMode(mode: String) {

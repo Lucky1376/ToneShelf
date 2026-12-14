@@ -299,4 +299,8 @@
     <string name="soulseek_download_complete">Трек сохранён в Music/ToneShelf/Soulseek</string>
     <string name="artist_image_source">Источник фото исполнителей</string>
     <string name="artist_image_source_description">Если фото в Wikimedia недоступно, используется Deezer.</string>
+    <string name="toneshelf_accent">Свой цвет акцента</string>
+    <string name="toneshelf_accent_default">Цвет по умолчанию</string>
+    <string name="toneshelf_accent_hex">Цвет в HEX, например #BAAAF4</string>
+    <string name="toneshelf_accent_album_priority">Если включены цвета обложки, они имеют приоритет.</string>
 </resources>

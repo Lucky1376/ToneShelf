@@ -85,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -146,6 +147,7 @@ import com.lostf1sh.pixelplayeross.presentation.viewmodel.MainViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.PlayerViewModel
 import com.lostf1sh.pixelplayeross.presentation.splash.PixelPlayerSplash
 import com.lostf1sh.pixelplayeross.ui.theme.PixelPlayerTheme
+import com.lostf1sh.pixelplayeross.ui.theme.generateColorSchemeFromSeed
 import com.lostf1sh.pixelplayeross.ui.theme.resolveAppWideNowPlayingColorSchemePair
 import com.lostf1sh.pixelplayeross.ui.theme.LocalShowScrollbar
 import com.lostf1sh.pixelplayeross.utils.AppLocaleManager
@@ -305,6 +307,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
+            val customAccent by themePreferencesRepository.customAccentFlow.collectAsStateWithLifecycle(initialValue = null)
+            val customAccentScheme = remember(customAccent) {
+                customAccent?.let { generateColorSchemeFromSeed(Color(0xFF000000L or it.toLong())) }
+            }
             val appThemeMode by themePreferencesRepository.appThemeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.FOLLOW_SYSTEM)
             val themePreset by themePreferencesRepository.themePresetFlow.collectAsStateWithLifecycle(initialValue = ThemePreset.DEFAULT)
             val interfaceAppearance by themePreferencesRepository.interfaceAppearanceFlow.collectAsStateWithLifecycle(initialValue = InterfaceAppearance())
@@ -391,7 +397,7 @@ class MainActivity : ComponentActivity() {
 
             PixelPlayerTheme(
                 darkTheme = useDarkTheme,
-                colorSchemePairOverride = appWideNowPlayingScheme,
+                colorSchemePairOverride = appWideNowPlayingScheme ?: customAccentScheme,
                 themePreset = themePreset,
                 interfaceAppearance = interfaceAppearance
             ) {
