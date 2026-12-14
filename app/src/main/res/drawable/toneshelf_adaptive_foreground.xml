@@ -2,7 +2,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="512" android:viewportHeight="512">
-    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.56" android:scaleY="0.56">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.50" android:scaleY="0.50">
         <path android:name="record-rim" android:fillColor="#BAAAF4" android:pathData="M325 60 C413 60 462 130 462 216 C462 302 404 372 318 372 C232 372 172 302 172 216 C172 130 233 60 325 60 Z" />
         <path android:name="vinyl" android:fillColor="#362A53" android:pathData="M325 79 C399 79 444 139 444 216 C444 293 395 353 318 353 C243 353 190 293 190 216 C190 139 244 79 325 79 Z" />
         <path android:name="groove" android:fillColor="#8876BF" android:pathData="M333 125 C384 131 419 172 419 217 C419 265 387 306 341 316 L337 300 C378 291 403 256 403 217 C403 179 374 145 330 141 Z" />
