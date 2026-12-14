@@ -24,6 +24,7 @@ import com.lostf1sh.pixelplayeross.data.navidrome.model.NavidromeMusicFolder
 import com.lostf1sh.pixelplayeross.data.navidrome.model.NavidromeSong
 import com.lostf1sh.pixelplayeross.data.network.navidrome.NavidromeApiService
 import com.lostf1sh.pixelplayeross.data.network.navidrome.NavidromeResponseParser
+import com.lostf1sh.pixelplayeross.data.network.navidrome.SubsonicApiException
 import com.lostf1sh.pixelplayeross.data.preferences.PlaylistPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.stream.BulkSyncResult
@@ -440,6 +441,20 @@ class NavidromeRepository @Inject constructor(
                     emptySet()
                 }
 
+                if (folderFilterIds.isEmpty() && api.identifyCatalogServer().getOrThrow().equals("navidrome", ignoreCase = true)) {
+                    val directCatalog = fetchSongCatalog()
+                    if (directCatalog.isSuccess) {
+                        val entries = directCatalog.getOrThrow().map { it.toEntity(LIBRARY_PLAYLIST_ID) }
+                        dao.replaceLibrarySongs(entries)
+                        onProgress?.invoke(1f, context.getString(R.string.dash_status_library_sync_complete))
+                        return@withContext Result.success(entries.size)
+                    }
+                    val error = directCatalog.exceptionOrNull() ?: error("Missing catalog error")
+                    if (error !is SubsonicApiException || error.code !in setOf(0, 10, 20, 50)) {
+                        return@withContext Result.failure(error)
+                    }
+                }
+
                 val fetchedAlbums = if (folderFilterIds.isEmpty()) {
                     fetchAllAlbums(pageSize).getOrElse { error ->
                         Timber.w(error, "$TAG: Album fetch failed, keeping cached library")
@@ -483,10 +498,7 @@ class NavidromeRepository @Inject constructor(
                                     onSuccess = { songJsons ->
                                         NavidromeResponseParser.parseSongs(songJsons)
                                     },
-                                    onFailure = {
-                                        Timber.w(it, "$TAG: Failed to fetch songs for album $albumId")
-                                        emptyList()
-                                    }
+                                    onFailure = { throw it }
                                 )
                             }
                         }
@@ -524,6 +536,20 @@ class NavidromeRepository @Inject constructor(
         }
     }
 
+    private suspend fun fetchSongCatalog(): Result<List<NavidromeSong>> {
+        val songs = linkedMapOf<String, NavidromeSong>()
+        var offset = 0
+        while (true) {
+            val page = api.getSongCatalogPage(offset, 1000).getOrElse { return Result.failure(it) }
+            if (page.isEmpty()) return Result.success(songs.values.toList())
+            val parsed = NavidromeResponseParser.parseSongs(page)
+            if (parsed.size != page.size || parsed.any { songs.putIfAbsent(it.id, it) != null }) {
+                return Result.failure(java.io.IOException("Invalid or repeated Navidrome song catalog page"))
+            }
+            offset += page.size
+        }
+    }
+
     /**
      * Fetch all albums from server with pagination. A failed page request fails the
      * whole fetch — treating it as end-of-list would silently sync a partial library.
@@ -531,6 +557,7 @@ class NavidromeRepository @Inject constructor(
     private suspend fun fetchAllAlbums(pageSize: Int, musicFolderId: String? = null): Result<List<JSONObject>> {
         val allAlbums = mutableListOf<JSONObject>()
         var offset = 0
+        val ids = hashSetOf<String>()
 
         while (true) {
             val albumsResult = api.getAlbumList(
@@ -543,9 +570,11 @@ class NavidromeRepository @Inject constructor(
             val albumJsons = albumsResult.getOrElse { return Result.failure(it) }
             if (albumJsons.isEmpty()) break
 
+            if (albumJsons.any { album -> album.optString("id").let { it.isBlank() || !ids.add(it) } }) {
+                return Result.failure(java.io.IOException("Invalid or repeated Subsonic album catalog page"))
+            }
             allAlbums.addAll(albumJsons)
             offset += albumJsons.size
-            if (albumJsons.size < pageSize) break
         }
 
         return Result.success(allAlbums)

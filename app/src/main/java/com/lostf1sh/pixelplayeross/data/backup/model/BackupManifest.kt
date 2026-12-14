@@ -6,7 +6,8 @@ data class BackupManifest(
     val appVersionCode: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val deviceInfo: DeviceInfo = DeviceInfo(),
-    val modules: Map<String, BackupModuleInfo> = emptyMap()
+    val modules: Map<String, BackupModuleInfo> = emptyMap(),
+    val sourceAppId: String? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 4

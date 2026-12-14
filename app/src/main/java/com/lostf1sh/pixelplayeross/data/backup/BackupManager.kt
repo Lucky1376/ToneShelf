@@ -91,6 +91,7 @@ class BackupManager @Inject constructor(
             val manifest = BackupManifest(
                 schemaVersion = BackupManifest.CURRENT_SCHEMA_VERSION,
                 appVersion = packageInfo?.versionName ?: "unknown",
+                sourceAppId = context.packageName,
                 appVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     packageInfo?.longVersionCode?.toInt() ?: 0
                 } else {
@@ -111,7 +112,7 @@ class BackupManager @Inject constructor(
             backupWriter.write(uri, manifest, modulePayloads, passphrase = passphrase).getOrThrow()
 
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
-                "Backup complete", "Your PixelPlayerOSS backup was created successfully.")
+                "Backup complete", "Your ToneShelf backup was created successfully.")
         }
     }
 

@@ -289,7 +289,7 @@
     <string name="setup_external_services_subtitle">По умолчанию ToneShelf работает офлайн. Включайте только те онлайн-запросы, которые вам нужны.</string>
     <string name="setup_permission_media_description">ToneShelf нужен доступ к вашим аудиофайлам, чтобы создать музыкальную медиатеку.</string>
     <string name="setup_permission_alarms_description">Необязательно, но рекомендуется, если вы используете таймер сна и хотите, чтобы ToneShelf останавливал воспроизведение точно вовремя.</string>
-    <string name="setup_backup_have_description">Если у вас уже есть резервная копия ToneShelf, восстановите её сейчас и пропустите большую часть оставшейся настройки на этом устройстве.</string>
+    <string name="setup_backup_have_description">Восстановите резервную копию ToneShelf или PixelPlayerOSS, чтобы перенести настройки на этот телефон.</string>
     <string name="setup_theme_dark_description">Стандартная тёмная тема Material 3 для ToneShelf.</string>
     <string name="home_empty_placeholder_subtitle">Ваш микс появится здесь, когда ToneShelf найдёт треки или синхронизирует источник.</string>
     <string name="crash_report_share_subject">Отчёт о сбое ToneShelf</string>

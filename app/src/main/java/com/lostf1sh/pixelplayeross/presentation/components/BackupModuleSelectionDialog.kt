@@ -315,7 +315,17 @@ fun BackupModuleSelectionDialog(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Text(
-                                                text = plan.manifest.appVersion.ifEmpty { stringResource(R.string.presentation_batch_g_backup_unknown) },
+                                                text = stringResource(
+                                                    R.string.backup_app_and_version,
+                                                    when (plan.manifest.sourceAppId) {
+                                                        "org.toneshelf" -> "ToneShelf"
+                                                        null, "com.lostf1sh.pixelplayeross" -> "PixelPlayerOSS"
+                                                        else -> stringResource(R.string.presentation_batch_g_backup_unknown)
+                                                    },
+                                                    plan.manifest.appVersion.ifEmpty {
+                                                        stringResource(R.string.presentation_batch_g_backup_unknown)
+                                                    },
+                                                ),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )

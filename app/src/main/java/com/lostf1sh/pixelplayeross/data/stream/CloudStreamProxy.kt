@@ -77,6 +77,8 @@ abstract class CloudStreamProxy<K : Any>(
             .build()
     }
 
+    protected open suspend fun selectStreamingClient(): OkHttpClient = streamingClient
+
     @Volatile
     private var sessionToken: String = ""
 
@@ -255,7 +257,7 @@ abstract class CloudStreamProxy<K : Any>(
                         }
 
                         val response = withContext(Dispatchers.IO) {
-                            streamingClient.newCall(requestBuilder.build()).execute()
+                            selectStreamingClient().newCall(requestBuilder.build()).execute()
                         }
 
                         response.use { upstream ->

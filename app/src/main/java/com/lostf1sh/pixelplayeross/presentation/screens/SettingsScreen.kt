@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -151,6 +152,16 @@ fun SettingsScreen(
     var showCornerRadiusOverlay by remember { mutableStateOf(false) }
     var showAiMix by rememberSaveable { mutableStateOf(false) }
     if (showAiMix) AiMixSettingsDialog(onDismiss = { showAiMix = false })
+    var showSoulseek by rememberSaveable { mutableStateOf(false) }
+    if (showSoulseek) SoulseekDialog(onDismiss = { showSoulseek = false })
+    var showJio by rememberSaveable { mutableStateOf(false) }
+    if (showJio) JioSaavnDialog(
+        onDismiss = { showJio = false },
+        onPlay = { song ->
+            playerViewModel.playSongs(listOf(song), song, queueName = "JioSaavn")
+            showJio = false
+        },
+    )
 
     val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
     var collapseFraction by remember { mutableStateOf(0f) }
@@ -305,6 +316,20 @@ fun SettingsScreen(
                         icon = Icons.Rounded.AutoAwesome,
                         colors = colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer,
                         onClick = { showAiMix = true },
+                    )
+                    ExpressiveNavigationItem(
+                        title = "JioSaavn",
+                        subtitle = stringResource(R.string.jio_summary),
+                        icon = Icons.Rounded.MusicNote,
+                        colors = colorScheme.secondaryContainer to colorScheme.onSecondaryContainer,
+                        onClick = { showJio = true },
+                    )
+                    ExpressiveNavigationItem(
+                        title = "Soulseek",
+                        subtitle = stringResource(R.string.soulseek_summary),
+                        icon = Icons.Rounded.MusicNote,
+                        colors = colorScheme.secondaryContainer to colorScheme.onSecondaryContainer,
+                        onClick = { showSoulseek = true },
                     )
                 }
             }

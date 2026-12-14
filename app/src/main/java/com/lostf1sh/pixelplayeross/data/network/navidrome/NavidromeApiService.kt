@@ -394,6 +394,25 @@ class NavidromeApiService @Inject constructor(
         return requestAndParse("search3", params)
     }
 
+    suspend fun identifyCatalogServer(): Result<String> =
+        requestAndParse("ping").map { it.optString("type") }
+
+    suspend fun getSongCatalogPage(offset: Int, limit: Int): Result<List<JSONObject>> =
+        requestAndParse("search3", mapOf(
+            "query" to "",
+            "artistCount" to "0",
+            "albumCount" to "0",
+            "songCount" to limit.toString(),
+            "songOffset" to offset.toString(),
+        )).mapCatching { response ->
+            val catalog = response.getJSONObject("searchResult3")
+            val songs = catalog.optJSONArray("song")
+            if (catalog.has("song") && songs == null) {
+                throw java.io.IOException("Subsonic song catalog page is not an array")
+            }
+            if (songs == null) emptyList() else (0 until songs.length()).map(songs::getJSONObject)
+        }
+
     /**
      * Search for songs only.
      */
