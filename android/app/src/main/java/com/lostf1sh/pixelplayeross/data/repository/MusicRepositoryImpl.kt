@@ -126,14 +126,21 @@ class MusicRepositoryImpl @Inject constructor(
 
     private suspend fun Artist.withFolderArtwork(): Artist {
         if (!customImageUri.isNullOrBlank()) return this
-        val folderImage = artistImageRepository.getFolderArtistImageUrl(id, name) ?: return this
-        return copy(imageUrl = folderImage)
+        val selected = userPreferencesRepository.artistImageSourceFlow.first()
+        val remote = imageUrl?.takeIf { image ->
+            if (selected == ArtistImageSource.WIKIMEDIA) image.contains("upload.wikimedia.org")
+            else !image.contains("upload.wikimedia.org")
+        }
+        val fallback = remote ?: artistImageRepository.getFolderArtistImageUrl(id, name)
+        return copy(imageUrl = fallback)
     }
 
     private fun Flow<List<Artist>>.withFolderArtwork(): Flow<List<Artist>> =
-        combine(this, artistImageRepository.folderArtworkRevision) { artists, _ ->
-            artists.map { it.withFolderArtwork() }
-        }
+        combine(
+            this, artistImageRepository.folderArtworkRevision,
+            userPreferencesRepository.artistLocalImageFallbackFlow,
+            userPreferencesRepository.artistImageSourceFlow,
+        ) { artists, _, _, _ -> artists.map { it.withFolderArtwork() } }
 
     private fun normalizePath(path: String): String =
         runCatching { File(path).canonicalPath }.getOrElse { File(path).absolutePath }

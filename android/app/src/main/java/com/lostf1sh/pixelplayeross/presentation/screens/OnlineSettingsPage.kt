@@ -147,7 +147,8 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
     }
     ToneShelfSettingsPage(stringResource(R.string.toneshelf_online_services), onBack) {
         route?.let { current ->
-            ToneShelfSettingsCard(stringResource(R.string.toneshelf_jio_connection)) {
+            ToneShelfSettingsCard(stringResource(R.string.toneshelf_alternate_connection)) {
+                Text(stringResource(R.string.toneshelf_alternate_connection_description), style = MaterialTheme.typography.bodyMedium)
                 ToneShelfSettingsField(
                     value = current.endpoint, onValueChange = { route = current.copy(endpoint = it) },
                     label = { Text(stringResource(R.string.toneshelf_proxy_address)) },

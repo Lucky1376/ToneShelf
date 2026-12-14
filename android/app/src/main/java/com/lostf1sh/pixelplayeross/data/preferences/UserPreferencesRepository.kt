@@ -247,6 +247,7 @@ constructor(
 
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
+        val ARTIST_LOCAL_IMAGE_FALLBACK = booleanPreferencesKey("artist_local_image_fallback")
         val ARTIST_IMAGE_SOURCE = stringPreferencesKey("artist_image_source")
         val ONLINE_LYRICS_PROVIDERS = stringSetPreferencesKey("online_lyrics_providers")
         val SHOW_LYRICS_CAPSULE = booleanPreferencesKey("show_lyrics_capsule")
@@ -776,6 +777,13 @@ constructor(
                 preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] = LyricsSourcePreference.EMBEDDED_FIRST.name
             }
         }
+    }
+
+    val artistLocalImageFallbackFlow: Flow<Boolean> =
+        dataStore.data.map { it[PreferencesKeys.ARTIST_LOCAL_IMAGE_FALLBACK] ?: true }.distinctUntilChanged()
+
+    suspend fun setArtistLocalImageFallback(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.ARTIST_LOCAL_IMAGE_FALLBACK] = enabled }
     }
 
     val artistImageSourceFlow: Flow<ArtistImageSource> =

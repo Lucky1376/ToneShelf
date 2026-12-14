@@ -161,6 +161,7 @@ class ArtistImageRepositoryTest {
         val enabled = MutableStateFlow(true)
         val preferences = userPreferencesRepository()
         every { preferences.useFolderAlbumArtFlow } returns enabled
+        every { preferences.artistLocalImageFallbackFlow } returns flowOf(true)
         val repository = ArtistImageRepository(deezerApiService, musicDao, preferences, context)
         val directories = listOf("/Music/Artist Name/Album")
         val image = File("/Music/Artist Name/artist.jpg")
@@ -222,6 +223,7 @@ class ArtistImageRepositoryTest {
         return mockk {
             every { this@mockk.externalArtistImagesEnabledFlow } returns flowOf(externalArtistImagesEnabled)
             every { this@mockk.useFolderAlbumArtFlow } returns flowOf(folderArtworkEnabled)
+            every { this@mockk.artistLocalImageFallbackFlow } returns flowOf(true)
         }
     }
 }

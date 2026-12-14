@@ -3,6 +3,7 @@ package com.lostf1sh.pixelplayeross.data.repository
 import android.content.Context
 import android.os.SystemClock
 import android.text.Html
+import com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -28,14 +29,9 @@ enum class ArtistImageSource(val label: String) {
 @Singleton
 class WikimediaArtistImage @Inject constructor(
     @ApplicationContext context: Context,
-    baseClient: OkHttpClient,
+    private val alternativeConnection: JioSaavn,
 ) {
     private val cache = context.getSharedPreferences("toneshelf_wikimedia_art", Context.MODE_PRIVATE)
-    private val client = baseClient.newBuilder().followRedirects(false).followSslRedirects(false)
-        .addNetworkInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder()
-                .header("User-Agent", "ToneShelf/1.0 (https://github.com/Lucky1376/ToneShelf)").build())
-        }.build()
     private val musicBrainzLock = Mutex()
     private var lastMusicBrainzRequest = -1_000L
 
@@ -111,11 +107,16 @@ class WikimediaArtistImage @Inject constructor(
             api("https://musicbrainz.org", "/ws/2/$path", parameters + ("fmt" to "json"))
         }
 
-    private fun api(base: String, path: String, params: Map<String, String>): JSONObject {
+    private suspend fun api(base: String, path: String, params: Map<String, String>): JSONObject {
         val url = base.toHttpUrl().newBuilder().encodedPath(path).apply {
             params.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
-        return client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+        return alternativeConnection.client().newCall(
+            Request.Builder().url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "ToneShelf/1.0 (https://github.com/Lucky1376/ToneShelf)")
+                .build()
+        )
             .execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Artist artwork HTTP ${response.code}")
                 val source = response.body.source()

@@ -100,18 +100,26 @@ class ArtistImageRepository @Inject constructor(
      */
     suspend fun getArtistImageUrl(artistName: String, artistId: Long): String? {
         if (artistName.isBlank()) return null
-        getFolderArtistImageUrl(artistId, artistName)?.let { return it }
-        if (!userPreferencesRepository.externalArtistImagesEnabledFlow.first()) return null
+        val externalEnabled = userPreferencesRepository.externalArtistImagesEnabledFlow.first()
+        if (!externalEnabled) return getFolderArtistImageUrl(artistId, artistName)
 
         if (wikimedia != null && userPreferencesRepository.artistImageSourceFlow.first() == ArtistImageSource.WIKIMEDIA) {
-            try {
-                wikimedia.find(artistName)?.let { return it }
+            val url = try {
+                wikimedia.find(artistName)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Timber.tag(TAG).w("Wikimedia lookup failed (%s)", error.javaClass.simpleName)
+                null
             }
+            if (url != null) {
+                withContext(Dispatchers.IO) { musicDao.updateArtistImageUrl(artistId, url) }
+                return url
+            }
+            return getFolderArtistImageUrl(artistId, artistName)
         }
+
+        if (wikimedia == null) getFolderArtistImageUrl(artistId, artistName)?.let { return it }
 
         val normalizedName = artistName.trim().lowercase()
 
@@ -120,7 +128,7 @@ class ArtistImageRepository @Inject constructor(
         }
         
         if (failedFetches.contains(normalizedName)) {
-            return null
+            return getFolderArtistImageUrl(artistId, artistName)
         }
 
         val (resolvedArtistId, dbCachedUrl) = withContext(Dispatchers.IO) {
@@ -129,7 +137,7 @@ class ArtistImageRepository @Inject constructor(
                 ?: musicDao.getArtistImageUrlByNormalizedName(artistName)
             canonicalArtistId to cachedUrl
         }
-        if (!dbCachedUrl.isNullOrEmpty()) {
+        if (!dbCachedUrl.isNullOrEmpty() && !dbCachedUrl.contains("upload.wikimedia.org")) {
             val upgradedDbUrl = upgradeToHighResDeezerUrl(dbCachedUrl)
             memoryCache.put(normalizedName, upgradedDbUrl)
             if (upgradedDbUrl != dbCachedUrl) {
@@ -141,6 +149,7 @@ class ArtistImageRepository @Inject constructor(
         }
 
         return fetchAndCacheArtistImage(artistName, resolvedArtistId, normalizedName)
+            ?: getFolderArtistImageUrl(artistId, artistName)
     }
 
     /**
@@ -264,7 +273,9 @@ class ArtistImageRepository @Inject constructor(
      * disabling the option (or losing image access) immediately restores the existing image.
      */
     suspend fun getFolderArtistImageUrl(artistId: Long, artistName: String): String? {
-        if (artistName.isBlank() || !isFolderArtworkEnabled()) return null
+        if (artistName.isBlank() || !userPreferencesRepository.artistLocalImageFallbackFlow.first() ||
+            !isFolderArtworkEnabled()
+        ) return null
         return withContext(Dispatchers.IO) {
             folderLookupMutex.withLock {
                 if (!isFolderArtworkEnabled()) return@withLock null

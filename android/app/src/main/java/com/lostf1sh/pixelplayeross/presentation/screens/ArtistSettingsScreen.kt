@@ -241,6 +241,13 @@ fun ArtistSettingsScreen(
                             onSelectionChanged = { viewModel.setImageSource(ArtistImageSource.valueOf(it)) },
                             leadingIcon = { Icon(Icons.Outlined.Person, null) },
                         )
+                        val localImageFallback by viewModel.localImageFallback.collectAsStateWithLifecycle(initialValue = true)
+                        SwitchSettingItem(
+                            title = stringResource(R.string.toneshelf_artist_fallback),
+                            subtitle = stringResource(R.string.toneshelf_artist_fallback_description),
+                            checked = localImageFallback,
+                            onCheckedChange = viewModel::setLocalImageFallback,
+                        )
                         SettingsItem(
                             title = stringResource(R.string.presentation_batch_g_artist_item_char_delimiters),
                             subtitle = stringResource(
