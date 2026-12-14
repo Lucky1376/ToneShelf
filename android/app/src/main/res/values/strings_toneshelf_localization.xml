@@ -71,4 +71,12 @@
         <item quantity="one">%1$d bookmark</item>
         <item quantity="other">%1$d bookmarks</item>
     </plurals>
+    <string name="toneshelf_release_notes">ToneShelf release notes</string>
+    <string name="toneshelf_lyrics_capsule">Lyrics strip in the player</string>
+    <string name="toneshelf_lyrics_capsule_description">Show the current line and shortcuts for lyrics and audio output.</string>
+    <string name="toneshelf_model_search">Find model</string>
+    <string name="toneshelf_model_sol">Recommended for most mixes</string>
+    <string name="toneshelf_model_luna">Budget option for simple requests</string>
+    <string name="toneshelf_model_terra">Fast mixes with several constraints</string>
+    <string name="toneshelf_model_astra">Higher cost, suited to complex requests</string>
 </resources>

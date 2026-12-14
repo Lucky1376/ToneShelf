@@ -181,6 +181,14 @@ fun LyricsSettingsScreen(
         ) {
             item(key = "lyrics_readability") {
                 LyricsSettingsSubsection(title = stringResource(R.string.setcat_lyrics_readability_section)) {
+                    val showLyricsCapsule by settingsViewModel.showLyricsCapsule.collectAsStateWithLifecycle(initialValue = false)
+                    SwitchSettingItem(
+                        title = stringResource(R.string.toneshelf_lyrics_capsule),
+                        subtitle = stringResource(R.string.toneshelf_lyrics_capsule_description),
+                        checked = showLyricsCapsule,
+                        onCheckedChange = settingsViewModel::setShowLyricsCapsule,
+                        leadingIcon = {},
+                    )
                     SwitchSettingItem(
                         title = stringResource(R.string.toneshelf_romanization),
                         subtitle = stringResource(R.string.toneshelf_romanization_summary),

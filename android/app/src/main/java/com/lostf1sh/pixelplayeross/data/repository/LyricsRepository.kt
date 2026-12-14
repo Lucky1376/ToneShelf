@@ -32,12 +32,12 @@ interface LyricsRepository {
     /**
      * Search for lyrics on remote API and return multiple results.
      */
-    suspend fun searchRemote(song: Song): Result<Pair<String, List<LyricsSearchResult>>>
+    suspend fun searchRemote(song: Song, onPartial: ((String, List<LyricsSearchResult>) -> Unit)? = null): Result<Pair<String, List<LyricsSearchResult>>>
   
     /**
      * Search for lyrics on remote API using query title and artist, and return multiple results.
      */
-    suspend fun searchRemoteByQuery(title: String, artist: String? = null): Result<Pair<String, List<LyricsSearchResult>>>
+    suspend fun searchRemoteByQuery(title: String, artist: String? = null, onPartial: ((String, List<LyricsSearchResult>) -> Unit)? = null): Result<Pair<String, List<LyricsSearchResult>>>
     
     /**
      * Update lyrics for a song in the database.
@@ -47,6 +47,8 @@ interface LyricsRepository {
     /**
      * Reset lyrics for a song (remove from database and cache).
      */
+    suspend fun updateStreamLyrics(song: Song, lyrics: Lyrics)
+    suspend fun resetStreamLyrics(songId: String)
     suspend fun resetLyrics(songId: Long)
     
     /**

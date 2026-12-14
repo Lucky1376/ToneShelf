@@ -88,6 +88,23 @@ class AppReleaseSourceTest {
         assertThat(UpdateChannel.ofVersionName("0.3.0-pr.137.ba94188")).isEqualTo(UpdateChannel.ALPHA)
     }
 
+    @Test
+    fun toneShelfStableRequiresAndroidAssetFromOwnRepository() {
+        val releases = JSONArray(
+            """
+            [
+              {"tag_name":"v9.0.0","assets":[{"name":"ToneShelf-Android-9.0.0.apk","browser_download_url":"https://example.invalid/ToneShelf-Android-9.0.0.apk"}]},
+              {"tag_name":"v4.0.0","assets":[{"name":"ToneShelf-Setup.exe","browser_download_url":"https://github.com/Lucky1376/ToneShelf/releases/download/v4.0.0/ToneShelf-Setup.exe"}]},
+              {"tag_name":"v2.0.0","assets":[{"name":"ToneShelf-Android-2.0.0.apk","browser_download_url":"https://github.com/Lucky1376/ToneShelf/releases/download/v2.0.0/ToneShelf-Android-2.0.0.apk"}]}
+            ]
+            """
+        )
+        val release = AppReleaseSource.parseToneShelfRelease(releases, UpdateChannel.STABLE, listOf("arm64-v8a"))!!
+        assertThat(release.versionName).isEqualTo("2.0.0")
+        assertThat(release.isNewerThan("1.0.0", 1_000)).isTrue()
+        assertThat(release.isNewerThan("2.0.0", 2_000)).isFalse()
+    }
+
     private fun alphaRelease(versionName: String) = AppRelease(
         channel = UpdateChannel.ALPHA,
         versionName = versionName,

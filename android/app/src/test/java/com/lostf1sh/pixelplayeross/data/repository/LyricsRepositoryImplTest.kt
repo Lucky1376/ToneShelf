@@ -11,15 +11,24 @@ import com.lostf1sh.pixelplayeross.data.model.SyncedLine
 import com.lostf1sh.pixelplayeross.data.model.SyncedWord
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibApiService
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibResponse
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.utils.LyricsUtils
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
 import java.nio.file.Files
 import org.junit.jupiter.api.Test
@@ -615,6 +624,38 @@ class LyricsRepositoryImplTest {
         assertThat(lines.map { it.line }).containsExactly("", "Sung line", "", "Next line").inOrder()
         assertThat(lines.map { it.translation }).containsExactly("(Uh uh)", null, null, null).inOrder()
         assertThat(lines.map { it.background?.text }).containsExactly("(Ooh ooh)", null, "(Aah)", null).inOrder()
+    }
+
+    @Test
+    fun searchShowsCompletedProviderWhileAnotherIsPending() = runTest {
+        val finishSlow = CompletableDeferred<Unit>()
+        val firstResults = CompletableDeferred<List<LyricsSearchResult>>()
+        val api = mockk<LrcLibApiService>(relaxed = true)
+        coEvery { api.searchLyrics(any(), any(), any(), any()) } coAnswers {
+            finishSlow.await()
+            arrayOf(lrcResponse("Track", "Artist", 180.0))
+        }
+        val preferences = userPreferencesRepository()
+        every { preferences.onlineLyricsProvidersFlow } returns flowOf(setOf(LyricsProvider.LRCLIB, LyricsProvider.LYRICS_OVH))
+        val network = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body("""{"lyrics":"A plain test line"}""".toResponseBody())
+                .build()
+        }.build()
+        val repository = LyricsRepositoryImpl(testContext(), api, mockk(relaxed = true), network, preferences)
+        val search = async {
+            repository.searchRemoteByQuery("Track", "Artist") { _, matches -> firstResults.complete(matches) }
+        }
+        try {
+            val partial = withContext(Dispatchers.IO) { withTimeout(5_000) { firstResults.await() } }
+            assertThat(partial.map { it.provider }).containsExactly(LyricsProvider.LYRICS_OVH)
+            assertThat(search.isCompleted).isFalse()
+        } finally {
+            finishSlow.complete(Unit)
+        }
+        val all = search.await().getOrThrow().second
+        assertThat(all.map { it.provider }).containsAtLeast(LyricsProvider.LYRICS_OVH, LyricsProvider.LRCLIB)
     }
 
     private fun testContext(filesDir: File = Files.createTempDirectory("pixelplayer-lyrics-test").toFile()): Context {

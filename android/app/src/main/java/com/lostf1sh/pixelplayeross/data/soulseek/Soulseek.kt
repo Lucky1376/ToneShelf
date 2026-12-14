@@ -78,7 +78,7 @@ class Soulseek @Inject constructor(
                     }
                 }
             }
-            if (exported) return@withContext
+            if (exported != null) return@withContext
 
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, filename)

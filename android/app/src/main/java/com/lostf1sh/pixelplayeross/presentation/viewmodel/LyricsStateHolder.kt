@@ -167,6 +167,10 @@ class LyricsStateHolder @Inject constructor(
      * Reset the lyrics search state to idle.
      */
     fun resetSearchState() {
+        val state = _searchUiState.value
+        if (state is LyricsSearchUiState.Loading || (state is LyricsSearchUiState.PickResult && state.isSearching)) {
+            cancelLoading()
+        }
         _searchUiState.value = LyricsSearchUiState.Idle
     }
 
@@ -233,7 +237,7 @@ class LyricsStateHolder @Inject constructor(
 
             val severalProviders = userPreferencesRepository.onlineLyricsProvidersFlow.first().size > 1
             if (forcePickResults || severalProviders) {
-                musicRepository.searchRemoteLyrics(song)
+                musicRepository.searchRemoteLyrics(song, ::publishPartialResults)
                     .onSuccess { (query, results) ->
                         _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList())
                     }
@@ -250,7 +254,7 @@ class LyricsStateHolder @Inject constructor(
                     }
                     .onFailure { error ->
                         if (error is NoLyricsFoundException) {
-                            musicRepository.searchRemoteLyrics(song)
+                            musicRepository.searchRemoteLyrics(song, ::publishPartialResults)
                                 .onSuccess { (query, results) ->
                                     _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList())
                                 }
@@ -273,7 +277,7 @@ class LyricsStateHolder @Inject constructor(
         loadingScope = scope
         loadingJob = scope?.launch {
             _searchUiState.value = LyricsSearchUiState.Loading
-            musicRepository.searchRemoteLyricsByQuery(title, artist)
+            musicRepository.searchRemoteLyricsByQuery(title, artist, ::publishPartialResults)
                 .onSuccess { (q, results) ->
                     _searchUiState.value = LyricsSearchUiState.PickResult(q, results.toImmutableList())
                 }
@@ -281,14 +285,22 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
+    private fun publishPartialResults(query: String, results: List<LyricsSearchResult>) {
+        _searchUiState.value = LyricsSearchUiState.PickResult(query, results.toImmutableList(), isSearching = true)
+    }
+
     /**
      * Accept a search result.
      */
     fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song) {
+        cancelLoading()
         scope?.launch {
             _searchUiState.value = LyricsSearchUiState.Success(result.lyrics)
 
-            currentSong.id.toLongOrNull()?.let { songId ->
+            val songId = currentSong.id.toLongOrNull()
+            if (songId == null) {
+                musicRepository.updateStreamLyrics(currentSong, result.lyrics)
+            } else {
                 musicRepository.updateLyrics(songId, result.rawLyrics)
             }
 
@@ -302,14 +314,16 @@ class LyricsStateHolder @Inject constructor(
     /**
      * Import from file.
      */
-    fun importLyricsFromFile(songId: Long, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
         scope?.launch {
             val sanitizedContent = validatedImport.sanitizedContent
             val parsedLyrics = validatedImport.parsedLyrics
 
-            musicRepository.updateLyrics(songId, sanitizedContent)
+            val localId = songId.toLongOrNull()
+            if (localId != null) musicRepository.updateLyrics(localId, sanitizedContent)
+            else if (currentSong?.id == songId) musicRepository.updateStreamLyrics(currentSong, parsedLyrics)
 
-            if (currentSong != null && currentSong.id.toLongOrNull() == songId) {
+            if (currentSong?.id == songId) {
                 val updatedSong = currentSong.copy(lyrics = sanitizedContent)
                 _songUpdates.emit(updatedSong to parsedLyrics.takeIf(::hasValidLyrics))
             }
@@ -318,10 +332,12 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    fun resetLyrics(songId: Long, failureMessage: String) {
+    fun resetLyrics(songId: String, failureMessage: String) {
         resetImportedLyrics(failureMessage) {
-            musicRepository.resetLyrics(songId)
-            songId.toString()
+            val localId = songId.toLongOrNull()
+            if (localId == null) musicRepository.resetStreamLyrics(songId)
+            else musicRepository.resetLyrics(localId)
+            songId
         }
     }
 

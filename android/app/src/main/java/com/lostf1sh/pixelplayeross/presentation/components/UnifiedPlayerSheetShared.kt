@@ -109,8 +109,6 @@ internal fun MiniPlayerContentInternal(
                     modifier = Modifier.size(24.dp),
                     color = LocalMaterialTheme.current.onPrimaryContainer
                 )
-            } else if (isPreparingPlayback) {
-                CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -203,7 +201,9 @@ internal fun MiniPlayerContentInternal(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    MorphingPlayPauseIcon(
+                    if (isPreparingPlayback) {
+                        CircularWavyProgressIndicator(modifier = Modifier.size(24.dp), color = LocalMaterialTheme.current.onPrimary)
+                    } else MorphingPlayPauseIcon(
                         isPlaying = isPlaying,
                         tint = LocalMaterialTheme.current.onPrimary,
                         size = 22.dp

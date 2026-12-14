@@ -39,7 +39,9 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import com.lostf1sh.pixelplayeross.presentation.components.getNavigationBarHeight
+import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -80,6 +82,8 @@ fun CloudDownloadsScreen(
     viewModel: CloudDownloadsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val jioDownloads by viewModel.jioSaavn.downloads.collectAsStateWithLifecycle()
+    val savedJio = jioDownloads.values.filterIsInstance<com.lostf1sh.pixelplayeross.data.jiosaavn.JioDownloadState.Saved>()
     val exportFolder by viewModel.exportFolder.collectAsStateWithLifecycle(initialValue = null)
     val queueingAll by viewModel.queueingAll.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -150,7 +154,7 @@ fun CloudDownloadsScreen(
                 start = 16.dp,
                 top = scaffoldPadding.calculateTopPadding() + 12.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + 24.dp
+                bottom = MiniPlayerHeight + resolveNavBarOccupiedHeight(getNavigationBarHeight(), compactMode = false) + 32.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -195,7 +199,20 @@ fun CloudDownloadsScreen(
                 }
             }
 
-            if (state.totalCount == 0) {
+            if (savedJio.isNotEmpty()) {
+                item(key = "jiosaavn_downloads") {
+                    ToneShelfSettingsCard("JioSaavn") {
+                        savedJio.forEach { track ->
+                            Column {
+                                Text(track.title, style = MaterialTheme.typography.titleMedium)
+                                if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.totalCount == 0 && savedJio.isEmpty()) {
                 item { DownloadsEmptyState() }
             }
 
@@ -422,12 +439,12 @@ private fun DownloadItemCard(
                     Spacer(Modifier.height(8.dp))
                     val progress = download.progress
                     if (progress != null) {
-                        LinearProgressIndicator(
+                        LinearWavyProgressIndicator(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

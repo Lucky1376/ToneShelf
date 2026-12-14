@@ -29,6 +29,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -106,6 +107,7 @@ fun FetchLyricsDialog(
                     is LyricsSearchUiState.PickResult -> {
                         PickResultContent(
                             results = uiState.results,
+                            isSearching = uiState.isSearching,
                             onPickResult = onPickResult,
                             onCancel = onDismiss
                         )
@@ -295,6 +297,7 @@ private fun LoadingContent() {
 @Composable
 private fun PickResultContent(
     results: ImmutableList<LyricsSearchResult>,
+    isSearching: Boolean,
     onPickResult: (LyricsSearchResult) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -305,7 +308,11 @@ private fun PickResultContent(
         modifier = Modifier.fillMaxWidth()
     )
 
-    Spacer(modifier = Modifier.height(24.dp))
+    if (isSearching) {
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    Spacer(modifier = Modifier.height(16.dp))
 
     LazyColumn(
         modifier = Modifier.heightIn(max = 350.dp),

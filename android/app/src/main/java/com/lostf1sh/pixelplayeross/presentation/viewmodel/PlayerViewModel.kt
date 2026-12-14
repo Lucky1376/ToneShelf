@@ -568,6 +568,7 @@ class PlayerViewModel @Inject constructor(
     val activeTimerDurationMinutes: StateFlow<Int?> = sleepTimerStateHolder.activeTimerDurationMinutes
     val playCount: StateFlow<Float> = sleepTimerStateHolder.playCount
 
+    val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
     val lyricsSearchUiState: StateFlow<LyricsSearchUiState> = lyricsStateHolder.searchUiState
 
     private var bufferingDebounceJob: Job? = null
@@ -5045,7 +5046,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resetLyricsForCurrentSong() {
-        val songId = stablePlayerState.value.currentSong?.id?.toLongOrNull() ?: return
+        val songId = stablePlayerState.value.currentSong?.id ?: return
         lyricsStateHolder.resetLyrics(songId, context.getString(R.string.lyrics_reset_failed))
     }
 
@@ -5060,7 +5061,7 @@ class PlayerViewModel @Inject constructor(
      * @param songId The ID of the song the lyrics are being imported for.
      * @param lyricsContent The lyrics content as a String.
      */
-    fun importLyricsFromFile(songId: Long, validatedImport: ValidatedLyricsImport) {
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport) {
         val currentSong = stablePlayerState.value.currentSong
         lyricsStateHolder.importLyricsFromFile(songId, validatedImport, currentSong)
     }

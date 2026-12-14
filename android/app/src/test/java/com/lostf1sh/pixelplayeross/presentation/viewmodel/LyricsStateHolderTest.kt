@@ -94,7 +94,7 @@ class LyricsStateHolderTest {
         val persisted = CompletableDeferred<Unit>()
         coEvery { musicRepository.resetLyrics(1L) } coAnswers { persisted.await() }
         holder.songUpdates.test {
-            holder.resetLyrics(1L, "Reset failed")
+            holder.resetLyrics("1", "Reset failed")
             testScheduler.runCurrent()
             expectNoEvents()
             persisted.complete(Unit)

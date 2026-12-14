@@ -73,4 +73,12 @@
         <item quantity="many">%1$d закладок</item>
         <item quantity="other">%1$d закладки</item>
     </plurals>
+    <string name="toneshelf_release_notes">Что нового в ToneShelf</string>
+    <string name="toneshelf_lyrics_capsule">Панель текста над плеером</string>
+    <string name="toneshelf_lyrics_capsule_description">Показывать текущую строку текста и кнопки для открытия текста и выбора аудиовыхода.</string>
+    <string name="toneshelf_model_search">Найти модель</string>
+    <string name="toneshelf_model_sol">Рекомендую для большинства подборок</string>
+    <string name="toneshelf_model_luna">Экономный вариант для простых запросов</string>
+    <string name="toneshelf_model_terra">Быстрая подборка с учётом нескольких условий</string>
+    <string name="toneshelf_model_astra">Дороже, подходит для сложных запросов</string>
 </resources>
