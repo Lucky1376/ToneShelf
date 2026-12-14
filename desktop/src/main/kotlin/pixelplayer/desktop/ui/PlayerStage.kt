@@ -630,6 +630,7 @@ private fun TransportKey(
 internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
     val colors = MaterialTheme.colorScheme
     val track = state.current
+    val showFavorite = track == null || (!model.isVkTrack(track.path) && !isJioSaavnStream(track.path))
     val favorite = track?.path in state.favorites
     val repeatLabel = when (state.repeat) {
         RepeatMode.OFF -> tr("Повтор выключен")
@@ -645,8 +646,10 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
             StageToggle(Glyph.Shuffle, tr("Перемешивание"), state.shuffle, Modifier.weight(1f), start = true, action = model::toggleShuffle)
             StageToggle(if (state.repeat == RepeatMode.ONE) Glyph.RepeatOne else Glyph.Repeat, repeatLabel, state.repeat != RepeatMode.OFF,
                 Modifier.weight(1f), action = model::cycleRepeat)
-            StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f),
-                enabled = track != null && !isJioSaavnStream(track.path)) { track?.let(model::toggleFavorite) }
+            if (showFavorite) {
+                StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f),
+                    enabled = track != null) { track?.let(model::toggleFavorite) }
+            }
             Box(Modifier.weight(1f)) {
                 StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true) { sleepMenu = true }
                 PlayerMenu(sleepMenu, { sleepMenu = false }) {

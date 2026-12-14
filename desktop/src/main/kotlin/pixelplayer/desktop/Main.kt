@@ -351,7 +351,7 @@ private fun runPlayer(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (modelReady && splashEntranceDone) {
                     Box(Modifier.fillMaxSize()) {
-                        PixelPlayerApp(model, updates,
+                        PixelPlayerApp(model, updates, absoluteProfile,
                             onInstallerStarted = { preparedRestart ->
                                 restart = preparedRestart
                                 runCatching { geometryStore.save(geometry.get()) }

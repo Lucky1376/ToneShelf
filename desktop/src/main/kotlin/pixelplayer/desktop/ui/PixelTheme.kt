@@ -156,7 +156,9 @@ internal fun Cover(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                // обложки VK приходят 300×300 и растягиваются до размера обложки сцены —
+                // High даёт более гладкую интерполяцию при апскейле
+                filterQuality = FilterQuality.High,
             )
         } else {
             Box(
