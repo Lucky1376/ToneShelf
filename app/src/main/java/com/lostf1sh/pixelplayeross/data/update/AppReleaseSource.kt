@@ -21,7 +21,7 @@ class AppReleaseSource @Inject constructor(
         .addInterceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder()
-                    .header("User-Agent", "PixelPlayerOSS/${BuildConfig.VERSION_NAME} ($PROJECT_URL)")
+                    .header("User-Agent", "ToneShelf/${BuildConfig.VERSION_NAME} ($PROJECT_URL)")
                     .build()
             )
         }
@@ -31,16 +31,8 @@ class AppReleaseSource @Inject constructor(
     suspend fun latest(channel: UpdateChannel): AppRelease? = withContext(Dispatchers.IO) {
         // ToneShelf publishes its own Android packages. Upstream APKs have a different app ID.
         if (BuildConfig.APPLICATION_ID != PUBLISHED_PACKAGE) return@withContext null
-        when (channel) {
-            UpdateChannel.STABLE -> parseFdroidPackage(getJson("$FDROID_API/$PUBLISHED_PACKAGE"), PUBLISHED_PACKAGE)
-            UpdateChannel.ALPHA -> parseLatestAlpha(
-                JSONArray(getBody(GITHUB_RELEASES_API)),
-                supportedAbis = Build.SUPPORTED_ABIS.toList()
-            )
-        }
+        parseToneShelfRelease(JSONArray(getBody(GITHUB_RELEASES_API)), channel, Build.SUPPORTED_ABIS.toList())
     }
-
-    private fun getJson(url: String): JSONObject = JSONObject(getBody(url))
 
     private fun getBody(url: String): String {
         val request = Request.Builder().url(url).header("Accept", "application/json").get().build()
@@ -51,16 +43,54 @@ class AppReleaseSource @Inject constructor(
     }
 
     companion object {
-        private const val PROJECT_URL = "https://github.com/PixelPlayerHQ/PixelPlayerOSS"
+        private const val PROJECT_URL = "https://github.com/Lucky1376/ToneShelf"
 
         /** Release applicationId; debug builds add a suffix but should still see real releases. */
-        internal const val PUBLISHED_PACKAGE = "com.lostf1sh.pixelplayeross"
+        internal const val PUBLISHED_PACKAGE = "org.toneshelf"
         private const val FDROID_API = "https://f-droid.org/api/v1/packages"
         private const val FDROID_REPO = "https://f-droid.org/repo"
         private const val GITHUB_RELEASES_API =
-            "https://api.github.com/repos/PixelPlayerHQ/PixelPlayerOSS/releases?per_page=30"
+            "https://api.github.com/repos/Lucky1376/ToneShelf/releases?per_page=30"
 
         fun fdroidPageUrl(packageName: String) = "https://f-droid.org/packages/$packageName/"
+
+        internal fun parseToneShelfRelease(
+            releases: JSONArray,
+            channel: UpdateChannel,
+            supportedAbis: List<String>,
+        ): AppRelease? {
+            return (0 until releases.length()).mapNotNull(releases::optJSONObject)
+                .filter { !it.optBoolean("draft") && it.optBoolean("prerelease") == (channel == UpdateChannel.ALPHA) }
+                .mapNotNull { release ->
+                    val tag = release.optString("tag_name")
+                    val name = tag.removePrefix("v")
+                    val version = AlphaVersion.parse(if (channel == UpdateChannel.STABLE) "$name-alpha.0" else name)
+                        ?: return@mapNotNull null
+                    val assets = release.optJSONArray("assets") ?: return@mapNotNull null
+                    val apks = (0 until assets.length()).mapNotNull(assets::optJSONObject)
+                        .filter { asset ->
+                            asset.optString("name").startsWith("ToneShelf-Android-", ignoreCase = true) &&
+                                asset.optString("name").endsWith(".apk", ignoreCase = true) &&
+                                asset.optString("browser_download_url").startsWith("$PROJECT_URL/releases/download/", ignoreCase = true)
+                        }
+                    val asset = supportedAbis.firstNotNullOfOrNull { abi ->
+                        apks.firstOrNull { it.optString("name").endsWith("-$abi.apk", ignoreCase = true) }
+                    } ?: apks.firstOrNull {
+                        val filename = it.optString("name")
+                        filename.endsWith("-universal.apk", ignoreCase = true) ||
+                            filename.equals("ToneShelf-Android-$name.apk", ignoreCase = true)
+                    } ?: return@mapNotNull null
+                    version to AppRelease(
+                        channel = channel,
+                        versionName = name,
+                        versionCode = null,
+                        apkUrl = asset.getString("browser_download_url"),
+                        apkSizeBytes = asset.optLong("size", -1L).takeIf { it > 0 },
+                        pageUrl = "$PROJECT_URL/releases/tag/$tag",
+                    )
+                }
+                .maxByOrNull { it.first }?.second
+        }
 
         /** F-Droid's suggested build; F-Droid publishes one universal APK per version code. */
         internal fun parseFdroidPackage(json: JSONObject, packageName: String): AppRelease? {

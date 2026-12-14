@@ -63,6 +63,8 @@ import com.lostf1sh.pixelplayeross.data.update.UpdateChannel
 import com.lostf1sh.pixelplayeross.data.update.UpdateError
 import com.lostf1sh.pixelplayeross.data.update.UpdateStatus
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
+import com.lostf1sh.pixelplayeross.presentation.components.getNavigationBarHeight
+import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.UpdatesUiState
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.UpdatesViewModel
 import timber.log.Timber
@@ -105,7 +107,7 @@ fun UpdatesScreen(
                 start = 16.dp,
                 top = scaffoldPadding.calculateTopPadding() + 12.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + 24.dp
+                bottom = MiniPlayerHeight + resolveNavBarOccupiedHeight(getNavigationBarHeight(), compactMode = false) + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -125,6 +127,12 @@ fun UpdatesScreen(
                     onOpenUrl = { url -> context.openUrl(url) },
                     onShowSwitch = { switchRelease = it.versionName },
                 )
+            }
+            item(key = "releases") {
+                OutlinedButton(
+                    onClick = { context.openUrl("https://github.com/Lucky1376/ToneShelf/releases") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.toneshelf_release_notes)) }
             }
             item(key = "settings") {
                 ExpressiveSettingsGroup {
@@ -336,16 +344,9 @@ private fun ChannelSwitchDialog(
                 FilledTonalButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.updates_switch_action_backup))
                 }
-                if (release.channel == UpdateChannel.STABLE) {
-                    Text(stringResource(R.string.updates_switch_step_download_stable))
-                    FilledTonalButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.updates_switch_action_open_fdroid))
-                    }
-                } else {
-                    Text(stringResource(R.string.updates_switch_step_download_alpha, release.versionName))
-                    FilledTonalButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.updates_switch_action_download))
-                    }
+                Text(stringResource(R.string.updates_switch_step_download_alpha, release.versionName))
+                FilledTonalButton(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.updates_switch_action_download))
                 }
                 Text(stringResource(R.string.updates_switch_step_uninstall))
                 OutlinedButton(onClick = onUninstall, modifier = Modifier.fillMaxWidth()) {

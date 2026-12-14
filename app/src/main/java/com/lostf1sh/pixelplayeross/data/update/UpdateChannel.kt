@@ -1,10 +1,6 @@
 package com.lostf1sh.pixelplayeross.data.update
 
-/**
- * Where builds of a channel are published. Stable builds are built and signed by F-Droid;
- * alpha builds are signed with the project CI key and published as GitHub prereleases, so an
- * install from one channel can never be updated in place by the other.
- */
+/** Release channels published under ToneShelf's GitHub project. */
 enum class UpdateChannel(val storageKey: String) {
     STABLE("stable"),
     ALPHA("alpha");
@@ -12,10 +8,6 @@ enum class UpdateChannel(val storageKey: String) {
     companion object {
         fun fromStorageKey(key: String?): UpdateChannel? = entries.firstOrNull { it.storageKey == key }
 
-        /**
-         * The channel the running build was distributed through. CI-built alphas (and PR builds,
-         * which share the CI key) carry a pre-release suffix; F-Droid builds the plain tag.
-         */
         fun ofVersionName(versionName: String): UpdateChannel =
             if ('-' in versionName) ALPHA else STABLE
     }
@@ -52,7 +44,7 @@ data class AlphaVersion(
 data class AppRelease(
     val channel: UpdateChannel,
     val versionName: String,
-    /** Known for F-Droid builds; alpha releases only expose their version name. */
+    /** Optional version code supplied by the release source. */
     val versionCode: Long?,
     val apkUrl: String,
     val apkSizeBytes: Long?,
@@ -62,7 +54,13 @@ data class AppRelease(
 /** Whether [release] is newer than the running build, assuming both are on the same channel. */
 internal fun AppRelease.isNewerThan(installedVersionName: String, installedVersionCode: Long): Boolean =
     when (channel) {
-        UpdateChannel.STABLE -> (versionCode ?: 0L) > installedVersionCode
+        UpdateChannel.STABLE -> if (versionCode != null) {
+            versionCode > installedVersionCode
+        } else {
+            val candidate = AlphaVersion.parse("$versionName-alpha.0") ?: return false
+            val installed = AlphaVersion.parse("$installedVersionName-alpha.0") ?: return false
+            candidate > installed
+        }
         UpdateChannel.ALPHA -> {
             val candidate = AlphaVersion.parse(versionName) ?: return false
             // PR and other CI builds share the alpha signing key but have no alpha number;

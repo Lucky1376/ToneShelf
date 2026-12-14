@@ -859,6 +859,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { userPreferencesRepository.setOnlineLyricsProviderEnabled(provider, enabled) }
     }
 
+    val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
+
+    fun setShowLyricsCapsule(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setShowLyricsCapsule(enabled) }
+    }
+
     fun setShowLyricsRomanization(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setShowLyricsRomanization(enabled) }
     }

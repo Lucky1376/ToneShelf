@@ -68,8 +68,8 @@ class OnlineDownloadFolders @Inject constructor(
         filename: String,
         mime: String,
         write: suspend (OutputStream) -> Unit,
-    ): Boolean = withContext(Dispatchers.IO) {
-        val tree = folder(source).first()?.uri ?: return@withContext false
+    ): Uri? = withContext(Dispatchers.IO) {
+        val tree = folder(source).first()?.uri ?: return@withContext null
         val document = DocumentsContract.createDocument(resolver, documentRoot(tree), mime, filename)
             ?: throw IOException("Cannot create download")
         var complete = false
@@ -77,7 +77,7 @@ class OnlineDownloadFolders @Inject constructor(
             val output = resolver.openOutputStream(document, "wt") ?: throw IOException("Cannot write download")
             output.buffered().use { write(it) }
             complete = true
-            true
+            document
         } finally {
             if (!complete) runCatching { DocumentsContract.deleteDocument(resolver, document) }
         }

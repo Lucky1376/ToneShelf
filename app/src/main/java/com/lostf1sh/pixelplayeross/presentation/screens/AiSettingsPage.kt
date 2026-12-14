@@ -2,16 +2,24 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,14 +77,14 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
         if (config != null) {
             ToneShelfSettingsCard(stringResource(R.string.toneshelf_ai_connection)) {
                 Text(stringResource(R.string.ai_mix_data_notice), style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = config.baseUrl,
                     onValueChange = { form = config.copy(baseUrl = it); models = emptyList() },
                     label = { Text(stringResource(R.string.ai_mix_url)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = config.key,
                     onValueChange = { form = config.copy(key = it); models = emptyList() },
                     label = { Text(stringResource(R.string.ai_mix_key)) },
@@ -84,14 +92,14 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = config.model,
                     onValueChange = { form = config.copy(model = it) },
                     label = { Text(stringResource(R.string.ai_mix_model)) },
                     enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = !busy, onClick = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                         busy = true
                         message = null
                         scope.launch {
@@ -108,16 +116,14 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                             }
                         }
                     }) { Text(stringResource(R.string.toneshelf_load_models)) }
-                    if (models.isNotEmpty()) TextButton(onClick = { modelMenu = true }) {
+                    if (models.isNotEmpty()) OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { modelMenu = true }) {
                         Text(stringResource(R.string.toneshelf_choose_model))
                     }
-                    DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
-                        models.forEach { model ->
-                            DropdownMenuItem(text = { Text(model) }, onClick = {
-                                form = config.copy(model = model)
-                                modelMenu = false
-                            })
-                        }
+                }
+                if (modelMenu) {
+                    AiModelPicker(models, onClose = { modelMenu = false }) { model ->
+                        form = config.copy(model = model)
+                        modelMenu = false
                     }
                 }
             }
@@ -129,28 +135,31 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                 )
                 templates.forEach { (nameResource, textResource) ->
                     val template = stringResource(textResource)
-                    TextButton(onClick = { promptName = ""; form = config.copy(instructions = template) }) {
-                        Text(stringResource(nameResource))
-                    }
+                    FilterChip(
+                        selected = config.instructions == template,
+                        onClick = { promptName = ""; form = config.copy(instructions = template) },
+                        label = { Text(stringResource(nameResource)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 config.savedPrompts.forEach { prompt ->
                     Row(Modifier.fillMaxWidth()) {
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { promptName = prompt.name; form = config.copy(instructions = prompt.text) },
                             modifier = Modifier.weight(1f),
                         ) { Text(prompt.name) }
-                        TextButton(onClick = {
+                        OutlinedButton(onClick = {
                             form = config.copy(savedPrompts = config.savedPrompts - prompt)
                             if (promptName == prompt.name) promptName = ""
                         }) { Text(stringResource(R.string.toneshelf_remove_prompt)) }
                     }
                 }
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = config.instructions, onValueChange = { form = config.copy(instructions = it.take(4000)) },
                     label = { Text(stringResource(R.string.ai_mix_prompt)) },
                     minLines = 3, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = promptName, onValueChange = { promptName = it.take(80) },
                     label = { Text(stringResource(R.string.toneshelf_prompt_name)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -179,7 +188,8 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                 ) { Text(stringResource(R.string.toneshelf_save_prompt)) }
             }
 
-            FilledTonalButton(
+            Button(
+                modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
                 onClick = {
                     busy = true
@@ -201,4 +211,49 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
         if (busy) CircularProgressIndicator()
         message?.let { Text(stringResource(it), modifier = Modifier.padding(vertical = 4.dp)) }
     }
+}
+
+
+@Composable
+private fun AiModelPicker(models: List<String>, onClose: () -> Unit, onSelect: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val matches = remember(models, query) {
+        models.filter { it.contains(query.trim(), ignoreCase = true) }.sortedBy { modelNote(it) == null }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.toneshelf_choose_model)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToneShelfSettingsField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.toneshelf_model_search)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                if (matches.isEmpty()) Text(stringResource(R.string.toneshelf_models_empty))
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(matches, key = { it }) { id ->
+                        val note = modelNote(id)
+                        ListItem(
+                            headlineContent = { Text(id) },
+                            supportingContent = note?.let { { Text(stringResource(it)) } },
+                            modifier = Modifier.clickable { onSelect(id) },
+                            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+private fun modelNote(model: String): Int? = when (model.trim().lowercase()) {
+    "gpt-6.2-sol" -> R.string.toneshelf_model_sol
+    "gpt-6-luna" -> R.string.toneshelf_model_luna
+    "gpt-6.1-terra" -> R.string.toneshelf_model_terra
+    "gpt-6.2-astra" -> R.string.toneshelf_model_astra
+    else -> null
 }

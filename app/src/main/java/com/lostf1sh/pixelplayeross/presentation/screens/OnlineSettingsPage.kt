@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -16,7 +19,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.Button
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +48,8 @@ import com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavn
 import com.lostf1sh.pixelplayeross.data.soulseek.Soulseek
 import com.lostf1sh.pixelplayeross.data.soulseek.SoulseekAccount
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
+import com.lostf1sh.pixelplayeross.presentation.components.getNavigationBarHeight
+import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -52,6 +61,7 @@ class OnlineServicesViewModel @Inject constructor(val jioSaavn: JioSaavn, val so
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ToneShelfSettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    val bottomSpace = MiniPlayerHeight + resolveNavBarOccupiedHeight(getNavigationBarHeight(), compactMode = false) + 32.dp
     Scaffold(topBar = {
         TopAppBar(title = { Text(title) }, navigationIcon = {
             IconButton(onClick = onBack) {
@@ -60,8 +70,8 @@ internal fun ToneShelfSettingsPage(title: String, onBack: () -> Unit, content: @
         })
     }) { insets ->
         LazyColumn(
-            modifier = Modifier.padding(insets),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = MiniPlayerHeight + 20.dp),
+            modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
@@ -85,6 +95,41 @@ internal fun ToneShelfSettingsCard(title: String, content: @Composable () -> Uni
 }
 
 @Composable
+internal fun ToneShelfSettingsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        placeholder = placeholder,
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+@Composable
 internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesViewModel = hiltViewModel()) {
     var route by remember { mutableStateOf<JioRoute?>(null) }
     var account by remember { mutableStateOf<SoulseekAccount?>(null) }
@@ -103,19 +148,19 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
     ToneShelfSettingsPage(stringResource(R.string.toneshelf_online_services), onBack) {
         route?.let { current ->
             ToneShelfSettingsCard(stringResource(R.string.toneshelf_jio_connection)) {
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = current.endpoint, onValueChange = { route = current.copy(endpoint = it) },
                     label = { Text(stringResource(R.string.toneshelf_proxy_address)) },
                     placeholder = { Text("socks5://host:port") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = current.username, onValueChange = { route = current.copy(username = it) },
                     label = { Text(stringResource(R.string.jio_route_user)) },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = current.password, onValueChange = { route = current.copy(password = it) },
                     label = { Text(stringResource(R.string.jio_route_password)) },
                     visualTransformation = PasswordVisualTransformation(),
@@ -130,7 +175,7 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
                     onCheckedChange = { route = current.copy(bypassWithVpn = it) },
                     leadingIcon = {},
                 )
-                FilledTonalButton(enabled = !busy, onClick = {
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
@@ -145,19 +190,19 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
         }
         account?.let { current ->
             ToneShelfSettingsCard(stringResource(R.string.soulseek_account)) {
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = current.username, onValueChange = { account = SoulseekAccount(it, current.password) },
                     label = { Text(stringResource(R.string.soulseek_user)) },
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                ToneShelfSettingsField(
                     value = current.password, onValueChange = { account = SoulseekAccount(current.username, it) },
                     label = { Text(stringResource(R.string.soulseek_password)) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                 )
-                FilledTonalButton(enabled = !busy, onClick = {
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {

@@ -61,6 +61,7 @@ class CloudDownloadsViewModel @Inject constructor(
     private val repository: CloudOfflineRepository,
     private val musicRepository: MusicRepository,
     private val exports: CloudDownloadExports,
+    val jioSaavn: com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavn,
     val onlineFolders: com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadFolders,
 ) : ViewModel() {
     val exportFolder = exports.folder

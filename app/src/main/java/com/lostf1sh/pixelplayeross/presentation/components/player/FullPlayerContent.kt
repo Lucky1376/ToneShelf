@@ -120,6 +120,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.lostf1sh.pixelplayeross.presentation.screens.JioDownloadButton
+import com.lostf1sh.pixelplayeross.data.jiosaavn.stateFor
+import com.lostf1sh.pixelplayeross.presentation.screens.OnlineSearchViewModel
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.AudioBookmarksViewModel
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -261,7 +264,18 @@ fun FullPlayerContent(
     var showSaveBookmarkDialog by rememberSaveable { mutableStateOf(false) }
     var showAudioOutputSheet by rememberSaveable { mutableStateOf(false) }
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
+    val jioTrack = currentSong?.takeIf { it.id.startsWith("jiosaavn:") }
+    val jioDownloads = if (jioTrack != null) hiltViewModel<OnlineSearchViewModel>().jioSaavn else null
+    val downloadStates = jioDownloads?.downloads?.collectAsStateWithLifecycle()?.value
+    val downloadAction: (@Composable () -> Unit)? = if (jioTrack != null && jioDownloads != null) {
+        {
+            val state = downloadStates?.stateFor(jioTrack.id.removePrefix("jiosaavn:"), jioTrack.title, jioTrack.displayArtist)
+            JioDownloadButton(state) { jioDownloads.download(jioTrack) }
+        }
+    } else null
+
     
+    val showLyricsCapsule by playerViewModel.showLyricsCapsule.collectAsStateWithLifecycle(initialValue = false)
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
@@ -304,7 +318,7 @@ fun FullPlayerContent(
                             }
                         }
 
-                        val currentSongId = currentSong?.id?.toLongOrNull()
+                        val currentSongId = currentSong?.id
                         if (currentSongId == null) {
                             playerViewModel.sendToast("No song selected for lyrics import.")
                             return@launch
@@ -618,6 +632,7 @@ fun FullPlayerContent(
             shuffleTransitionInProgress = shuffleTransitionInProgress,
             repeatModeProvider = repeatModeProvider,
             isFavoriteProvider = isFavoriteProvider,
+            showFavorite = jioTrack == null,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
             onFavoriteToggle = onFavoriteToggle
@@ -636,6 +651,7 @@ fun FullPlayerContent(
             placeholderOnColor = placeholderOnColor,
             isLandscape = false,
             onLyricsClick = onLyricsClick,
+            downloadAction = downloadAction,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
             gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
@@ -660,6 +676,7 @@ fun FullPlayerContent(
             placeholderOnColor = placeholderOnColor,
             isLandscape = isCompactHeight,
             onLyricsClick = onLyricsClick,
+            downloadAction = downloadAction,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
             gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
@@ -739,144 +756,158 @@ fun FullPlayerContent(
                            animationSpec = tween(220, easing = FastOutSlowInEasing)
                        )
             ) {
-                TopAppBar(
-                    modifier = Modifier.graphicsLayer {
-                        val fraction = expansionFractionProvider()
-                        val startThreshold = 0f
-                        val endThreshold = 1f
-                        alpha = ((fraction - startThreshold) / (endThreshold - startThreshold)).coerceIn(0f, 1f)
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        titleContentColor = LocalMaterialTheme.current.onPrimaryContainer,
-                    ),
-                    title = {
-                        if (!isOutputConnecting) {
-                            AnimatedVisibility(visible = (!isExternalOutputActive)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        modifier = Modifier.padding(start = 18.dp),
-                                        text = stringResource(R.string.setcat_now_playing),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelLargeEmphasized,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-
-                                    if (currentSong != null && currentSong.contentUriString.startsWith("http")) {
-                                        Icon(
-                                            imageVector = androidx.compose.material.icons.Icons.Rounded.Cloud,
-                                            contentDescription = stringResource(R.string.presentation_batch_g_player_cd_cloud_stream),
-                                            tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.6f),
-                                            modifier = Modifier.padding(start = 8.dp).size(16.dp)
+                Column {
+                    TopAppBar(
+                        modifier = Modifier.graphicsLayer {
+                            val fraction = expansionFractionProvider()
+                            val startThreshold = 0f
+                            val endThreshold = 1f
+                            alpha = ((fraction - startThreshold) / (endThreshold - startThreshold)).coerceIn(0f, 1f)
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = LocalMaterialTheme.current.onPrimaryContainer,
+                        ),
+                        title = {
+                            if (!isOutputConnecting) {
+                                AnimatedVisibility(visible = (!isExternalOutputActive)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            modifier = Modifier.padding(start = 18.dp),
+                                            text = stringResource(R.string.setcat_now_playing),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelLargeEmphasized,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+
+                                        if (currentSong != null && currentSong.contentUriString.startsWith("http")) {
+                                            Icon(
+                                                imageVector = androidx.compose.material.icons.Icons.Rounded.Cloud,
+                                                contentDescription = stringResource(R.string.presentation_batch_g_player_cd_cloud_stream),
+                                                tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.6f),
+                                                modifier = Modifier.padding(start = 8.dp).size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                    },
-                    navigationIcon = {
-                        Box(
-                            modifier = Modifier
-                                .width(56.dp)
-                                .height(42.dp),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
+                        },
+                        navigationIcon = {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                    .clickable(onClick = onCollapse),
-                                contentAlignment = Alignment.Center
+                                    .width(56.dp)
+                                    .height(42.dp),
+                                contentAlignment = Alignment.CenterEnd
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
-                                    contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
-                                    tint = playerAccentColor
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                        .clickable(onClick = onCollapse),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
+                                        contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
+                                        tint = playerAccentColor
+                                    )
+                                }
                             }
-                        }
-                    },
-                    actions = {
-                        Row(
-                            modifier = Modifier
-                                .padding(end = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val bluetoothOutputName = bluetoothName?.takeIf { isBluetoothEnabled }
-                            Box(
+                        },
+                        actions = {
+                            Row(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                    .clickable { showAudioOutputSheet = true },
-                                contentAlignment = Alignment.Center
+                                    .padding(end = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (bluetoothOutputName != null) {
-                                        Icons.Rounded.Bluetooth
-                                    } else {
-                                        Icons.Rounded.Speaker
-                                    },
-                                    contentDescription = bluetoothOutputName
-                                        ?: stringResource(R.string.player_audio_output_title),
-                                    tint = playerAccentColor
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                    .clickable { showSaveBookmarkDialog = true },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Bookmark,
-                                    contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
-                                    tint = playerAccentColor
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isFoldableTwoPane && foldableRightPane == FoldableRightPane.QUEUE) {
-                                            playerAccentColor.copy(alpha = 0.9f)
+                                if (!showLyricsCapsule) {
+                                    val bluetoothOutputName = bluetoothName?.takeIf { isBluetoothEnabled }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                            .clickable { showAudioOutputSheet = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (bluetoothOutputName != null) {
+                                                Icons.Rounded.Bluetooth
+                                            } else {
+                                                Icons.Rounded.Speaker
+                                            },
+                                            contentDescription = bluetoothOutputName
+                                                ?: stringResource(R.string.player_audio_output_title),
+                                            tint = playerAccentColor
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                        .clickable { showSaveBookmarkDialog = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bookmark,
+                                        contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
+                                        tint = playerAccentColor
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isFoldableTwoPane && foldableRightPane == FoldableRightPane.QUEUE) {
+                                                playerAccentColor.copy(alpha = 0.9f)
+                                            } else {
+                                                playerOnAccentColor.copy(alpha = 0.7f)
+                                            }
+                                        )
+                                        .clickable {
+                                            if (isFoldableTwoPane) {
+                                                foldableRightPane = if (foldableRightPane == FoldableRightPane.QUEUE) {
+                                                    null
+                                                } else {
+                                                    FoldableRightPane.QUEUE
+                                                }
+                                            } else {
+                                                showSongInfoBottomSheet = true
+                                                onShowQueueClicked()
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.rounded_queue_music_24),
+                                        contentDescription = stringResource(R.string.presentation_batch_g_player_cd_queue),
+                                        tint = if (isFoldableTwoPane && foldableRightPane == FoldableRightPane.QUEUE) {
+                                            playerOnAccentColor
                                         } else {
-                                            playerOnAccentColor.copy(alpha = 0.7f)
+                                            playerAccentColor
                                         }
                                     )
-                                    .clickable {
-                                        if (isFoldableTwoPane) {
-                                            foldableRightPane = if (foldableRightPane == FoldableRightPane.QUEUE) {
-                                                null
-                                            } else {
-                                                FoldableRightPane.QUEUE
-                                            }
-                                        } else {
-                                            showSongInfoBottomSheet = true
-                                            onShowQueueClicked()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.rounded_queue_music_24),
-                                    contentDescription = stringResource(R.string.presentation_batch_g_player_cd_queue),
-                                    tint = if (isFoldableTwoPane && foldableRightPane == FoldableRightPane.QUEUE) {
-                                        playerOnAccentColor
-                                    } else {
-                                        playerAccentColor
-                                    }
-                                )
+                                }
                             }
                         }
+                    )
+                    if (showLyricsCapsule) {
+                        PlayerLyricsCapsule(
+                            songTitle = song.title,
+                            lyrics = lyricsProvider(),
+                            positionProvider = currentPositionProvider,
+                            offsetMs = lyricsSyncOffset.toLong(),
+                            onOpenLyrics = { showLyricsSheet = true },
+                            onAudioOutput = { showAudioOutputSheet = true },
+                        )
                     }
-                )
+                }
             }
         }
     ) { paddingValues ->
@@ -1192,6 +1223,7 @@ private fun FullPlayerControlsSection(
     isFavoriteProvider: () -> Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
+    showFavorite: Boolean,
     onFavoriteToggle: () -> Unit
 ) {
     val stableControlAnimationSpec = remember {
@@ -1254,6 +1286,7 @@ private fun FullPlayerControlsSection(
                 isShuffleTransitionInProgress = shuffleTransitionInProgress,
                 repeatMode = repeatModeProvider(),
                 isFavoriteProvider = isFavoriteProvider,
+                showFavorite = showFavorite,
                 onShuffleToggle = onShuffleToggle,
                 onRepeatToggle = onRepeatToggle,
                 onFavoriteToggle = onFavoriteToggle
@@ -1381,6 +1414,7 @@ private fun FullPlayerSongMetadataSection(
     placeholderOnColor: Color,
     isLandscape: Boolean,
     onLyricsClick: () -> Unit,
+    downloadAction: (@Composable () -> Unit)?,
     playerOnBaseColor: Color,
     playerViewModel: PlayerViewModel,
     gradientEdgeColor: Color,
@@ -1422,6 +1456,7 @@ private fun FullPlayerSongMetadataSection(
             modifier = Modifier
                 .padding(start = 0.dp),
             onClickLyrics = onLyricsClick,
+            downloadAction = downloadAction,
             song = song,
             currentSongArtists = currentSongArtists,
             expansionFractionProvider = expansionFractionProvider,
@@ -1666,6 +1701,7 @@ private fun SongMetadataDisplaySection(
     chipColor: Color,
     chipContentColor: Color,
     onClickLyrics: () -> Unit,
+    downloadAction: (@Composable () -> Unit)?,
     showQueueButton: Boolean,
     onClickQueue: () -> Unit,
     onClickArtist: () -> Unit,
@@ -1700,11 +1736,10 @@ private fun SongMetadataDisplaySection(
         }
         
         val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-        val isBuffering = stablePlayerState.isBuffering
-
+        val showProgress = if (downloadAction != null) stablePlayerState.isLoadingLyrics else stablePlayerState.isBuffering
 
         AnimatedVisibility(
-            visible = isBuffering,
+            visible = showProgress,
             enter = scaleIn(
                 initialScale = 0.85f,
                 animationSpec = tween(
@@ -1746,6 +1781,8 @@ private fun SongMetadataDisplaySection(
                 }
             }
         }
+
+        downloadAction?.invoke()
 
         if (showQueueButton) {
             Row(
@@ -2729,6 +2766,7 @@ private fun BottomToggleRow(
     isShuffleTransitionInProgress: Boolean,
     repeatMode: Int,
     isFavoriteProvider: () -> Boolean,
+    showFavorite: Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit
@@ -2807,7 +2845,7 @@ private fun BottomToggleRow(
                 iconId = repeatIcon,
                 contentDesc = stringResource(R.string.cd_repeat)
             )
-            ToggleSegmentButton(
+            if (showFavorite) ToggleSegmentButton(
                 modifier = commonModifier,
                 active = isFavorite,
                 activeColor = LocalMaterialTheme.current.tertiaryFixed,

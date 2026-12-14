@@ -249,6 +249,7 @@ constructor(
 
         val ARTIST_IMAGE_SOURCE = stringPreferencesKey("artist_image_source")
         val ONLINE_LYRICS_PROVIDERS = stringSetPreferencesKey("online_lyrics_providers")
+        val SHOW_LYRICS_CAPSULE = booleanPreferencesKey("show_lyrics_capsule")
         val SHOW_LYRICS_ROMANIZATION = booleanPreferencesKey("show_lyrics_romanization")
         val ONLINE_LYRICS_PROVIDER = stringPreferencesKey("online_lyrics_provider")
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
@@ -747,6 +748,12 @@ constructor(
             preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDERS] =
                 if (enabled) previous + provider.name else previous - provider.name
         }
+    }
+
+    val showLyricsCapsuleFlow = dataStore.data.map { it[PreferencesKeys.SHOW_LYRICS_CAPSULE] ?: false }
+
+    suspend fun setShowLyricsCapsule(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.SHOW_LYRICS_CAPSULE] = enabled }
     }
 
     val showLyricsRomanizationFlow: Flow<Boolean> = dataStore.data.map {

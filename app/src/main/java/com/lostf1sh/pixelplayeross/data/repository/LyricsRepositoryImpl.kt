@@ -33,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
@@ -1275,12 +1277,12 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun searchRemote(song: Song): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+    override suspend fun searchRemote(song: Song, onPartial: ((String, List<LyricsSearchResult>) -> Unit)?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         if (!isExternalLyricsEnabled()) {
             return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
         }
         val providers = userPreferencesRepository.onlineLyricsProvidersFlow.first()
-        collectProviderResults("${song.title} ${song.displayArtist}", providers) { provider ->
+        collectProviderResults("${song.title} ${song.displayArtist}", providers, onPartial) { provider ->
             if (provider == LyricsProvider.LRCLIB) {
                 searchLrcLibSong(song).getOrThrow().second
             } else {
@@ -1372,13 +1374,13 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun searchRemoteByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
+    override suspend fun searchRemoteByQuery(title: String, artist: String?, onPartial: ((String, List<LyricsSearchResult>) -> Unit)?): Result<Pair<String, List<LyricsSearchResult>>> = withContext(Dispatchers.IO) {
         if (!isExternalLyricsEnabled()) {
             return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
         }
         val providers = userPreferencesRepository.onlineLyricsProvidersFlow.first()
         val query = listOf(title, artist.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
-        collectProviderResults(query, providers) { provider ->
+        collectProviderResults(query, providers, onPartial) { provider ->
             if (provider == LyricsProvider.LRCLIB) {
                 searchLrcLibByQuery(title, artist).getOrThrow().second
             } else {
@@ -1465,22 +1467,38 @@ class LyricsRepositoryImpl @Inject constructor(
     private suspend fun collectProviderResults(
         query: String,
         providers: Set<LyricsProvider>,
+        onPartial: ((String, List<LyricsSearchResult>) -> Unit)? = null,
         fetch: suspend (LyricsProvider) -> List<LyricsSearchResult>,
     ): Result<Pair<String, List<LyricsSearchResult>>> = coroutineScope {
-        val batches = LyricsProvider.entries.filter { it in providers }.map { provider ->
-            async {
-                try {
+        val requested = LyricsProvider.entries.filter { it in providers }
+        val completed = Channel<Result<List<LyricsSearchResult>>>(requested.size)
+        requested.forEach { provider ->
+            launch {
+                val batch = try {
                     Result.success(fetch(provider).map { it.copy(provider = provider) })
                 } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(cancelled)
                 } catch (error: Exception) {
                     Result.failure(error)
                 }
+                completed.send(batch)
             }
-        }.awaitAll()
-        val results = batches.flatMap { it.getOrNull().orEmpty() }
-            .distinctBy { Triple(it.provider, it.record.id, it.rawLyrics) }
-        if (results.isNotEmpty()) return@coroutineScope Result.success(query to results)
+        }
+        val batches = mutableListOf<Result<List<LyricsSearchResult>>>()
+        val results = linkedMapOf<Triple<LyricsProvider, Int, String>, LyricsSearchResult>()
+        repeat(requested.size) {
+            val batch = completed.receive()
+            batches += batch
+            val previousSize = results.size
+            batch.getOrNull()?.forEach { result ->
+                results.putIfAbsent(Triple(result.provider, result.record.id, result.rawLyrics), result)
+            }
+            if (previousSize != results.size && batches.size < requested.size) {
+                onPartial?.invoke(query, results.values.toList())
+            }
+        }
+        if (results.isNotEmpty()) return@coroutineScope Result.success(query to results.values.toList())
         val failure = batches.firstNotNullOfOrNull { it.exceptionOrNull()?.takeUnless { error -> error is NoLyricsFoundException } }
         Result.failure(failure ?: NoLyricsFoundException(query))
     }
@@ -1507,6 +1525,23 @@ class LyricsRepositoryImpl @Inject constructor(
         lyricsCache.put(cacheKey, parsedLyrics)
         LogUtils.d(this@LyricsRepositoryImpl, "Updated and cached lyrics for songId: $songId")
     }
+
+    override suspend fun updateStreamLyrics(song: Song, lyrics: Lyrics): Unit = withContext(Dispatchers.IO) {
+        if (safeStreamLyricsId(song.id)) {
+            saveLocalLyricsJson(song, lyrics)
+            lyricsCache.put(generateCacheKey(song.id), lyrics)
+        }
+    }
+
+    override suspend fun resetStreamLyrics(songId: String): Unit = withContext(Dispatchers.IO) {
+        if (safeStreamLyricsId(songId)) {
+            java.nio.file.Files.deleteIfExists(File(context.filesDir, "lyrics/$songId.json").toPath())
+        }
+        lyricsCache.remove(generateCacheKey(songId))
+    }
+
+    private fun safeStreamLyricsId(id: String): Boolean =
+        id.isNotBlank() && id.none { it == '/' || it == '\\' || it.isISOControl() }
 
     override suspend fun resetLyrics(songId: Long): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this, "Resetting lyrics for songId: $songId")

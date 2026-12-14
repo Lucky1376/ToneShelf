@@ -1043,17 +1043,21 @@ class MusicRepositoryImpl @Inject constructor(
         return lyricsRepository.fetchFromRemote(song)
     }
 
-    override suspend fun searchRemoteLyrics(song: Song): Result<Pair<String, List<LyricsSearchResult>>> {
-        return lyricsRepository.searchRemote(song)
+    override suspend fun searchRemoteLyrics(song: Song, onPartial: ((String, List<LyricsSearchResult>) -> Unit)?): Result<Pair<String, List<LyricsSearchResult>>> {
+        return lyricsRepository.searchRemote(song, onPartial)
     }
 
-    override suspend fun searchRemoteLyricsByQuery(title: String, artist: String?): Result<Pair<String, List<LyricsSearchResult>>> {
-        return lyricsRepository.searchRemoteByQuery(title, artist)
+    override suspend fun searchRemoteLyricsByQuery(title: String, artist: String?, onPartial: ((String, List<LyricsSearchResult>) -> Unit)?): Result<Pair<String, List<LyricsSearchResult>>> {
+        return lyricsRepository.searchRemoteByQuery(title, artist, onPartial)
     }
 
     override suspend fun updateLyrics(songId: Long, lyrics: String) {
         lyricsRepository.updateLyrics(songId, lyrics)
     }
+
+    override suspend fun updateStreamLyrics(song: Song, lyrics: Lyrics) = lyricsRepository.updateStreamLyrics(song, lyrics)
+
+    override suspend fun resetStreamLyrics(songId: String) = lyricsRepository.resetStreamLyrics(songId)
 
     override suspend fun resetLyrics(songId: Long) {
         lyricsRepository.resetLyrics(songId)
