@@ -363,14 +363,14 @@
     <string name="presentation_batch_g_topbar_build_stable">Stabile</string>
     <string name="presentation_batch_g_topbar_cd_changelog">Changelog</string>
     <string name="presentation_batch_g_yes">Sì</string>
-    <string name="presentation_batch_g_artist_info_body">PixelPlayerOSS divide i tag degli artisti usando delimitatori di carattere (/, ;, &amp;) e delimitatori di parola (feat., ft., vs., x). I delimitatori di parola vengono riconosciuti senza distinzione tra maiuscole e minuscole.
+    <string name="presentation_batch_g_artist_info_body">ToneShelf divide i tag degli artisti usando delimitatori di carattere (/, ;, &amp;) e delimitatori di parola (feat., ft., vs., x). I delimitatori di parola vengono riconosciuti senza distinzione tra maiuscole e minuscole.
 
 "Estrai artisti dal titolo" rileva schemi come (feat. Artista) nei titoli dei brani.
 
 La barra rovesciata (\) può essere usata per l\'escape dei delimitatori di carattere.</string>
-    <string name="presentation_batch_g_beta_sheet_welcome_title">Benvenuto in PixelPlayerOSS %1$s</string>
-    <string name="presentation_batch_g_beta_sheet_before_2">Aggiorna all\'ultima versione di PixelPlayerOSS e verifica che il problema si presenti ancora.</string>
-    <string name="presentation_batch_g_beta_sheet_env_version">Versione di PixelPlayerOSS:</string>
+    <string name="presentation_batch_g_beta_sheet_welcome_title">Benvenuto in ToneShelf %1$s</string>
+    <string name="presentation_batch_g_beta_sheet_before_2">Aggiorna all\'ultima versione di ToneShelf e verifica che il problema si presenti ancora.</string>
+    <string name="presentation_batch_g_beta_sheet_env_version">Versione di ToneShelf:</string>
     <string-array name="presentation_batch_g_changelog_060_whats_new">
         <item>Riprodotte di recente e il ripristino della coda persistente mantengono pronta la tua sessione di ascolto.</item>
         <item>Ora sono inclusi Backup e ripristino v3 e gli strumenti di gestione degli account.</item>

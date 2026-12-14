@@ -959,7 +959,13 @@ class PlayerViewModel @Inject constructor(
                     } else {
                         song
                     }
-                    updateSongInStates(safeSong, lyrics)
+                    val isReset = song.title.isEmpty() && lyrics == null
+                    updateSongInStates(
+                        safeSong,
+                        lyrics,
+                        isLoadingLyrics = false,
+                        clearLyrics = isReset,
+                    )
                 }
                 if (_selectedSongForInfo.value?.id == song.id) {
                     val currentSelected = _selectedSongForInfo.value
@@ -4993,7 +4999,8 @@ class PlayerViewModel @Inject constructor(
     private fun updateSongInStates(
         updatedSong: Song,
         newLyrics: Lyrics? = null,
-        isLoadingLyrics: Boolean? = null
+        isLoadingLyrics: Boolean? = null,
+        clearLyrics: Boolean = false,
     ) {
         val currentQueue = _playerUiState.value.currentPlaybackQueue
         val updatedQueue = currentQueue.replaceSong(updatedSong)
@@ -5003,7 +5010,7 @@ class PlayerViewModel @Inject constructor(
         }
 
         playbackStateHolder.updateStablePlayerState { state ->
-            val finalLyrics = newLyrics ?: state.lyrics
+            val finalLyrics = if (clearLyrics) null else newLyrics ?: state.lyrics
             state.copy(
                 currentSong = updatedSong,
                 lyrics = if (state.currentSong?.id == updatedSong.id) finalLyrics else state.lyrics,
@@ -5039,13 +5046,13 @@ class PlayerViewModel @Inject constructor(
 
     fun resetLyricsForCurrentSong() {
         val songId = stablePlayerState.value.currentSong?.id?.toLongOrNull() ?: return
-        lyricsStateHolder.resetLyrics(songId)
-        playbackStateHolder.updateStablePlayerState { state -> state.copy(lyrics = null) }
+        lyricsStateHolder.resetLyrics(songId, context.getString(R.string.lyrics_reset_failed))
     }
 
     fun resetAllLyrics() {
-        lyricsStateHolder.resetAllLyrics()
-        playbackStateHolder.updateStablePlayerState { state -> state.copy(lyrics = null) }
+        lyricsStateHolder.resetAllLyrics(context.getString(R.string.lyrics_reset_failed)) {
+            stablePlayerState.value.currentSong?.id
+        }
     }
 
     /**

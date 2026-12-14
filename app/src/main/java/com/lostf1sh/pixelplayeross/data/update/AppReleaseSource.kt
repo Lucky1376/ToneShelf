@@ -29,6 +29,8 @@ class AppReleaseSource @Inject constructor(
 
     /** Newest release of [channel], or null when the channel has nothing installable for this device. */
     suspend fun latest(channel: UpdateChannel): AppRelease? = withContext(Dispatchers.IO) {
+        // ToneShelf publishes its own Android packages. Upstream APKs have a different app ID.
+        if (BuildConfig.APPLICATION_ID != PUBLISHED_PACKAGE) return@withContext null
         when (channel) {
             UpdateChannel.STABLE -> parseFdroidPackage(getJson("$FDROID_API/$PUBLISHED_PACKAGE"), PUBLISHED_PACKAGE)
             UpdateChannel.ALPHA -> parseLatestAlpha(

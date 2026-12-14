@@ -4,6 +4,8 @@ import android.content.Context
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.DailyMixManager
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.data.playlist.AiMixClient
+import com.lostf1sh.pixelplayeross.data.playlist.AiMixPreferences
 import com.lostf1sh.pixelplayeross.data.playlist.NlpPlaylistGenerator
 import com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestion
 import com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestionEngine
@@ -52,6 +54,8 @@ enum class SmartMixTarget {
 class SmartMixStateHolder @Inject constructor(
     @ApplicationContext private val context: Context,
     private val generator: NlpPlaylistGenerator,
+    private val aiMixPreferences: AiMixPreferences,
+    private val aiMixClient: AiMixClient,
     private val musicRepository: MusicRepository,
     private val dailyMixManager: DailyMixManager,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
@@ -168,8 +172,16 @@ class SmartMixStateHolder @Inject constructor(
             // Started alongside generation, so even an instant offline result shows the thinking
             // animation; cancellation cancels the timer too.
             val thinkingWindow = launch(start = CoroutineStart.UNDISPATCHED) { delay(MIX_MIN_THINKING_MS) }
+            var usedAi = false
             try {
-                val songs = generator.generate(prompt, length, length).distinctBy { it.id }.take(length)
+                val config = aiMixPreferences.read()
+                usedAi = config.enabled
+                val generated = if (usedAi) {
+                    aiMixClient.generate(config, prompt, length, musicRepository.getAllSongsOnce())
+                } else {
+                    generator.generate(prompt, length, length)
+                }
+                val songs = generated.distinctBy { it.id }.take(length)
                 thinkingWindow.join()
                 if (requestId != mixRequestId) return@launch
                 if (songs.isEmpty()) {
@@ -202,8 +214,8 @@ class SmartMixStateHolder @Inject constructor(
             } catch (error: Exception) {
                 thinkingWindow.join()
                 if (requestId == mixRequestId) {
-                    Timber.tag(TAG).e(error, "Mix preview failed")
-                    _error.value = context.getString(R.string.mix_no_matches)
+                    Timber.tag(TAG).e("Mix preview failed (%s)", error.javaClass.simpleName)
+                    _error.value = context.getString(if (usedAi) R.string.ai_mix_request_error else R.string.mix_no_matches)
                 }
             } finally {
                 if (requestId == mixRequestId) _isGenerating.value = false

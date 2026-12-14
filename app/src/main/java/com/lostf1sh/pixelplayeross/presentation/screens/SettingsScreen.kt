@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -148,6 +149,8 @@ fun SettingsScreen(
     val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
 
     var showCornerRadiusOverlay by remember { mutableStateOf(false) }
+    var showAiMix by rememberSaveable { mutableStateOf(false) }
+    if (showAiMix) AiMixSettingsDialog(onDismiss = { showAiMix = false })
 
     val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
     var collapseFraction by remember { mutableStateOf(0f) }
@@ -291,6 +294,19 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            item {
+                val colorScheme = MaterialTheme.colorScheme
+                ExpressiveSettingsGroup {
+                    ExpressiveNavigationItem(
+                        title = stringResource(R.string.ai_mix_settings),
+                        subtitle = stringResource(R.string.ai_mix_summary),
+                        icon = Icons.Rounded.AutoAwesome,
+                        colors = colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer,
+                        onClick = { showAiMix = true },
+                    )
+                }
             }
 
             item {

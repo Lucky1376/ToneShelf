@@ -229,8 +229,8 @@
     <string name="widget_bar_4x1_desc">Компактная панель плеера</string>
     <string name="widget_control_4x2_desc">Полное управление с перемешиванием и повтором</string>
     <string name="widget_grid_2x2_desc">Минималистичный квадратный плеер</string>
-    <string name="app_name_change_message">Теперь это приложение называется PixelPlayerOSS. Слушайте дальше!</string>
-    <string name="all_files_access_description">Чтобы редактировать метаданные треков (файлы .mp3), PixelPlayerOSS нужен специальный доступ ко всем файлам. Это позволяет напрямую изменять теги треков. Предоставьте это разрешение на следующем экране, чтобы включить редактирование метаданных.</string>
+    <string name="app_name_change_message">Теперь это приложение называется ToneShelf. Слушайте дальше!</string>
+    <string name="all_files_access_description">Чтобы редактировать метаданные треков (файлы .mp3), ToneShelf нужен специальный доступ ко всем файлам. Это позволяет напрямую изменять теги треков. Предоставьте это разрешение на следующем экране, чтобы включить редактирование метаданных.</string>
     <string name="cloud_download_action">Скачать</string>
     <string name="cloud_download_queued">В очереди</string>
     <string name="cloud_downloading">Скачивание…</string>
@@ -264,4 +264,15 @@
     <string name="musicbrainz_match_score">Степень совпадения: %1$d%%</string>
     <string name="musicbrainz_applied">Идентификаторы MusicBrainz сохранены. Отсутствующий год и названия-заглушки были дополнены.</string>
     <string name="cloud_playlist_download">Скачать плейлист</string>
+    <string name="lyrics_reset_failed">Не удалось сбросить импортированный текст.</string>
+    <string name="ai_mix_settings">Микс с ИИ</string>
+    <string name="ai_mix_summary">Плейлисты и микс дня через OpenAI-совместимый API</string>
+    <string name="ai_mix_enabled">Использовать онлайн-генерацию</string>
+    <string name="ai_mix_data_notice">Выбранному серверу отправляются ваш запрос и метаданные треков для подборки.</string>
+    <string name="ai_mix_url">Базовый HTTPS-адрес</string>
+    <string name="ai_mix_model">Модель</string>
+    <string name="ai_mix_key">Ключ API (необязательно)</string>
+    <string name="ai_mix_prompt">Инструкции для плейлиста (необязательно)</string>
+    <string name="ai_mix_save_error">Не удалось сохранить настройки. Проверьте HTTPS-адрес и название модели.</string>
+    <string name="ai_mix_request_error">Не удалось создать микс с ИИ. Проверьте соединение и настройки сервера.</string>
 </resources>

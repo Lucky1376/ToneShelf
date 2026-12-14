@@ -362,15 +362,15 @@
     <string name="presentation_batch_g_topbar_build_stable">정식</string>
     <string name="presentation_batch_g_topbar_cd_changelog">변경 로그</string>
     <string name="presentation_batch_g_yes">예</string>
-    <string name="presentation_batch_g_artist_info_body">PixelPlayerOSS는 문자 구분 기호(/, ;, &amp;)와 단어 구분 기호(feat., ft., vs., x)를 사용하여 아티스트 태그를 분리합니다. 단어 구분 기호는 대소문자를 구분하지 않고 일치시킵니다.
+    <string name="presentation_batch_g_artist_info_body">ToneShelf는 문자 구분 기호(/, ;, &amp;)와 단어 구분 기호(feat., ft., vs., x)를 사용하여 아티스트 태그를 분리합니다. 단어 구분 기호는 대소문자를 구분하지 않고 일치시킵니다.
 
 "제목에서 아티스트 추출"은 곡 제목에서 (feat. Artist)와 같은 패턴을 감지합니다.
 
 백슬래시(\)를 사용하면 문자 구분 기호를 이스케이프할 수 있습니다.</string>
     <string name="presentation_batch_g_selection_n_songs">곡 선택됨</string>
-    <string name="presentation_batch_g_beta_sheet_welcome_title">PixelPlayerOSS %1$s에 오신 것을 환영합니다</string>
-    <string name="presentation_batch_g_beta_sheet_before_2">최신 PixelPlayerOSS 버전으로 업데이트한 후 문제가 계속 발생하는지 확인하세요.</string>
-    <string name="presentation_batch_g_beta_sheet_env_version">PixelPlayerOSS 버전:</string>
+    <string name="presentation_batch_g_beta_sheet_welcome_title">ToneShelf %1$s에 오신 것을 환영합니다</string>
+    <string name="presentation_batch_g_beta_sheet_before_2">최신 ToneShelf 버전으로 업데이트한 후 문제가 계속 발생하는지 확인하세요.</string>
+    <string name="presentation_batch_g_beta_sheet_env_version">ToneShelf 버전:</string>
     <string-array name="presentation_batch_g_changelog_060_whats_new">
         <item>최근 재생 목록과 대기열 복원 기능으로 감상 세션을 언제든 이어 갈 수 있습니다.</item>
         <item>백업 및 복구 v3와 계정 관리 도구가 추가되었습니다.</item>

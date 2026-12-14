@@ -15,6 +15,7 @@
         <exclude domain="file" path="metadata_recovery/"/>
 
         <exclude domain="sharedpref" path="crash_handler_prefs.xml"/>
+        <exclude domain="sharedpref" path="toneshelf_ai_mix.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="jellyfin_prefs.xml"/>
@@ -30,5 +31,6 @@
         <exclude domain="file" path="cloud_downloads/"/>
         <exclude domain="file" path="metadata_recovery/"/>
         <exclude domain="sharedpref" path="crash_handler_prefs.xml"/>
+        <exclude domain="sharedpref" path="toneshelf_ai_mix.xml"/>
     </device-transfer>
 </data-extraction-rules>

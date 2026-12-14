@@ -1415,35 +1415,20 @@ class LyricsRepositoryImpl @Inject constructor(
 
     override suspend fun resetLyrics(songId: Long): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this, "Resetting lyrics for songId: $songId")
-        val cacheKey = generateCacheKey(songId.toString())
-        lyricsCache.remove(cacheKey)
-        try {
-            lyricsDao.deleteLyrics(songId)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error removing lyrics from DB for ID: $songId")
-        }
-        
-        try {
-            val file = File(context.filesDir, "lyrics/${songId}.json")
-            if (file.exists()) file.delete()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w("Error deleting JSON cache: ${e.message}")
-        }
+        val cachedFile = File(context.filesDir, "lyrics/$songId.json")
+        java.nio.file.Files.deleteIfExists(cachedFile.toPath())
+        lyricsDao.deleteLyrics(songId)
+        lyricsCache.remove(generateCacheKey(songId.toString()))
     }
 
     override suspend fun resetAllLyrics(): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this, "Resetting all lyrics")
-        lyricsCache.evictAll()
-        lyricsDao.deleteAll()
-        
-        try {
-            val lyricsDir = File(context.filesDir, "lyrics")
-            if (lyricsDir.exists()) {
-                lyricsDir.listFiles()?.forEach { it.delete() }
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).w("Error clearing JSON cache: ${e.message}")
+        val lyricsDir = File(context.filesDir, "lyrics")
+        lyricsDir.listFiles()?.filter { it.isFile && it.extension == "json" }?.forEach { file ->
+            java.nio.file.Files.deleteIfExists(file.toPath())
         }
+        lyricsDao.deleteAll()
+        lyricsCache.evictAll()
     }
 
     override suspend fun scanAndAssignLocalLrcFiles(

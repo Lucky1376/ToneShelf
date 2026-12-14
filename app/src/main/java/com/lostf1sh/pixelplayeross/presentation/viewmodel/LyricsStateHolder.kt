@@ -22,6 +22,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -307,8 +308,7 @@ class LyricsStateHolder @Inject constructor(
             musicRepository.updateLyrics(songId, sanitizedContent)
 
             if (currentSong != null && currentSong.id.toLongOrNull() == songId) {
-                val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, sanitizedContent)
-                val updatedSong = currentSong.withPersistedLyrics(sanitizedContent, refreshedAlbumArtUri)
+                val updatedSong = currentSong.copy(lyrics = sanitizedContent)
                 _songUpdates.emit(updatedSong to parsedLyrics.takeIf(::hasValidLyrics))
             }
 
@@ -316,18 +316,38 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    fun resetLyrics(songId: Long) {
-        resetSearchState()
-        scope?.launch {
+    fun resetLyrics(songId: Long, failureMessage: String) {
+        resetImportedLyrics(failureMessage) {
             musicRepository.resetLyrics(songId)
-            _songUpdates.emit(Song.emptySong().copy(id = songId.toString()) to null)
+            songId.toString()
         }
     }
 
-    fun resetAllLyrics() {
+    fun resetAllLyrics(failureMessage: String, currentSongId: () -> String?) {
+        resetImportedLyrics(failureMessage) {
+            musicRepository.resetAllLyrics()
+            currentSongId()
+        }
+    }
+
+    private fun resetImportedLyrics(
+        failureMessage: String,
+        reset: suspend () -> String?,
+    ) {
+        val activeLoad = loadingJob
+        cancelLoading()
         resetSearchState()
         scope?.launch {
-            musicRepository.resetAllLyrics()
+            activeLoad?.cancelAndJoin()
+            try {
+                reset()?.let { clearedId ->
+                    _songUpdates.emit(Song.emptySong().copy(id = clearedId) to null)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _messageEvents.emit(failureMessage)
+            }
         }
     }
 

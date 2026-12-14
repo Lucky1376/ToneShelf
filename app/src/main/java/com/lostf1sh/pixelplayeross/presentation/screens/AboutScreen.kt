@@ -146,12 +146,26 @@ private val NonFossMaintainer = Contributor(
 )
 
 private val AboutMaintainers = listOf(
+    Contributor(
+        id = "lucky1376",
+        displayName = "@Lucky1376",
+        role = "ToneShelf",
+        avatarUrl = "https://github.com/Lucky1376.png",
+        githubUrl = "https://github.com/Lucky1376",
+    ),
+    Contributor(
+        id = "velarance",
+        displayName = "@Velarance",
+        role = "ToneShelf",
+        avatarUrl = "https://github.com/Velarance.png",
+        githubUrl = "https://github.com/Velarance",
+    ),
     CoreMaintainer,
     NonFossMaintainer,
 )
 
-private const val SourceRepoUrl = "https://github.com/lostf1sh/PixelPlayerOSS"
-private const val FDroidUrl = "https://f-droid.org/packages/com.lostf1sh.pixelplayeross/"
+private const val SourceRepoUrl = "https://github.com/Lucky1376/ToneShelf"
+private const val UpstreamRepoUrl = "https://github.com/PixelPlayerHQ/PixelPlayerOSS"
 private const val SponsorUrl = "https://github.com/sponsors/lostf1sh"
 
 private data class ProjectLink(
@@ -187,11 +201,11 @@ fun AboutScreen(
             onClick = { openUrl(context, SourceRepoUrl) },
         ),
         ProjectLink(
-            id = "fdroid",
-            title = stringResource(R.string.about_link_fdroid_title),
-            subtitle = stringResource(R.string.about_link_fdroid_subtitle),
-            icon = painterResource(R.drawable.fdroid),
-            onClick = { openUrl(context, FDroidUrl) },
+            id = "upstream",
+            title = "PixelPlayerOSS",
+            subtitle = stringResource(R.string.about_link_source_title),
+            icon = painterResource(R.drawable.github),
+            onClick = { openUrl(context, UpstreamRepoUrl) },
         ),
         ProjectLink(
             id = "licenses",
@@ -423,11 +437,10 @@ private fun AboutHeroCard(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.pixelplayer_base_monochrome),
+                        Image(
+                            painter = painterResource(R.drawable.toneshelf_mark),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(10.dp).size(28.dp),
+                            modifier = Modifier.padding(6.dp).size(36.dp),
                         )
                     }
 

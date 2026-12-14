@@ -363,14 +363,14 @@
     <string name="presentation_batch_g_topbar_build_stable">Stabil</string>
     <string name="presentation_batch_g_topbar_cd_changelog">Endringslogg</string>
     <string name="presentation_batch_g_yes">Ja</string>
-    <string name="presentation_batch_g_artist_info_body">PixelPlayerOSS deler artisttagger ved hjelp av tegndelimitere (/, ;, &amp;) og orddelimitere (feat., ft., vs., x). Orddelimitere samsvares uten hensyn til store og små bokstaver.
+    <string name="presentation_batch_g_artist_info_body">ToneShelf deler artisttagger ved hjelp av tegndelimitere (/, ;, &amp;) og orddelimitere (feat., ft., vs., x). Orddelimitere samsvares uten hensyn til store og små bokstaver.
 
 «Hent artister fra tittel» gjenkjenner mønstre som (feat. Artist) i sangtitler.
 
 Skråstrek bakover (\) kan brukes til å escape tegndelimitere.</string>
-    <string name="presentation_batch_g_beta_sheet_welcome_title">Velkommen til PixelPlayerOSS %1$s</string>
-    <string name="presentation_batch_g_beta_sheet_before_2">Oppdater til den nyeste PixelPlayerOSS-versjonen og bekreft at problemet fortsatt oppstår.</string>
-    <string name="presentation_batch_g_beta_sheet_env_version">PixelPlayerOSS-versjon:</string>
+    <string name="presentation_batch_g_beta_sheet_welcome_title">Velkommen til ToneShelf %1$s</string>
+    <string name="presentation_batch_g_beta_sheet_before_2">Oppdater til den nyeste ToneShelf-versjonen og bekreft at problemet fortsatt oppstår.</string>
+    <string name="presentation_batch_g_beta_sheet_env_version">ToneShelf-versjon:</string>
     <string-array name="presentation_batch_g_changelog_060_whats_new">
         <item>Nylig spilt og gjenoppretting av vedvarende kø holder lyttingen din klar.</item>
         <item>Sikkerhetskopiering og gjenoppretting v3 og verktøy for kontoadministrasjon er nå inkludert.</item>

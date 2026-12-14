@@ -10,6 +10,7 @@ import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -82,6 +83,26 @@ class LyricsStateHolderTest {
         coVerify(exactly = 1) { musicRepository.getStoredLyrics(song) }
         coVerify(exactly = 0) { musicRepository.getLyricsFromRemote(any()) }
         coVerify(exactly = 0) { musicRepository.searchRemoteLyrics(any()) }
+    }
+
+    @Test
+    fun resetLyrics_emitsClearedSongOnlyAfterRepositoryReset() = runTest {
+        val musicRepository = mockk<MusicRepository>(relaxed = true)
+        val holder = LyricsStateHolder(musicRepository, mockk(relaxed = true), mockk(relaxed = true))
+        holder.initialize(backgroundScope, RecordingLyricsLoadCallback(), MutableStateFlow(StablePlayerState()))
+
+        val persisted = CompletableDeferred<Unit>()
+        coEvery { musicRepository.resetLyrics(1L) } coAnswers { persisted.await() }
+        holder.songUpdates.test {
+            holder.resetLyrics(1L, "Reset failed")
+            testScheduler.runCurrent()
+            expectNoEvents()
+            persisted.complete(Unit)
+            val (song, lyrics) = awaitItem()
+            assertThat(song.id).isEqualTo("1")
+            assertThat(lyrics).isNull()
+        }
+        coVerify(exactly = 1) { musicRepository.resetLyrics(1L) }
     }
 
     private fun testSong(albumArtUriString: String?): Song {
