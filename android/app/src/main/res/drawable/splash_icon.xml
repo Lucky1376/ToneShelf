@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:tint="@color/splash_glyph"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="512" android:viewportHeight="512">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.56" android:scaleY="0.56">
+        <path android:name="body" android:fillColor="#FFFFFFFF" android:pathData="M365 61 C424 75 461 132 461 214 C461 278 432 324 381 352 L373 329 C415 303 437 262 437 214 C437 152 410 108 365 86 Z M79 122 C79 97 98 82 124 86 L309 110 C338 114 355 135 355 160 L355 370 L332 370 L332 161 C332 146 324 136 307 134 L123 109 C110 108 103 114 103 124 L103 370 L79 370 Z M67 390 H442 C461 390 474 404 474 421 C474 438 461 452 442 452 H67 C48 452 35 438 35 421 C35 404 48 390 67 390 Z" />
+        <path android:name="play" android:fillColor="#FFFFFFFF" android:pathData="M195 212 C195 204 203 200 210 204 L261 234 C267 237 267 244 261 247 L210 277 C203 281 195 277 195 269 Z" />
+    </group>
+</vector>
