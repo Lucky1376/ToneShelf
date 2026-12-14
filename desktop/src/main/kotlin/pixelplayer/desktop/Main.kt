@@ -37,7 +37,6 @@ import pixelplayer.desktop.ui.PixelPlayerApp
 import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
 import pixelplayer.desktop.ui.pixelColorScheme
-import pixelplayer.desktop.ui.warmInitialCovers
 import pixelplayer.desktop.platform.WindowsMediaSession
 import pixelplayer.desktop.platform.LinuxMediaSession
 import pixelplayer.desktop.platform.LinuxTray
@@ -65,7 +64,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
 import pixelplayer.desktop.update.GithubUpdateSource
@@ -218,13 +216,12 @@ private fun runPlayer(
     }
     SideEffect { windowChrome?.fullscreen = fullscreen }
     var showSplash by remember { mutableStateOf(true) }
-    var splashEntranceDone by remember { mutableStateOf(false) }
     var coversReady by remember { mutableStateOf(false) }
     var uiReady by remember { mutableStateOf(false) }
     val modelReady by model.startupReady.collectAsState()
-    LaunchedEffect(modelReady) {
-        if (!modelReady) return@LaunchedEffect
-        withTimeoutOrNull(2400) { warmInitialCovers(model) }
+    LaunchedEffect(modelReady, coversReady) {
+        if (!modelReady || coversReady) return@LaunchedEffect
+        delay(750)
         coversReady = true
     }
     val geometry = remember { java.util.concurrent.atomic.AtomicReference(saved) }
@@ -349,7 +346,7 @@ private fun runPlayer(
                 )
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (modelReady && splashEntranceDone) {
+                if (modelReady) {
                     Box(Modifier.fillMaxSize()) {
                         PixelPlayerApp(model, updates, absoluteProfile,
                             onInstallerStarted = { preparedRestart ->
@@ -362,12 +359,13 @@ private fun runPlayer(
                             onMinimizeToTray = if (linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
                                 { minimizeToTrayRequested = true }
                             } else null,
-                            navigationEvents = navigationEvents, onStartupPrepared = { uiReady = true })
+                            navigationEvents = navigationEvents, motionEnabled = !showSplash,
+                            onStartupPrepared = { uiReady = true }, onInitialArtworkReady = { coversReady = true })
                     }
                 }
                 if (showSplash) PixelTheme(startup.theme, null, startup.appearance.activeCustomAccentRgb) {
                     DesktopSplash(startup.theme, startup.appearance.animations, coversReady && uiReady,
-                        onEntranceFinished = { splashEntranceDone = true }, onFinished = { showSplash = false })
+                        onFinished = { showSplash = false })
                 }
             }
         }

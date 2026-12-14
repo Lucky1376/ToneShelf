@@ -78,9 +78,11 @@ internal fun PixelPlayerApp(
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
     onMinimizeToTray: (() -> Unit)? = null,
+    motionEnabled: Boolean = true,
     onStartupPrepared: () -> Unit,
+    onInitialArtworkReady: () -> Unit,
 ) {
-    val state by model.state.collectAsState()
+    val state by model.displayState.collectAsState(model.state.value)
     val vkMusic = remember(profileDirectory) { VkMusicAccount(profileDirectory) }
     val vkProfile by vkMusic.profile.collectAsState()
     SideEffect { model.attachVkMusic(vkMusic) }
@@ -98,36 +100,9 @@ internal fun PixelPlayerApp(
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
-    var startupPage by remember { mutableStateOf<PageEntry?>(null) }
-    var startupStage by remember { mutableStateOf<Stage?>(null) }
-    var startupFullscreen by remember { mutableStateOf(false) }
-    var startupPrepared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        suspend fun drawFrames() { repeat(3) { withFrameNanos { } } }
-        drawFrames()
-        if (!fullscreen && model.state.value.current != null) {
-            startupFullscreen = true
-            drawFrames()
-            startupFullscreen = false
-            startupStage = Stage.Lyrics
-            drawFrames()
-            startupStage = Stage.Queue
-            drawFrames()
-            startupStage = null
-        }
-        for (destination in listOf(Page.Library, Page.Search, Page.Stats, Page.Settings)) {
-            startupPage = PageEntry(destination, "startup-${destination.name}")
-            drawFrames()
-            if (destination == Page.Library && model.state.value.tracks.isNotEmpty()) {
-                for (tab in listOf(LibraryTab.Albums, LibraryTab.Artists, LibraryTab.Playlists, LibraryTab.Genres)) {
-                    startupPage = PageEntry(destination, "startup-${tab.name}", LibraryDestination.Section(tab))
-                    drawFrames()
-                }
-            }
-        }
-        startupPage = null
-        drawFrames()
-        startupPrepared = true
+        // Allow the initial composition and its measured content to reach the window.
+        repeat(2) { withFrameNanos { } }
         onStartupPrepared()
     }
     var nextRoute by remember { mutableIntStateOf(0) }
@@ -135,10 +110,11 @@ internal fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
-    val showLargeCover = fullscreen || startupFullscreen || startupStage != null || playerOnly || windowUsesDock
+    val showLargeCover = fullscreen || playerOnly || windowUsesDock
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
         quality = ArtworkQuality.ORIGINAL,
-        size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
+        size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
+        onLoaded = onInitialArtworkReady.takeIf { fullscreen && !motionEnabled })
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
     var settingsStart by remember { mutableStateOf<SettingsSection?>(null) }
@@ -208,14 +184,14 @@ internal fun PixelPlayerApp(
         }
     }
 
-    val animated = state.appearance.animations
+    val animated = state.appearance.animations && motionEnabled
     CompositionLocalProvider(
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
         LocalDownloadedPaths provides state.downloadedPaths,
-        LocalPixelMotion provides (animated && startupPrepared),
+        LocalPixelMotion provides animated,
     ) {
-        if (fullscreen || startupFullscreen) {
+        if (fullscreen) {
             PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
                 Box(Modifier.fillMaxSize()) {
                     ImmersivePlayer(state, model, cover, onExitFullscreen)
@@ -246,7 +222,7 @@ internal fun PixelPlayerApp(
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
-                val showStage = wide || startupStage != null || playerOnly || expansion > .01f
+                val showStage = wide || playerOnly || expansion > .01f
                 val dockSide by animateFloatAsState(
                     if (state.appearance.playerOnLeft) 1f else 0f, spatialMotion(animated), label = "Side of player",
                 )
@@ -270,7 +246,7 @@ internal fun PixelPlayerApp(
                         val dockedWidth = (stageSpace * .33f).coerceIn(310.dp, 438.dp)
                         val fullWidth = stageSpace.coerceAtMost(1130.dp)
                         val startWidth = if (wide) dockedWidth else (fullWidth * .92f)
-                        val factor = if (startupStage != null) 1f else expansion.coerceIn(-.035f, 1.035f)
+                        val factor = expansion.coerceIn(-.035f, 1.035f)
                         val panelWidth = (startWidth + (fullWidth - startWidth) * factor).coerceIn(0.dp, stageSpace)
                         val side = dockSide.coerceIn(0f, 1f)
                         val startX = if (wide) (stageSpace - dockedWidth) * (1f - side) else (stageSpace - startWidth) / 2f
@@ -293,12 +269,12 @@ internal fun PixelPlayerApp(
                             !playerOnly,
                             modifier = Modifier.offset(x = if (wide) (dockedWidth + 20.dp) * side else 0.dp)
                                 .width(pageWidth).fillMaxHeight(),
-                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
+                            enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             AnimatedContent(
-                                startupPage ?: page, modifier = Modifier.fillMaxSize(),
+                                page, modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
-                                    routeEnter(animated && startupPrepared) togetherWith routeExit(animated && startupPrepared)
+                                    routeEnter(animated) togetherWith routeExit(animated)
                                 },
                                 label = "Page",
                                 contentKey = { it.key },
@@ -306,9 +282,9 @@ internal fun PixelPlayerApp(
                                 pageState.SaveableStateProvider(selected.key) {
                                     Box(Modifier.fillMaxSize().clipToBounds()) {
                                         when (selected.page) {
-                                            Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it }, openLibrary = ::openLibrary)
-                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary,
-                                                autofocus = startupPrepared)
+                                            Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it },
+                                                openLibrary = ::openLibrary, onHeroArtworkReady = onInitialArtworkReady.takeUnless { motionEnabled })
+                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.VkMusic -> VkMusicPage(vkMusic, model, state) { selectPage(Page.Settings) }
@@ -324,10 +300,10 @@ internal fun PixelPlayerApp(
                         ContentVisibility(
                             showStage,
                             modifier = Modifier.offset(x = panelX, y = panelY).width(panelWidth).height(panelHeight),
-                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
+                            enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             PlayerStage(
-                                state, model, cover, startupStage ?: stage, { stage = it }, { editTrack = it },
+                                state, model, cover, stage, { stage = it }, { editTrack = it },
                                 openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
                                 artists = currentArtists,
                                 openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },

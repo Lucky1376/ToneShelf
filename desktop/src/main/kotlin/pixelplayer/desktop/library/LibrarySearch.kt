@@ -19,6 +19,7 @@ internal class LibraryQuery(text: String) {
     val active: Boolean get() = tokens.isNotEmpty()
 
     fun matches(vararg fields: String): Boolean {
+        if (!active) return true
         val folded = fields.map(::foldSearch)
         return tokens.all { token -> folded.any { token in it } }
     }
@@ -35,18 +36,25 @@ internal fun searchLibrary(
     query: String,
     tracks: List<Track>,
     groups: LibraryGroups = groupLibrary(tracks),
+    checkCancellation: () -> Unit = {},
 ): LibrarySearchResults {
     val terms = LibraryQuery(query)
     if (!terms.active) return LibrarySearchResults()
-    val matchingTracks = tracks.distinctBy(Track::path).filter(terms::matches)
+    val seen = hashSetOf<String>()
+    val matchingTracks = tracks.filter {
+        checkCancellation()
+        seen.add(it.path) && terms.matches(it)
+    }
     val paths = matchingTracks.mapTo(hashSetOf(), Track::path)
     return LibrarySearchResults(
         tracks = matchingTracks,
         albums = groups.albums.filter { album ->
+            checkCancellation()
             terms.matches(album.title, album.artist) ||
                 (terms.touches(album.title) || terms.touches(album.artist)) && album.tracks.any { it.path in paths }
         },
         artists = groups.artists.filter { artist ->
+            checkCancellation()
             terms.matches(artist.name) || terms.touches(artist.name) && artist.tracks.any { it.path in paths }
         },
     )

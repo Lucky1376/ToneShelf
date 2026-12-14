@@ -61,6 +61,8 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     private val cookiesSecret = WindowsSecret(appDirectory.resolve("vk-cookies.dat"))
     private val mutableProfile = MutableStateFlow(readProfile())
     val profile = mutableProfile.asStateFlow()
+    @Volatile internal var catalogClient = VkAudioClient(this)
+        private set
     private val browserDir = appDirectory.resolve("kcef").toFile()
     private val browserRemoval = appDirectory.resolve(".remove-vk-chromium")
     private val mutableBrowserInstallation = MutableStateFlow<VkBrowserInstallation>(VkBrowserInstallation.Checking)
@@ -599,6 +601,7 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     @Synchronized
     private fun updateProfile(profile: VkMusicProfile?) {
         if (profile == mutableProfile.value) return
+        val accountChanged = profile?.handle != mutableProfile.value?.handle
         if (profile == null) Files.deleteIfExists(profileFile)
         else {
             Files.createDirectories(appDirectory)
@@ -610,6 +613,7 @@ internal class VkMusicAccount(private val appDirectory: Path) {
                 Files.deleteIfExists(temporary)
             }
         }
+        if (accountChanged) catalogClient = VkAudioClient(this)
         mutableProfile.value = profile
     }
 

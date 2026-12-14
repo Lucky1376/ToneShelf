@@ -776,6 +776,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Выбери папку загрузок в настройках JioSaavn.	Choose a download folder in JioSaavn settings.	请在 JioSaavn 设置中选择下载文件夹。
 Папка загрузок JioSaavn недоступна.	The JioSaavn download folder is unavailable.	JioSaavn 下载文件夹不可用。
 Не удалось скачать аудио JioSaavn.	Unable to download JioSaavn audio.	无法下载 JioSaavn 音频。
+Папка загрузок VK Music недоступна.	The VK Music download folder is unavailable.	VK Music 下载文件夹不可用。
+Не удалось скачать аудио VK Music.	Unable to download VK Music audio.	无法下载 VK Music 音频。
 Не удалось воспроизвести аудио JioSaavn.	Unable to play JioSaavn audio.	无法播放 JioSaavn 音频。
 Введи хотя бы 3 символа для поиска в JioSaavn.	Enter at least 3 characters to search JioSaavn.	请输入至少 3 个字符以搜索 JioSaavn。
 Каталог JioSaavn недоступен.	The JioSaavn catalog is unavailable.	JioSaavn 曲库不可用。
@@ -859,6 +861,11 @@ Soulseek отклонил вход. Проверь имя пользовател
 В выбранной папке создаётся подпапка ToneShelf-Offline.	A ToneShelf-Offline subfolder is created inside the selected folder.	将在所选文件夹中创建 ToneShelf-Offline 子文件夹。
 Файлы, скачанные из поиска Soulseek.	Files downloaded from Soulseek search results.	从 Soulseek 搜索结果下载的文件。
 Треки, скачанные из поиска JioSaavn.	Tracks downloaded from JioSaavn search results.	从 JioSaavn 搜索结果下载的曲目。
+Треки, скачанные из VK Music.	Tracks downloaded from VK Music.	从 VK Music 下载的曲目。
+Медиатека VK Music	VK Music library	VK Music 曲库
+Интервал обновления медиатеки	Library refresh interval	曲库刷新间隔
+При каждом открытии раздела	Every time a section opens	每次打开版块时
+{0} сек.	{0} sec	{0} 秒
 Автозагрузка	Automatic downloads	自动下载
 Скачивать избранное	Download favorites	下载收藏
 Сохранять треки с музыкального сервера при добавлении в избранное.	Save tracks from the music server when you favorite them.	收藏音乐服务器上的曲目时自动保存。
@@ -866,6 +873,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Сначала новые	Newest first	最新优先
 Размер файла	File size	文件大小
 Очистить загрузки	Clear downloads	清除下载
+Очистить загрузки сервера	Clear music server downloads	清除音乐服务器下载
+Файл изменился. Открой удаление ещё раз.	The file has changed. Open the delete dialog again.	文件已发生变化。请重新打开删除对话框。
 Повторить неудавшиеся	Retry failed downloads	重试失败的下载
 Сначала выбери папку загрузок.	Choose a download folder first.	请先选择下载文件夹。
 Папка загрузок недоступна.	The download folder is unavailable.	下载文件夹不可用。

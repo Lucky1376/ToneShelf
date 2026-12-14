@@ -25,10 +25,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,8 +64,14 @@ internal fun PlaybackCapsule(
     val track = state.current
     val timedLines = rememberTimedLyricRows(state)
     val timestamps = remember(timedLines) { timedLines.mapNotNull { it.timeMs } }
-    val active = lyricIndex(timestamps, state.audio.positionMs - state.lyricsOffsetMs)
-    val line = timedLines.getOrNull(active)?.text
+    val line = if (timestamps.isEmpty()) null else {
+        val position = model.collectPlaybackPosition(track?.path)
+        val offset = state.lyricsOffsetMs
+        val active by remember(timestamps, position, offset) {
+            derivedStateOf(structuralEqualityPolicy()) { lyricIndex(timestamps, position.value - offset) }
+        }
+        timedLines.getOrNull(active)?.text
+    }
     val snippet = (line ?: track?.displayTitle() ?: tr("Сейчас играет")) to (line == null)
     val lyricsLabel = tr("Текст песни")
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }

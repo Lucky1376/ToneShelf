@@ -1,6 +1,7 @@
 package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.online.downloadId
 import pixelplayer.desktop.i18n.currentLocale
 
 import androidx.compose.animation.*
@@ -331,7 +332,20 @@ internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
     val track = state.current ?: return
     val key = model.serverDownloadKey(track.path)
     if (key == null) {
-        JioSaavnDownloadAction(state, model, track)
+        val vkTrack = model.vkTrack(track.path)
+        if (vkTrack == null) JioSaavnDownloadAction(state, model, track)
+        else {
+            val transfer by model.vkDownload.collectAsState()
+            val active = transfer
+            val status = when {
+                vkTrack.downloadId in state.vkDownloaded -> null
+                active?.id == vkTrack.downloadId -> PlayerDownloadStatus.Progress(active.progress)
+                else -> PlayerDownloadStatus.Button(enabled = active == null, label = tr("Скачать"))
+            }
+            key(track.path) {
+                PlayerDownloadControl(status) { model.downloadVk(vkTrack) }
+            }
+        }
         return
     }
 
@@ -483,9 +497,14 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
     val duration = state.audio.durationMs.takeIf { it > 0 } ?: (state.current?.durationMs ?: 0L)
     val color = colors.onPrimaryContainer
     var drag by remember(state.current?.path) { mutableStateOf<Float?>(null) }
-    val progress = if (duration > 0) (state.audio.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val position = model.collectPlaybackPosition(state.current?.path)
+    val elapsedSeconds by remember(position, duration) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            ((drag?.let { (it * duration).toLong() } ?: position.value).coerceAtLeast(0L)) / 1000
+        }
+    }
     WavySliderExpressive(
-        value = { drag ?: progress },
+        value = { drag ?: if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f },
         onValueChange = { drag = it },
         onValueCommit = {
             model.seek((it.toDouble() * duration).toLong())
@@ -502,7 +521,7 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
         semanticsLabel = tr("Позиция воспроизведения"),
     )
     Row(Modifier.fillMaxWidth().padding(bottom = if (tight) 0.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(formatClock(drag?.let { (it * duration).toLong() } ?: state.audio.positionMs), style = MaterialTheme.typography.labelSmall)
+        Text(formatClock(elapsedSeconds * 1000), style = MaterialTheme.typography.labelSmall)
         if (showFile) {
             val info = state.fileInfo
             if (info != null) {
@@ -749,8 +768,13 @@ private fun LyricsPane(
     val synced = settings.lyricsView == LyricsView.SYNCED && timed
     val rows = if (synced) rememberTimedLyricRows(state) else lyrics
     val timestamps = remember(rows) { rows.mapNotNull { it.timeMs } }
-    val lyricPosition = state.audio.positionMs - state.lyricsOffsetMs
-    val active = if (synced) lyricIndex(timestamps, lyricPosition).takeIf { it >= 0 } else null
+    val position = if (synced) model.collectPlaybackPosition(track.path) else null
+    val offset = state.lyricsOffsetMs
+    val active by remember(timestamps, position, offset) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            position?.let { lyricIndex(timestamps, it.value - offset).takeIf { index -> index >= 0 } }
+        }
+    }
     val scroll = key(track.path) { rememberLazyListState() }
     val motion = LocalPixelMotion.current && settings.lyricsMotion
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -783,13 +807,14 @@ private fun LyricsPane(
                         LyricsAnchor.BOTTOM -> anchorSpace
                     } else 0.dp
                     val trailing = if (aligned) anchorSpace - leading else 0.dp
-                    LaunchedEffect(active, aligned, leading, motion) {
-                        if (aligned && active != null) {
-                            val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+                    val activeLine = active
+                    LaunchedEffect(activeLine, aligned, leading, motion) {
+                        if (aligned && activeLine != null) {
+                            val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLine }
                             if (visible != null && motion) {
                                 scroll.animateScrollBy(visible.offset.toFloat(), spatialMotion(true))
                             } else {
-                                scroll.scrollToItem(active)
+                                scroll.scrollToItem(activeLine)
                             }
                         }
                     }
@@ -817,7 +842,7 @@ private fun LyricsPane(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(rows) { index, line ->
-                            val highlight = index == active
+                            val highlight = index == activeLine
                             if (synced && line.text.isBlank()) {
                                 Box(Modifier.fillMaxWidth().height(nominalRow), contentAlignment = Alignment.Center) {
                                     if (highlight) {
@@ -831,18 +856,27 @@ private fun LyricsPane(
                                 animationSpec = spatialMotion(motion), label = "Active lyric line",
                             )
                             val blurRadius by animateDpAsState(
-                                if (synced && active != null && !highlight && settings.lyricsBlur) {
+                                if (synced && activeLine != null && !highlight && settings.lyricsBlur) {
                                     val distance = if (settings.lyricsDistanceBlur) {
-                                        1f + (abs(index - active) - settings.lyricsBlurNearLines).coerceIn(0, 5) * .22f
+                                        1f + (abs(index - activeLine) - settings.lyricsBlurNearLines).coerceIn(0, 5) * .22f
                                     } else 1f
                                     (settings.lyricsBlurStrength * 2f * distance).dp
                                 } else 0.dp,
                                 spatialMotion(motion), label = "Inactive lyric blur",
                             )
-                            val focusText = if (highlight && line.words.isNotEmpty()) buildAnnotatedString {
-                                line.words.forEach { word ->
-                                    withStyle(SpanStyle(color = if (word.timeMs <= lyricPosition) color else color.copy(alpha = .60f))) {
-                                        append(word.text)
+                            val focusText = if (highlight && line.words.isNotEmpty() && position != null) {
+                                val wordTimes = remember(line) { line.words.map { it.timeMs }.sorted() }
+                                val activeWord by remember(wordTimes, position, offset) {
+                                    derivedStateOf(structuralEqualityPolicy()) { lyricIndex(wordTimes, position.value - offset) }
+                                }
+                                remember(line, activeWord, color) {
+                                    buildAnnotatedString {
+                                        val spokenThrough = wordTimes.getOrNull(activeWord)
+                                        line.words.forEach { word ->
+                                            withStyle(SpanStyle(color = if (spokenThrough != null && word.timeMs <= spokenThrough) color else color.copy(alpha = .60f))) {
+                                                append(word.text)
+                                            }
+                                        }
                                     }
                                 }
                             } else buildAnnotatedString { append(line.text) }

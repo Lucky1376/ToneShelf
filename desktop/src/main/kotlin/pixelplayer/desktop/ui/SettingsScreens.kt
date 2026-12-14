@@ -202,13 +202,16 @@ internal fun SettingsPage(
                                 item { SoulseekDownloadOptions(state, model) }
                             }
                             OnlineSettingsTab.JioSaavn -> item { JioSaavnOptions(state, model) }
-                            OnlineSettingsTab.VkMusic -> item {
-                                VkMusicSettings(
-                                    vkMusic,
-                                    installBrowser = { model.installVkBrowser(vkMusic) },
-                                    removeBrowser = { model.removeVkBrowser(vkMusic) },
-                                    openMusic = openVkMusic,
-                                )
+                            OnlineSettingsTab.VkMusic -> {
+                                item {
+                                    VkMusicSettings(
+                                        vkMusic,
+                                        installBrowser = { model.installVkBrowser(vkMusic) },
+                                        removeBrowser = { model.removeVkBrowser(vkMusic) },
+                                        openMusic = openVkMusic,
+                                    )
+                                }
+                                item { VkMusicLibrarySettings(state, model) }
                             }
                             OnlineSettingsTab.Proxy -> item { OnlineProxyOptions(state, model) }
                         }

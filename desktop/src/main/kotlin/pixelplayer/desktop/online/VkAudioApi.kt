@@ -77,6 +77,22 @@ internal class VkApiException(val code: Int, message: String) : IOException(mess
  * with track URLs fetched through reload_audio and decoded by [VkUrlUnmask].
  */
 internal class VkAudioClient(private val account: VkMusicAccount) {
+    private val libraryPages = VkCatalogCache<String?, VkLibraryPage>()
+    private val playlistPages = VkCatalogCache<Int, List<VkPlaylist>>()
+    private val playlistContents = VkCatalogCache<String, List<VkTrack>>()
+
+    fun cachedLibrary() = libraryPages.peek(null)
+    fun cachedPlaylists() = playlistPages.peek(0)
+    fun cachedPlaylist(playlist: VkPlaylist) = playlistContents.peek(playlist.key)
+
+    suspend fun libraryPage(cursor: String?, refreshSeconds: Int) =
+        libraryPages.load(cursor, refreshSeconds) { library(cursor) }
+
+    suspend fun playlistPage(offset: Int, refreshSeconds: Int) =
+        playlistPages.load(offset, refreshSeconds) { playlists(offset) }
+
+    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int) =
+        playlistContents.load(playlist.key, refreshSeconds) { playlistTracks(playlist) }
 
     suspend fun library(cursor: String?): VkLibraryPage = runInterruptible(Dispatchers.IO) { libraryBlocking(cursor) }
 
@@ -143,7 +159,9 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
      * (у HTTP-стрима через прокси ffmpeg сбрасывает соединение на seek). False —
      * трек не скачан (стрим HLS или VK недоступен), игрок останется на прокси-URL.
      */
-    suspend fun downloadTrack(track: VkTrack, destination: Path): Boolean = runInterruptible(Dispatchers.IO) {
+    suspend fun downloadTrack(
+        track: VkTrack, destination: Path, onProgress: (Float) -> Unit = {},
+    ): Boolean = runInterruptible(Dispatchers.IO) {
         val key = buildString {
             append(track.ownerId).append('_').append(track.id)
             if (track.actionHash.isNotBlank()) append('_').append(track.actionHash)
@@ -161,12 +179,36 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         var ok = false
         try {
             val response = send(Endpoint(URI(url)))
-            if (response.statusCode() in setOf(200, 206)) {
+            if (isAudioResponse(response) && response.statusCode() in setOf(200, 206)) {
                 response.body().use { input ->
                     destination.parent?.let { Files.createDirectories(it) }
-                    val temp = destination.resolveSibling(destination.fileName.toString() + ".part")
+                    val temp = Files.createTempFile(destination.parent, ".vk-", ".part")
                     try {
-                        Files.newOutputStream(temp).use { output -> input.copyTo(output, 128 * 1024) }
+                        val length = response.headers().firstValueAsLong("Content-Length").orElse(-1)
+                        if (response.statusCode() == 206 && (length <= 0 ||
+                                response.headers().firstValue("Content-Range").orElse("") != "bytes 0-${length - 1}/$length")) {
+                            return@runInterruptible false
+                        }
+                        val buffer = ByteArray(128 * 1024)
+                        var received = 0L
+                        var lastPercent = -1
+                        Files.newOutputStream(temp).use { output ->
+                            while (true) {
+                                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                received += count
+                                if (length > 0) {
+                                    val percent = (received * 100 / length).toInt().coerceIn(0, 100)
+                                    if (percent != lastPercent) {
+                                        onProgress(percent / 100f)
+                                        lastPercent = percent
+                                    }
+                                }
+                            }
+                        }
+                        if (received == 0L || (length >= 0 && received != length)) return@runInterruptible false
                         Files.move(temp, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
                         ok = true
                     } finally {
@@ -792,13 +834,6 @@ internal class VkStreamProxy internal constructor(
         val COMPLETE_RANGE = Regex("bytes 0-([0-9]+)/([0-9]+)", RegexOption.IGNORE_CASE)
         val MEDIA_HEADERS = listOf("Content-Type", "Content-Range", "Accept-Ranges")
 
-        private fun isAudioResponse(response: HttpResponse<InputStream>): Boolean {
-            val type = response.headers().firstValue("Content-Type").orElse("application/octet-stream")
-                .substringBefore(';').trim().lowercase(Locale.ROOT)
-            return type.startsWith("audio/") ||
-                type in setOf("application/octet-stream", "application/ogg", "video/webm", "video/mp4")
-        }
-
         private fun copyResponseHeader(response: HttpResponse<InputStream>, exchange: HttpExchange, name: String) {
             response.headers().firstValue(name).ifPresent { exchange.responseHeaders.set(name, it) }
         }
@@ -806,6 +841,13 @@ internal class VkStreamProxy internal constructor(
         private fun String.matchContentCharset(): String? =
             substringAfter("charset=", "").substringBefore(';').trim().takeIf { it.isNotEmpty() }
     }
+}
+
+private fun isAudioResponse(response: HttpResponse<InputStream>): Boolean {
+    val type = response.headers().firstValue("Content-Type").orElse("application/octet-stream")
+        .substringBefore(';').trim().lowercase(Locale.ROOT)
+    return type.startsWith("audio/") ||
+        type in setOf("application/octet-stream", "application/ogg", "video/webm", "video/mp4")
 }
 
 // HTTPS-only check for VK media CDN links (covers, avatars).

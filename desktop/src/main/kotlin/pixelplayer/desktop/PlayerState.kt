@@ -13,6 +13,8 @@ import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.online.OfflineFile
 import pixelplayer.desktop.online.OfflinePlaylist
 import pixelplayer.desktop.online.OfflineTransfer
+import pixelplayer.desktop.online.StandaloneDownload
+import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
@@ -46,6 +48,7 @@ data class PlayerState(
     val serverSyncError: String? = null,
     val serverNeedsLogin: Boolean = false,
     val offlineFiles: List<OfflineFile> = emptyList(),
+    internal val standaloneDownloads: List<StandaloneDownload> = emptyList(),
     val offlinePlaylists: List<OfflinePlaylist> = emptyList(),
     val offlineTransfers: List<OfflineTransfer> = emptyList(),
     val downloadsByPlaylist: Map<String, Set<String>> = emptyMap(),
@@ -90,6 +93,9 @@ data class PlayerState(
     val searchScale: Float = 1.15f,
     val jioSaavnDownloaded: Set<String> = emptySet(),
     val jioSaavnDownloadFolder: String? = null,
+    val vkDownloadFolder: String? = null,
+    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
+    val vkDownloaded: Set<String> = emptySet(),
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",
     val onlineServiceProxyRevision: Int = 0,

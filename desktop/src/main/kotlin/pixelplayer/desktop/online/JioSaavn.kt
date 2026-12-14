@@ -37,14 +37,15 @@ internal fun existingJioSaavnDownloads(folder: Path, matches: Collection<JioSaav
         val filename = safeDownloadedFilename(match.filename).lowercase()
         val numbered = Regex(Regex.escape(filename.substringBeforeLast('.')) + """ \([0-9]+\)\.m4a""")
         filenames.any { (name, file) ->
-            (name == filename || numbered.matches(name)) && Files.isRegularFile(file) &&
-                runCatching {
-                    val bytes = Files.newInputStream(file).use { it.readNBytes(12) }
-                    bytes.size == 12 && bytes.decodeToString(4, 8) == "ftyp"
-                }.getOrDefault(false)
+            (name == filename || numbered.matches(name)) && Files.isRegularFile(file) && isJioSaavnDownload(file)
         }
     }.mapTo(linkedSetOf(), JioSaavnMatch::id)
 }
+
+internal fun isJioSaavnDownload(file: Path): Boolean = runCatching {
+    val bytes = Files.newInputStream(file).use { it.readNBytes(12) }
+    bytes.size == 12 && bytes.decodeToString(4, 8) == "ftyp"
+}.getOrDefault(false)
 
 internal class JioSaavn(
     private val catalog: URI = URI("https://melotune.harshbits.com/api/search/songs"),
