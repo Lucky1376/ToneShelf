@@ -626,6 +626,8 @@ class LyricsRepositoryImplTest {
     private fun userPreferencesRepository(externalLyricsEnabled: Boolean = true): UserPreferencesRepository {
         return mockk {
             every { this@mockk.externalLyricsEnabledFlow } returns flowOf(externalLyricsEnabled)
+            every { this@mockk.onlineLyricsProviderFlow } returns
+                flowOf(com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider.LRCLIB)
         }
     }
 

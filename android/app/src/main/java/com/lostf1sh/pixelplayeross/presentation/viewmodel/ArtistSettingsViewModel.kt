@@ -3,6 +3,7 @@ package com.lostf1sh.pixelplayeross.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
+import com.lostf1sh.pixelplayeross.data.repository.ArtistImageSource
 import com.lostf1sh.pixelplayeross.data.worker.SyncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,8 @@ data class ArtistSettingsUiState(
     val groupByAlbumArtist: Boolean = false,
     val albumsCollapsedByDefault: Boolean = false,
     val rescanRequired: Boolean = false,
-    val isResyncing: Boolean = false
+    val isResyncing: Boolean = false,
+    val imageSource: ArtistImageSource = ArtistImageSource.DEEZER,
 )
 
 @HiltViewModel
@@ -41,6 +43,11 @@ class ArtistSettingsViewModel @Inject constructor(
         )
 
     init {
+        viewModelScope.launch {
+            userPreferencesRepository.artistImageSourceFlow.collect { source ->
+                _uiState.update { it.copy(imageSource = source) }
+            }
+        }
         viewModelScope.launch {
             userPreferencesRepository.artistDelimitersFlow.collect { delimiters ->
                 _uiState.update { it.copy(artistDelimiters = delimiters) }
@@ -82,6 +89,10 @@ class ArtistSettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(isResyncing = syncing) }
             }
         }
+    }
+
+    fun setImageSource(source: ArtistImageSource) {
+        viewModelScope.launch { userPreferencesRepository.setArtistImageSource(source) }
     }
 
     fun setGroupByAlbumArtist(enabled: Boolean) {

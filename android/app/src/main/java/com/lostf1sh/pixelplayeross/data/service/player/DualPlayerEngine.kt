@@ -260,6 +260,7 @@ class DualPlayerEngine @Inject constructor(
     private val navidromeStreamProxy: NavidromeStreamProxy,
     private val jellyfinStreamProxy: com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinStreamProxy,
     private val cloudOfflineRepository: CloudOfflineRepository,
+    private val jioSaavnStream: com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavnStream,
     private val equalizerManager: EqualizerManager
 ) {
     private companion object {
@@ -272,7 +273,7 @@ class DualPlayerEngine @Inject constructor(
         private const val POST_TRANSITION_OFFLOAD_GUARD_MS = 2_000L
         private const val MAX_AUXILIARY_TIMELINE_ITEMS = QueueWindowPolicy.MAX_AUXILIARY_TIMELINE_ITEMS
         private val LOCAL_MEDIA_SCHEMES = setOf("content", "file", "android.resource")
-        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin")
+        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin", "jiosaavn")
         private val CLOUD_PROXY_SCHEMES = setOf("navidrome", "jellyfin")
     }
 
@@ -1193,6 +1194,12 @@ class DualPlayerEngine @Inject constructor(
             override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                 val uri = dataSpec.uri
                 val scheme = uri.scheme
+                if (scheme == "jiosaavn") {
+                    val url = runBlocking {
+                        if (jioSaavnStream.ensureReady()) jioSaavnStream.resolveUri(uri.toString()) else null
+                    }?.takeIf(String::isNotEmpty) ?: throw IOException("JioSaavn stream unavailable")
+                    return dataSpec.buildUpon().setUri(Uri.parse(url)).build()
+                }
                 if (scheme in CLOUD_PROXY_SCHEMES) {
                     val originalUri = uri.toString()
                     val offlineUri = try {

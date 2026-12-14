@@ -131,7 +131,7 @@
     <string name="setup_disable_battery_optimization">Disable Optimization</string>
     <string name="setup_grant_permission_generic">Grant Permission</string>
     <string name="setup_backup_have_title">Do you have a backup?</string>
-    <string name="setup_backup_have_description">If you already have a ToneShelf backup, restore it now and skip most of the remaining setup on this device.</string>
+    <string name="setup_backup_have_description">Restore a backup from ToneShelf or PixelPlayerOSS to bring your settings to this device.</string>
     <string name="setup_inspecting_backup">Inspecting backup</string>
     <string name="setup_restoring_backup">Restoring backup</string>
     <string name="setup_import_backup">Import backup</string>

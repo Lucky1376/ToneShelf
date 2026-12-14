@@ -45,7 +45,8 @@ class ArtistImageRepository @Inject constructor(
     private val deezerApiService: DeezerApiService,
     private val musicDao: MusicDao,
     private val userPreferencesRepository: UserPreferencesRepository,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val wikimedia: WikimediaArtistImage? = null,
 ) {
     companion object {
         private const val TAG = "ArtistImageRepository"
@@ -101,6 +102,16 @@ class ArtistImageRepository @Inject constructor(
         if (artistName.isBlank()) return null
         getFolderArtistImageUrl(artistId, artistName)?.let { return it }
         if (!userPreferencesRepository.externalArtistImagesEnabledFlow.first()) return null
+
+        if (wikimedia != null && userPreferencesRepository.artistImageSourceFlow.first() == ArtistImageSource.WIKIMEDIA) {
+            try {
+                wikimedia.find(artistName)?.let { return it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.tag(TAG).w("Wikimedia lookup failed (%s)", error.javaClass.simpleName)
+            }
+        }
 
         val normalizedName = artistName.trim().lowercase()
 

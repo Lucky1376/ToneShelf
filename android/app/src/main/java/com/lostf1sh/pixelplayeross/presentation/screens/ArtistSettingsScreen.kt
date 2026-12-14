@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.data.repository.ArtistImageSource
 import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopBar
 import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveTopBarContent
 import com.lostf1sh.pixelplayeross.presentation.settings.search.LocalSettingsHighlightTarget
@@ -232,6 +233,14 @@ fun ArtistSettingsScreen(
                         modifier = Modifier.clip(shape = RoundedCornerShape(24.dp)),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.artist_image_source),
+                            description = stringResource(R.string.artist_image_source_description),
+                            options = ArtistImageSource.entries.associate { it.name to it.label },
+                            selectedKey = uiState.imageSource.name,
+                            onSelectionChanged = { viewModel.setImageSource(ArtistImageSource.valueOf(it)) },
+                            leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                        )
                         SettingsItem(
                             title = stringResource(R.string.presentation_batch_g_artist_item_char_delimiters),
                             subtitle = stringResource(

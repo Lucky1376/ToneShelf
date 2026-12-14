@@ -119,6 +119,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.unit.sp
@@ -640,6 +641,7 @@ fun ArtistDetailScreen(
                     if (UseSharedCollapsibleTopBarProbe) {
                         SharedArtistTopBarProbe(
                             artist = artist,
+                            effectiveImageUrl = uiState.effectiveImageUrl,
                             songsCount = songs.size,
                             collapseFraction = collapseFraction,
                             titleAlpha = heroDock.barTitleAlpha,
@@ -1103,6 +1105,7 @@ private val ArtistHeroHeaderOverlap = 120.dp
 @Composable
 private fun SharedArtistTopBarProbe(
     artist: Artist,
+    effectiveImageUrl: String?,
     songsCount: Int,
     collapseFraction: Float,
     titleAlpha: Float,
@@ -1196,6 +1199,7 @@ private fun SharedArtistTopBarProbe(
                         onDismissRequest = { showImageMenu = false },
                         actions = artistImageMenuActions(
                             hasCustomImage = hasCustomImage,
+                            displayImageUrl = effectiveImageUrl,
                             onChangeImage = onChangeImage,
                             onClearCustomImage = onClearCustomImage
                         )
@@ -1345,6 +1349,7 @@ private fun CustomCollapsingTopBar(
                             onDismissRequest = { showImageMenu = false },
                             actions = artistImageMenuActions(
                                 hasCustomImage = hasCustomImage,
+                                displayImageUrl = effectiveImageUrl,
                                 onChangeImage = onChangeImage,
                                 onClearCustomImage = onClearCustomImage
                             )
@@ -1485,20 +1490,27 @@ private fun MusicIconPattern(modifier: Modifier = Modifier) {
 @Composable
 private fun artistImageMenuActions(
     hasCustomImage: Boolean,
+    displayImageUrl: String?,
     onChangeImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ): ImmutableList<DetailHeroMenuAction> {
     val changePhoto = stringResource(R.string.presentation_batch_d_change_photo)
     val resetToDefault = stringResource(R.string.presentation_batch_d_reset_to_default)
-    return remember(hasCustomImage, changePhoto, resetToDefault, onChangeImage, onClearCustomImage) {
-        val changePhotoAction = DetailHeroMenuAction(changePhoto, Icons.Rounded.AddAPhoto, onChangeImage)
-        if (hasCustomImage) {
-            persistentListOf(
-                changePhotoAction,
-                DetailHeroMenuAction(resetToDefault, Icons.Rounded.Delete, onClearCustomImage)
-            )
-        } else {
-            persistentListOf(changePhotoAction)
-        }
+    val uriHandler = LocalUriHandler.current
+    val attribution = displayImageUrl?.let(android.net.Uri::parse)
+        ?.takeIf { it.host == "upload.wikimedia.org" }
+        ?.fragment?.lineSequence()?.toList().orEmpty()
+    val source = attribution.firstOrNull()?.let(android.net.Uri::parse)?.takeIf {
+        it.scheme == "https" && it.host == "commons.wikimedia.org"
     }
+    val credit = attribution.drop(1).filter(String::isNotBlank).joinToString(" · ")
+        .ifBlank { "Wikimedia Commons" }
+    return persistentListOf(DetailHeroMenuAction(changePhoto, Icons.Rounded.AddAPhoto, onChangeImage))
+        .let { actions ->
+            if (hasCustomImage) actions.add(DetailHeroMenuAction(resetToDefault, Icons.Rounded.Delete, onClearCustomImage))
+            else if (source != null) actions.add(DetailHeroMenuAction(credit, Icons.Rounded.AddAPhoto) {
+                uriHandler.openUri(source.toString())
+            })
+            else actions
+        }
 }

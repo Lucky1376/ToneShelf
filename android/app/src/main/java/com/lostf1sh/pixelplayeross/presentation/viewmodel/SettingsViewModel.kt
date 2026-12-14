@@ -55,6 +55,7 @@ import com.lostf1sh.pixelplayeross.di.AppScope
 import javax.inject.Inject
 
 import com.lostf1sh.pixelplayeross.R
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider
 import com.lostf1sh.pixelplayeross.data.preferences.NavBarStyle
 import com.lostf1sh.pixelplayeross.data.preferences.LaunchTab
 import com.lostf1sh.pixelplayeross.data.model.Song
@@ -97,6 +98,7 @@ data class SettingsUiState(
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
     val autoScanLrcFiles: Boolean = false,
     val externalLyricsEnabled: Boolean = false,
+    val onlineLyricsProvider: LyricsProvider = LyricsProvider.LRCLIB,
     val externalArtistImagesEnabled: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val appRebrandDialogShown: Boolean = false,
@@ -459,6 +461,11 @@ class SettingsViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            userPreferencesRepository.onlineLyricsProviderFlow.collect { provider ->
+                _uiState.update { it.copy(onlineLyricsProvider = provider) }
+            }
+        }
         viewModelScope.launch {
             userPreferencesRepository.externalLyricsEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(externalLyricsEnabled = enabled) }
@@ -830,6 +837,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setFolderBackGestureNavigation(enabled)
         }
+    }
+
+    fun setOnlineLyricsProvider(provider: LyricsProvider) {
+        viewModelScope.launch { userPreferencesRepository.setOnlineLyricsProvider(provider) }
     }
 
     fun setLyricsSourcePreference(preference: LyricsSourcePreference) {

@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.LyricsSourcePreference
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider
 import com.lostf1sh.pixelplayeross.data.preferences.LyricsWordHighlightStyle
 import com.lostf1sh.pixelplayeross.data.preferences.MAX_LYRICS_FONT_SIZE_SP
 import com.lostf1sh.pixelplayeross.data.preferences.MIN_LYRICS_FONT_SIZE_SP
@@ -311,6 +312,17 @@ fun LyricsSettingsScreen(
                             )
                         },
                         modifier = Modifier.settingHighlight("item_lyrics_source_priority", highlightKey)
+                    )
+                    ThemeSelectorItem(
+                        label = stringResource(R.string.online_lyrics_provider),
+                        description = stringResource(R.string.online_lyrics_provider_description),
+                        options = LyricsProvider.entries.associate { it.name to it.label },
+                        selectedKey = uiState.onlineLyricsProvider.name,
+                        onSelectionChanged = { settingsViewModel.setOnlineLyricsProvider(LyricsProvider.valueOf(it)) },
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.rounded_lyrics_24), null,
+                                tint = MaterialTheme.colorScheme.secondary)
+                        },
                     )
                     SettingsItem(
                         title = stringResource(R.string.setcat_reset_imported_lyrics_title),

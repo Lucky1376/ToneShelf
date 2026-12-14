@@ -17,6 +17,9 @@ import com.lostf1sh.pixelplayeross.data.model.LyricsSourcePreference
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibApiService
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibResponse
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider
+import com.lostf1sh.pixelplayeross.data.network.lyrics.OnlineLyricsProviders
+import kotlinx.coroutines.CancellationException
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
 import com.lostf1sh.pixelplayeross.utils.LyricsImportSecurity
 import com.lostf1sh.pixelplayeross.utils.LyricsImportValidationResult
@@ -140,6 +143,7 @@ class LyricsRepositoryImpl @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val userPreferencesRepository: UserPreferencesRepository
 ) : LyricsRepository {
+    private val onlineProviders by lazy { OnlineLyricsProviders(okHttpClient) }
 
 
     companion object {
@@ -421,6 +425,8 @@ class LyricsRepositoryImpl @Inject constructor(
                     
                     return@withContext lyrics
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Timber.tag(TAG).w("Error fetching from source $sourceName: ${e.message}")
             }
@@ -441,6 +447,12 @@ class LyricsRepositoryImpl @Inject constructor(
      * Fetches lyrics from LRCLIB API with rate limiting (matching Rhythm)
      */
     private suspend fun fetchLyricsFromAPI(song: Song): Lyrics? = withContext(Dispatchers.IO) {
+        val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
+        if (provider != LyricsProvider.LRCLIB) {
+            val matches = onlineProviders.search(provider, song.title, song.displayArtist)
+            return@withContext rankedProviderResults(song, matches, RemoteLyricsMatchMode.AUTOMATIC)
+                .firstOrNull()?.lyrics
+        }
         val cachedJson = loadLocalLyricsJson(song)
         if (cachedJson != null) {
             Timber.tag(TAG).d("===== LOADED LYRICS FROM JSON DISK CACHE =====")
@@ -1268,6 +1280,12 @@ class LyricsRepositoryImpl @Inject constructor(
             val combinedQuery = "${song.title} ${song.displayArtist}"
             val cleanTitle = song.title.trim()
             val cleanArtist = song.displayArtist.trim()
+            val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
+            if (provider != LyricsProvider.LRCLIB) {
+                val candidates = onlineProviders.search(provider, cleanTitle, cleanArtist)
+                val results = rankedProviderResults(song, candidates, RemoteLyricsMatchMode.CANDIDATE)
+                return@withContext onlineSearchResult(combinedQuery, results)
+            }
 
             val strategies = buildList {
                 add(RemoteSearchStrategy("query+artist") {
@@ -1326,6 +1344,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 LogUtils.d(this@LyricsRepositoryImpl, "No lyrics found remotely for: ${song.title}")
                 Result.failure(NoLyricsFoundException(combinedQuery))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             LogUtils.e(this@LyricsRepositoryImpl, e, "Error searching remote for lyrics")
             when {
@@ -1350,6 +1370,12 @@ class LyricsRepositoryImpl @Inject constructor(
                 cleanTitle.takeIf { it.isNotBlank() },
                 cleanArtist
             ).joinToString(" ")
+
+            val provider = userPreferencesRepository.onlineLyricsProviderFlow.first()
+            if (provider != LyricsProvider.LRCLIB) {
+                return@withContext onlineSearchResult(query,
+                    onlineProviders.search(provider, cleanTitle, cleanArtist.orEmpty()).mapNotNull(::parseOnlineResult))
+            }
 
             LogUtils.d(this@LyricsRepositoryImpl, "Manual lyrics search: title=$title, artist=$artist")
 
@@ -1383,12 +1409,38 @@ class LyricsRepositoryImpl @Inject constructor(
             } else {
                 Result.success(Pair(query, results))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             LogUtils.e(this@LyricsRepositoryImpl, e, "Manual search failed")
             Result.failure(LyricsException(context.getString(R.string.failed_to_search_for_lyrics), e)
             )
         }
     }
+
+    private fun rankedProviderResults(
+        song: Song,
+        candidates: List<LrcLibResponse>,
+        mode: RemoteLyricsMatchMode,
+    ): List<LyricsSearchResult> {
+        val ranked = rankRemoteLyricsMatches(song, candidates, mode).map { it.response }
+        val withoutDuration = candidates.filter { candidate ->
+            candidate.duration <= 0.0 &&
+                normalizeForMatch(song.title) == normalizeForMatch(candidate.name) &&
+                !isUnknownArtist(song.displayArtist) &&
+                artistMatchScore(song.displayArtist, candidate.artistName) != null
+        }
+        return (ranked + withoutDuration).mapNotNull(::parseOnlineResult)
+    }
+
+    private fun parseOnlineResult(response: LrcLibResponse): LyricsSearchResult? {
+        val raw = response.preferredLyricsContent() ?: return null
+        val parsed = LyricsUtils.parseLyrics(raw).copy(areFromRemote = true)
+        return LyricsSearchResult(response, parsed, raw).takeIf { parsed.isValid() }
+    }
+
+    private fun onlineSearchResult(query: String, results: List<LyricsSearchResult>): Result<Pair<String, List<LyricsSearchResult>>> =
+        if (results.isEmpty()) Result.failure(NoLyricsFoundException(query)) else Result.success(query to results)
 
     override suspend fun updateLyrics(songId: Long, lyricsContent: String): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this@LyricsRepositoryImpl, "Updating lyrics for songId: $songId")

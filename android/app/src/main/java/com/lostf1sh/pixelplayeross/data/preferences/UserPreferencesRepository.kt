@@ -1,6 +1,8 @@
 package com.lostf1sh.pixelplayeross.data.preferences
 
 import android.content.Context
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LyricsProvider
+import com.lostf1sh.pixelplayeross.data.repository.ArtistImageSource
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -245,6 +247,8 @@ constructor(
 
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
+        val ARTIST_IMAGE_SOURCE = stringPreferencesKey("artist_image_source")
+        val ONLINE_LYRICS_PROVIDER = stringPreferencesKey("online_lyrics_provider")
         val LYRICS_SOURCE_PREFERENCE = stringPreferencesKey("lyrics_source_preference")
         val AUTO_SCAN_LRC_FILES = booleanPreferencesKey("auto_scan_lrc_files")
         val EXTERNAL_LYRICS_ENABLED = booleanPreferencesKey("external_lyrics_enabled")
@@ -728,6 +732,16 @@ constructor(
         }
     }
 
+    val onlineLyricsProviderFlow: Flow<LyricsProvider> =
+        dataStore.data.map { preferences ->
+            val selected = preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDER]
+            LyricsProvider.entries.firstOrNull { it.name == selected } ?: LyricsProvider.LRCLIB
+        }.distinctUntilChanged()
+
+    suspend fun setOnlineLyricsProvider(provider: LyricsProvider) {
+        dataStore.edit { it[PreferencesKeys.ONLINE_LYRICS_PROVIDER] = provider.name }
+    }
+
     val externalLyricsEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] ?: false
@@ -740,6 +754,16 @@ constructor(
                 preferences[PreferencesKeys.LYRICS_SOURCE_PREFERENCE] = LyricsSourcePreference.EMBEDDED_FIRST.name
             }
         }
+    }
+
+    val artistImageSourceFlow: Flow<ArtistImageSource> =
+        dataStore.data.map { preferences ->
+            val selected = preferences[PreferencesKeys.ARTIST_IMAGE_SOURCE]
+            ArtistImageSource.entries.firstOrNull { it.name == selected } ?: ArtistImageSource.DEEZER
+        }.distinctUntilChanged()
+
+    suspend fun setArtistImageSource(source: ArtistImageSource) {
+        dataStore.edit { it[PreferencesKeys.ARTIST_IMAGE_SOURCE] = source.name }
     }
 
     val externalArtistImagesEnabledFlow: Flow<Boolean> =
