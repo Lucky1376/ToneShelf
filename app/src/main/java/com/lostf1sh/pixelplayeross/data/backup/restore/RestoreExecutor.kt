@@ -1,5 +1,8 @@
 package com.lostf1sh.pixelplayeross.data.backup.restore
 
+import android.content.Context
+import com.lostf1sh.pixelplayeross.R
+import dagger.hilt.android.qualifiers.ApplicationContext
 import android.net.Uri
 import com.lostf1sh.pixelplayeross.data.backup.format.BackupReader
 import com.lostf1sh.pixelplayeross.data.backup.model.BackupOperationType
@@ -18,6 +21,7 @@ import javax.inject.Singleton
 
 @Singleton
 class RestoreExecutor @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val backupReader: BackupReader,
     private val validationPipeline: ValidationPipeline,
     private val handlers: Map<BackupSection, @JvmSuppressWildcards BackupModuleHandler>
@@ -35,7 +39,7 @@ class RestoreExecutor @Inject constructor(
         val totalSteps = selectedModules.size * 2 + 3
         var step = 0
 
-        reportProgress(onProgress, ++step, totalSteps, "Creating safety snapshots", "Capturing current state for rollback.")
+        reportProgress(onProgress, ++step, totalSteps, context.getString(R.string.toneshelf_backup_progress_snapshot_title), context.getString(R.string.toneshelf_backup_progress_snapshot_detail))
 
         val snapshots = mutableMapOf<BackupSection, String>()
         try {
@@ -50,7 +54,7 @@ class RestoreExecutor @Inject constructor(
             return@withContext RestoreResult.TotalFailure("Failed to capture current state: ${e.message}")
         }
 
-        reportProgress(onProgress, ++step, totalSteps, "Preparing restore", "Selected modules will be processed one at a time.")
+        reportProgress(onProgress, ++step, totalSteps, context.getString(R.string.toneshelf_backup_progress_ready_title), context.getString(R.string.toneshelf_backup_progress_ready_detail))
 
         val restoredModules = mutableListOf<BackupSection>()
         var currentSection: BackupSection? = null
@@ -80,15 +84,15 @@ class RestoreExecutor @Inject constructor(
 
                 reportProgress(
                     onProgress, ++step, totalSteps,
-                    "Validated ${section.label}",
-                    section.description,
+                    context.getString(R.string.toneshelf_backup_progress_validated, context.getString(section.labelRes)),
+                    context.getString(section.descriptionRes),
                     section
                 )
 
                 reportProgress(
                     onProgress, ++step, totalSteps,
-                    "Restoring ${section.label}",
-                    section.description,
+                    context.getString(R.string.toneshelf_backup_progress_restoring, context.getString(section.labelRes)),
+                    context.getString(section.descriptionRes),
                     section
                 )
 
@@ -130,7 +134,7 @@ class RestoreExecutor @Inject constructor(
             )
         }
 
-        reportProgress(onProgress, ++step, totalSteps, "Restore complete", "All selected modules were restored successfully.")
+        reportProgress(onProgress, ++step, totalSteps, context.getString(R.string.toneshelf_backup_progress_restored_title), context.getString(R.string.toneshelf_backup_progress_restored_detail))
 
         RestoreResult.Success
     }

@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
+import com.lostf1sh.pixelplayeross.R
 import android.content.Context
 import android.net.Uri
 import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
@@ -113,7 +114,7 @@ class MetadataEditStateHolder @Inject constructor(
             return@withContext MetadataEditResult(
                 success = false,
                 error = MetadataEditError.INVALID_INPUT,
-                errorMessage = "This song source does not support metadata editing."
+                errorMessage = context.getString(R.string.metadata_edit_unsupported)
             )
         }
 

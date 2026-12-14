@@ -275,11 +275,11 @@ fun AudioBookmarksScreen(
                 if (folders.isEmpty()) {
                     item {
                         BookmarksEmptyState(
-                            title = if (query.isBlank()) "No bookmarked audio yet" else "No bookmark folders found",
+                            title = if (query.isBlank()) stringResource(R.string.audio_bookmarks_empty) else stringResource(R.string.audio_bookmarks_empty_search),
                             subtitle = if (query.isBlank()) {
-                                "Saved moments will appear here grouped by track."
+                                stringResource(R.string.audio_bookmarks_empty_detail)
                             } else {
-                                "Try searching by song, artist, album, cue, or bookmark tag."
+                                stringResource(R.string.audio_bookmarks_empty_search_detail)
                             }
                         )
                     }
@@ -515,8 +515,8 @@ fun AudioBookmarkFolderScreen(
                     if (songBookmarks.isEmpty()) {
                         item(key = "empty_bookmark_folder") {
                             BookmarksEmptyState(
-                                title = "No moments in this folder",
-                                subtitle = "Bookmarks for this track may have been deleted."
+                                title = stringResource(R.string.audio_bookmarks_empty_folder),
+                                subtitle = stringResource(R.string.audio_bookmarks_empty_folder_detail)
                             )
                         }
                     } else {
@@ -546,7 +546,7 @@ fun AudioBookmarkFolderScreen(
                                     ) {
                                         playerViewModel.playSongAtPosition(song, bookmark.timestampMs)
                                     } else {
-                                        Toast.makeText(context, "Audio file not found", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, R.string.audio_bookmarks_audio_missing, Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 onLongClick = {
@@ -618,10 +618,10 @@ fun AudioBookmarkFolderScreen(
                     onCopyCue = {
                         val cueText = "${bookmark.title} - ${formatBookmarkTime(bookmark.timestampMs)}"
                         coroutineScope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Bookmark cue", cueText)))
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(context.getString(R.string.audio_bookmarks_cue), cueText)))
                         }
                         actionsBookmark = null
-                        Toast.makeText(context, "Cue copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, R.string.audio_bookmarks_cue_copied, Toast.LENGTH_SHORT).show()
                     },
                     onDelete = {
                         actionsBookmark = null
@@ -659,12 +659,10 @@ private fun BookmarkFolderTopBar(
         else Color.White.copy(alpha = 0.42f)
     val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
     val expandedContentAlpha = 1f - solidAlpha
-    val subtitle = remember(song.displayArtist, bookmarkCount) {
-        listOf(
-            song.displayArtist.ifBlank { "Unknown artist" },
-            formatBookmarkMomentCount(bookmarkCount)
-        ).joinToString(" - ")
-    }
+    val subtitle = listOf(
+        song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
+        formatBookmarkMomentCount(bookmarkCount),
+    ).joinToString(" · ")
     val headerOverlayBrush = remember(surfaceColor, expandedContentAlpha) {
         Brush.verticalGradient(
             colors = listOf(
@@ -726,7 +724,7 @@ private fun BookmarkFolderTopBar(
         )
 
         CollapsibleCommonTopBar(
-            title = song.title.ifBlank { "Bookmarks" },
+            title = song.title.ifBlank { stringResource(R.string.audio_bookmarks_title) },
             subtitle = subtitle,
             collapseFraction = collapseFraction,
             headerHeight = headerHeight,
@@ -769,7 +767,7 @@ private fun BookmarkFolderSectionHeader(
             modifier = Modifier.padding(start = 4.dp)
         ) {
             Text(
-                text = "Saved moments",
+                text = stringResource(R.string.audio_bookmarks_saved_moments),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -795,29 +793,17 @@ private fun BookmarkFolderSectionHeader(
     }
 }
 
+@Composable
 private fun formatBookmarkMomentCount(count: Int): String =
-    if (count == 1) "1 moment" else "$count moments"
+    pluralStringResource(R.plurals.audio_bookmarks_count, count, count)
 
 private enum class BookmarkFolderSortMode(
-    val label: String,
-    val contentDescription: String,
+    @androidx.annotation.StringRes val labelRes: Int,
     val icon: ImageVector
 ) {
-    MostMoments(
-        label = "Most moments",
-        contentDescription = "Sort bookmarks by most moments",
-        icon = Icons.Rounded.Bookmark
-    ),
-    Recent(
-        label = "Recent",
-        contentDescription = "Sort bookmarks by recent moments",
-        icon = Icons.Rounded.AccessTime
-    ),
-    Title(
-        label = "A-Z",
-        contentDescription = "Sort bookmarks alphabetically",
-        icon = Icons.Rounded.SortByAlpha
-    );
+    MostMoments(R.string.audio_bookmarks_sort_count, Icons.Rounded.Bookmark),
+    Recent(R.string.audio_bookmarks_sort_recent, Icons.Rounded.AccessTime),
+    Title(R.string.audio_bookmarks_sort_title, Icons.Rounded.SortByAlpha);
 
     fun next(): BookmarkFolderSortMode =
         entries[(ordinal + 1) % entries.size]
@@ -1150,7 +1136,7 @@ private fun BookmarkKeepSearchTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back"
+                    contentDescription = stringResource(R.string.auth_cd_back)
                 )
             }
 
@@ -1200,7 +1186,7 @@ private fun BookmarkKeepSearchTopBar(
                         ) {
                             if (query.isBlank()) {
                                 Text(
-                                    text = "Search bookmarks",
+                                    text = stringResource(R.string.audio_bookmarks_search),
                                     style = MaterialTheme.typography.bodyLarge.copy(
                                         fontFamily = RoundedSans,
                                         lineHeight = 20.sp,
@@ -1247,7 +1233,7 @@ private fun BookmarkKeepSearchTopBar(
                 ) {
                     Icon(
                         imageVector = if (query.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.Bookmark,
-                        contentDescription = if (query.isNotBlank()) "Clear bookmark search" else "Bookmarks",
+                        contentDescription = stringResource(if (query.isNotBlank()) R.string.audio_bookmarks_search_clear else R.string.audio_bookmarks_title),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1294,7 +1280,7 @@ private fun BookmarkActionFabMenu(
             ) {
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Sort,
-                    contentDescription = if (expanded) "Close bookmark actions" else "Open bookmark actions",
+                    contentDescription = stringResource(if (expanded) R.string.audio_bookmarks_actions_close else R.string.audio_bookmarks_actions_open),
                     tint = lerpColor(fabClosedContent, fabOpenContent, checkedProgress)
                 )
             }
@@ -1312,7 +1298,7 @@ private fun BookmarkActionFabMenu(
                     contentDescription = null
                 )
             },
-            text = { Text(BookmarkFolderSortMode.MostMoments.label) },
+            text = { Text(stringResource(BookmarkFolderSortMode.MostMoments.labelRes)) },
             containerColor = if (sortMode == BookmarkFolderSortMode.MostMoments) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
@@ -1336,7 +1322,7 @@ private fun BookmarkActionFabMenu(
                     contentDescription = null
                 )
             },
-            text = { Text(BookmarkFolderSortMode.Recent.label) },
+            text = { Text(stringResource(BookmarkFolderSortMode.Recent.labelRes)) },
             containerColor = if (sortMode == BookmarkFolderSortMode.Recent) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
@@ -1360,7 +1346,7 @@ private fun BookmarkActionFabMenu(
                     contentDescription = null
                 )
             },
-            text = { Text(BookmarkFolderSortMode.Title.label) },
+            text = { Text(stringResource(BookmarkFolderSortMode.Title.labelRes)) },
             containerColor = if (sortMode == BookmarkFolderSortMode.Title) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
@@ -1573,16 +1559,14 @@ private fun BookmarkFolderCard(
     val songScheme = rememberBookmarkCardColorScheme(folder.song, playerViewModel)
     val cardHeight = 154.dp
     val containerShape = AbsoluteSmoothCornerShape(30.dp, 60)
-    val songTitle = folder.song.title.ifBlank { "Unknown audio" }
+    val songTitle = folder.song.title.ifBlank { stringResource(R.string.audio_bookmarks_unknown_audio) }
     val titleTreatment = rememberBookmarkTitleTreatment(
         visualIndex = visualIndex
     )
-    val artistAlbum = remember(folder.song.displayArtist, folder.song.album) {
-        listOf(
-            folder.song.displayArtist.ifBlank { "Unknown artist" },
-            folder.song.album
-        ).filter { it.isNotBlank() }.joinToString(" - ")
-    }
+    val artistAlbum = listOf(
+        folder.song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
+        folder.song.album,
+    ).filter { it.isNotBlank() }.joinToString(" · ")
     val supportingFont = rememberBookmarkFlexFont(
         weight = 560,
         width = 106f,
@@ -2157,7 +2141,7 @@ private fun BookmarkMomentPrimaryActions(
                 .weight(copyWeight)
                 .fillMaxHeight(),
             icon = Icons.Rounded.ContentCopy,
-            label = "Copy cue",
+            label = stringResource(R.string.audio_bookmarks_copy_cue),
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             interactionSource = copyInteractionSource,
@@ -2230,11 +2214,11 @@ private fun BookmarkMomentDeleteAction(
     ) {
         Icon(
             imageVector = Icons.Rounded.Delete,
-            contentDescription = "Delete bookmark"
+            contentDescription = stringResource(R.string.audio_bookmarks_delete)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "Delete",
+            text = stringResource(R.string.delete_action),
             style = MaterialTheme.typography.titleMedium,
             fontFamily = RoundedSans,
             fontWeight = FontWeight.Bold,
@@ -2302,7 +2286,7 @@ private fun RenameBookmarkDialog(
         shape = RoundedCornerShape(28.dp),
         title = {
             Text(
-                text = "Rename bookmark",
+                text = stringResource(R.string.audio_bookmarks_rename),
                 fontFamily = RoundedSans,
                 fontWeight = FontWeight.Bold
             )
@@ -2310,7 +2294,7 @@ private fun RenameBookmarkDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Update the label for this saved cue.",
+                    text = stringResource(R.string.audio_bookmarks_rename_help),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

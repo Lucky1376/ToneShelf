@@ -192,7 +192,7 @@ fun PlaylistBottomSheet(
                     isFoldersTab = false,
                     currentFolder = null,
                     folderRootPath = "",
-                    folderRootLabel = "Internal Storage",
+                    folderRootLabel = stringResource(R.string.playlist_internal_storage),
                     onFolderClick = { },
                     onNavigateBack = { }
                 )

@@ -368,4 +368,10 @@
     <string name="playback_speed_custom_supporting">От %1$s× до %2$s×, не более двух знаков после запятой</string>
     <string name="playback_speed_custom_error">Введите скорость от %1$s× до %2$s×</string>
     <string name="playback_speed_multiplier_suffix">×</string>
+    <string name="setcat_min_tracks_per_artist">Минимум треков у исполнителя</string>
+    <string name="setcat_system_font_title">Использовать системный шрифт</string>
+    <string name="setcat_system_font_subtitle">Заменить скруглённый шрифт ToneShelf стандартным шрифтом Android.</string>
+    <string name="setcat_interface_scale_title">Размер интерфейса</string>
+    <string name="setcat_interface_scale_subtitle">Изменить размер элементов ToneShelf, сохранив системный масштаб Android.</string>
+    <string name="setcat_interface_scale_percent">%1$d%%</string>
 </resources>

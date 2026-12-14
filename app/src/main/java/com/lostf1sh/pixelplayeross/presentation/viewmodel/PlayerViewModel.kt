@@ -1990,7 +1990,7 @@ class PlayerViewModel @Inject constructor(
     fun showAndPlaySong(
         song: Song,
         contextSongs: List<Song>,
-        queueName: String = "Current Context",
+        queueName: String = context.getString(R.string.queue_name_current_context),
         isVoluntaryPlay: Boolean = true,
         cancelPendingQueueBuild: Boolean = true,
         playlistId: String? = null,

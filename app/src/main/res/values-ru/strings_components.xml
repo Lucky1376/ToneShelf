@@ -86,7 +86,7 @@
     <string name="error_name_empty">Имя не может быть пустым</string>
     <string name="folder_state_excluded">Исключена</string>
     <string name="folder_state_included">Включена</string>
-    <string name="home_option_dj_mashup">DJ Mashup</string>
+    <string name="home_option_dj_mashup">Диджейский мэшап</string>
     <string name="lyrics_more_adjust_sync">Настроить синхронизацию</string>
     <string name="lyrics_more_alignment">Выравнивание</string>
     <string name="lyrics_more_appearance">Внешний вид</string>
