@@ -13,6 +13,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.WorkManager
 import coil.ImageLoader
+import com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavn
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.lostf1sh.pixelplayeross.BuildConfig
@@ -62,6 +63,7 @@ import javax.inject.Qualifier
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -231,10 +233,12 @@ object AppModule {
     @Singleton
     fun provideImageLoader(
         @ApplicationContext context: Context,
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        alternativeConnection: JioSaavn,
     ): ImageLoader {
+        val artworkClient = artistImageClient(okHttpClient, alternativeConnection)
         return ImageLoader.Builder(context)
-            .okHttpClient(okHttpClient)
+            .okHttpClient(artworkClient)
             .dispatcher(Dispatchers.Default)
             .allowHardware(true)
             .memoryCache {
@@ -487,10 +491,10 @@ object AppModule {
     @Provides
     @Singleton
     @DeezerRetrofit
-    fun provideDeezerRetrofit(okHttpClient: OkHttpClient): Retrofit {
+    fun provideDeezerRetrofit(okHttpClient: OkHttpClient, alternativeConnection: JioSaavn): Retrofit {
         return Retrofit.Builder()
             .baseUrl("https://api.deezer.com/")
-            .client(okHttpClient)
+            .client(artistImageClient(okHttpClient, alternativeConnection))
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }
@@ -513,8 +517,21 @@ object AppModule {
         deezerApiService: DeezerApiService,
         musicDao: MusicDao,
         userPreferencesRepository: UserPreferencesRepository,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        wikimedia: com.lostf1sh.pixelplayeross.data.repository.WikimediaArtistImage,
     ): ArtistImageRepository {
-        return ArtistImageRepository(deezerApiService, musicDao, userPreferencesRepository, context)
+        return ArtistImageRepository(deezerApiService, musicDao, userPreferencesRepository, context, wikimedia)
     }
+
+    private fun artistImageClient(client: OkHttpClient, alternativeConnection: JioSaavn): OkHttpClient =
+        client.newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            val host = request.url.host
+            if (request.url.isHttps && (host == "api.deezer.com" || host.endsWith(".dzcdn.net") ||
+                    host == "upload.wikimedia.org")) {
+                runBlocking { alternativeConnection.client() }.newCall(request).execute()
+            } else {
+                chain.proceed(request)
+            }
+        }.build()
 }

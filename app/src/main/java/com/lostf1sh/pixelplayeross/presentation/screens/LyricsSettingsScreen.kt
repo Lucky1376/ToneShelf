@@ -356,7 +356,6 @@ fun LyricsSettingsScreen(
                             subtitle = "",
                             checked = provider in uiState.onlineLyricsProviders,
                             onCheckedChange = { settingsViewModel.setOnlineLyricsProviderEnabled(provider, it) },
-                            leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null) },
                         )
                     }
                 }

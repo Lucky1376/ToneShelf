@@ -81,4 +81,8 @@
     <string name="toneshelf_model_luna">Экономный вариант для простых запросов</string>
     <string name="toneshelf_model_terra">Быстрая подборка с учётом нескольких условий</string>
     <string name="toneshelf_model_astra">Дороже, подходит для сложных запросов</string>
+    <string name="toneshelf_artist_fallback">Подставлять фото из памяти</string>
+    <string name="toneshelf_artist_fallback_description">Использовать фото из папок музыки, если онлайн-источник не загрузил аватарку. Если выключено, показывается заглушка.</string>
+    <string name="toneshelf_alternate_connection">Альтернативное подключение</string>
+    <string name="toneshelf_alternate_connection_description">Используется для JioSaavn и выбранного источника фото исполнителей.</string>
 </resources>

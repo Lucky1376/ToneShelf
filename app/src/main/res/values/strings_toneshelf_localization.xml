@@ -79,4 +79,8 @@
     <string name="toneshelf_model_luna">Budget option for simple requests</string>
     <string name="toneshelf_model_terra">Fast mixes with several constraints</string>
     <string name="toneshelf_model_astra">Higher cost, suited to complex requests</string>
+    <string name="toneshelf_artist_fallback">Use local artist photos as fallback</string>
+    <string name="toneshelf_artist_fallback_description">Show a photo from music folders when the selected service has no photo. Otherwise show a placeholder.</string>
+    <string name="toneshelf_alternate_connection">Alternative connection</string>
+    <string name="toneshelf_alternate_connection_description">Used by JioSaavn and the selected artist photo source.</string>
 </resources>

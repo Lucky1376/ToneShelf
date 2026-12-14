@@ -91,6 +91,12 @@ class ArtistSettingsViewModel @Inject constructor(
         }
     }
 
+    val localImageFallback = userPreferencesRepository.artistLocalImageFallbackFlow
+
+    fun setLocalImageFallback(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setArtistLocalImageFallback(enabled) }
+    }
+
     fun setImageSource(source: ArtistImageSource) {
         viewModelScope.launch { userPreferencesRepository.setArtistImageSource(source) }
     }
