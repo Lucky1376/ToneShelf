@@ -99,7 +99,8 @@ data class SettingsUiState(
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
     val autoScanLrcFiles: Boolean = false,
     val externalLyricsEnabled: Boolean = false,
-    val onlineLyricsProvider: LyricsProvider = LyricsProvider.LRCLIB,
+    val onlineLyricsProviders: Set<LyricsProvider> = setOf(LyricsProvider.LRCLIB),
+    val showLyricsRomanization: Boolean = false,
     val externalArtistImagesEnabled: Boolean = false,
     val blockedDirectories: Set<String> = emptySet(),
     val appRebrandDialogShown: Boolean = false,
@@ -468,8 +469,13 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            userPreferencesRepository.onlineLyricsProviderFlow.collect { provider ->
-                _uiState.update { it.copy(onlineLyricsProvider = provider) }
+            userPreferencesRepository.onlineLyricsProvidersFlow.collect { providers ->
+                _uiState.update { it.copy(onlineLyricsProviders = providers) }
+            }
+        }
+        viewModelScope.launch {
+            userPreferencesRepository.showLyricsRomanizationFlow.collect { enabled ->
+                _uiState.update { it.copy(showLyricsRomanization = enabled) }
             }
         }
         viewModelScope.launch {
@@ -849,8 +855,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setOnlineLyricsProvider(provider: LyricsProvider) {
-        viewModelScope.launch { userPreferencesRepository.setOnlineLyricsProvider(provider) }
+    fun setOnlineLyricsProviderEnabled(provider: LyricsProvider, enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setOnlineLyricsProviderEnabled(provider, enabled) }
+    }
+
+    fun setShowLyricsRomanization(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setShowLyricsRomanization(enabled) }
     }
 
     fun setLyricsSourcePreference(preference: LyricsSourcePreference) {

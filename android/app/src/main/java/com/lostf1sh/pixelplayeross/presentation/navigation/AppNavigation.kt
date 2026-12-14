@@ -46,6 +46,8 @@ import com.lostf1sh.pixelplayeross.presentation.screens.DailyMixScreen
 import com.lostf1sh.pixelplayeross.presentation.screens.EditTransitionScreen
 import com.lostf1sh.pixelplayeross.presentation.screens.EasterEggScreen
 import com.lostf1sh.pixelplayeross.presentation.screens.ExperimentalSettingsScreen
+import com.lostf1sh.pixelplayeross.presentation.screens.AiSettingsPage
+import com.lostf1sh.pixelplayeross.presentation.screens.OnlineSettingsPage
 import com.lostf1sh.pixelplayeross.presentation.screens.LyricsSettingsScreen
 import com.lostf1sh.pixelplayeross.presentation.screens.GenreDetailScreen
 import com.lostf1sh.pixelplayeross.presentation.screens.HomeScreen
@@ -230,6 +232,16 @@ fun AppNavigation(
                             navController.popBackStack()
                         }
                     )
+                }
+            }
+            composable(Screen.AiSettings.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    AiSettingsPage(onBack = { navController.popBackStack() })
+                }
+            }
+            composable(Screen.OnlineServices.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    OnlineSettingsPage(onBack = { navController.popBackStack() })
                 }
             }
             composable(

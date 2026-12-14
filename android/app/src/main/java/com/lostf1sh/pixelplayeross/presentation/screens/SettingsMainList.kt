@@ -3,6 +3,8 @@ package com.lostf1sh.pixelplayeross.presentation.screens
 import androidx.annotation.StringRes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Lyrics
@@ -88,6 +90,20 @@ internal sealed interface MainSettingsEntry {
             iconTone = SettingsIconTone.SECONDARY,
             route = Screen.LyricsSettings.createRoute()
         ),
+        ONLINE(
+            R.string.toneshelf_online_services,
+            R.string.toneshelf_online_summary,
+            Icons.Rounded.Public,
+            SettingsIconTone.PRIMARY,
+            Screen.OnlineServices.route,
+        ),
+        AI(
+            R.string.toneshelf_ai_settings,
+            R.string.ai_mix_summary,
+            Icons.Rounded.AutoAwesome,
+            SettingsIconTone.TERTIARY,
+            Screen.AiSettings.route,
+        ),
         DOWNLOADS(
             titleRes = R.string.cloud_downloads_title,
             subtitleRes = R.string.cloud_downloads_settings_subtitle,
@@ -123,7 +139,9 @@ internal val mainSettingsEntries: List<MainSettingsEntry> = buildList {
             add(MainSettingsEntry.Category(category))
             if (category == SettingsCategory.PLAYBACK) add(MainSettingsEntry.Destination.LYRICS)
         }
+    add(MainSettingsEntry.Destination.ONLINE)
     add(MainSettingsEntry.Destination.DOWNLOADS)
+    add(MainSettingsEntry.Destination.AI)
     add(MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES))
     add(MainSettingsEntry.Destination.ACCOUNTS)
     add(MainSettingsEntry.Destination.UPDATES)

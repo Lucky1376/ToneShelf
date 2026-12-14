@@ -66,6 +66,8 @@ class SmartMixStateHolder @Inject constructor(
     private val _target = MutableStateFlow<SmartMixTarget?>(null)
     /** Null while the composer is closed. */
     val target: StateFlow<SmartMixTarget?> = _target.asStateFlow()
+    private val _useAi = MutableStateFlow(false)
+    val useAi = _useAi.asStateFlow()
 
     private val _isGenerating = MutableStateFlow(false)
     val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
@@ -95,10 +97,11 @@ class SmartMixStateHolder @Inject constructor(
     private var mixRequestId = 0L
     private var dailyMixUndo: Pair<List<Song>, List<String>>? = null
 
-    fun open(target: SmartMixTarget) {
+    fun open(target: SmartMixTarget, useAi: Boolean = false) {
         if (_mixActionInProgress.value) return
         refreshMixSuggestions()
         resetMixPreview()
+        _useAi.value = useAi
         _target.value = target
     }
 
@@ -172,11 +175,14 @@ class SmartMixStateHolder @Inject constructor(
             // Started alongside generation, so even an instant offline result shows the thinking
             // animation; cancellation cancels the timer too.
             val thinkingWindow = launch(start = CoroutineStart.UNDISPATCHED) { delay(MIX_MIN_THINKING_MS) }
-            var usedAi = false
+            val usedAi = _useAi.value
             try {
-                val config = aiMixPreferences.read()
-                usedAi = config.enabled
                 val generated = if (usedAi) {
+                    val config = aiMixPreferences.read()
+                    if (config.model.isBlank()) {
+                        _error.value = context.getString(R.string.toneshelf_ai_configure)
+                        return@launch
+                    }
                     aiMixClient.generate(config, prompt, length, musicRepository.getAllSongsOnce())
                 } else {
                     generator.generate(prompt, length, length)

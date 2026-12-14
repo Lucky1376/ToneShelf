@@ -1826,7 +1826,11 @@ fun LibraryScreen(
         onSmartMixSelected = {
             showPlaylistCreationTypeDialog = false
             smartMixViewModel.open(SmartMixTarget.Library)
-        }
+        },
+        onAiSelected = {
+            showPlaylistCreationTypeDialog = false
+            smartMixViewModel.open(SmartMixTarget.Library, useAi = true)
+        },
     )
 
     CreatePlaylistDialog(

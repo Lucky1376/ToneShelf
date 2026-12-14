@@ -78,6 +78,7 @@ fun DailyMixSection(
     onNavigateToArtist: (Song) -> Unit = {},
     onNavigateToGenre: (Song) -> Unit = {},
     topSpacing: Dp = 16.dp,
+    onComposeWithAi: (() -> Unit)? = null,
 ) {
     val playlistViewModel: PlaylistViewModel = hiltViewModel()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
@@ -109,6 +110,14 @@ fun DailyMixSection(
                 showSongInfoSheet = true
             }
         )
+        if (onComposeWithAi != null) {
+            androidx.compose.material3.FilledTonalButton(
+                onClick = onComposeWithAi,
+                modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+            ) {
+                Text(stringResource(R.string.toneshelf_ai_daily_action))
+            }
+        }
     }
 
     if (showSongInfoSheet && selectedSongForInfo != null) {

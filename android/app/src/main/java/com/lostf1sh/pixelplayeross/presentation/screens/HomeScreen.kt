@@ -90,6 +90,8 @@ import com.lostf1sh.pixelplayeross.data.preferences.CollagePattern
 import com.lostf1sh.pixelplayeross.presentation.components.AlbumArtCollage
 import com.lostf1sh.pixelplayeross.presentation.components.BetaInfoBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.ChangelogBottomSheet
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.SmartMixTarget
+import com.lostf1sh.pixelplayeross.presentation.viewmodel.SmartMixViewModel
 import com.lostf1sh.pixelplayeross.presentation.components.DailyMixSection
 import com.lostf1sh.pixelplayeross.presentation.components.HomeGradientTopBar
 import com.lostf1sh.pixelplayeross.presentation.components.HomeOptionsBottomSheet
@@ -158,6 +160,7 @@ fun HomeScreen(
         (context as? android.app.Activity)?.intent?.getBooleanExtra("is_benchmark", false) ?: false
     }
     val statsViewModel: StatsViewModel = hiltViewModel()
+    val smartMixViewModel: SmartMixViewModel = hiltViewModel()
     val recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val dailyMixSongs by playerViewModel.dailyMixSongs.collectAsStateWithLifecycle()
@@ -436,6 +439,7 @@ fun HomeScreen(
                             Box(modifier = Modifier.weight(0.46f)) {
                                 YourMixHeader(
                                     song = yourMixSubtitle,
+                                    onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                                     isShuffleEnabled = isShuffleEnabled,
                                     onPlayShuffled = {
                                         playerViewModel.shuffleAllSongs(queueName = yourMixQueueName)
@@ -472,6 +476,7 @@ fun HomeScreen(
                     ) {
                         YourMixHeader(
                             song = yourMixSubtitle,
+                            onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                             isShuffleEnabled = isShuffleEnabled,
                             onPlayShuffled = {
                                 playerViewModel.shuffleAllSongs(queueName = yourMixQueueName)
@@ -574,6 +579,7 @@ fun HomeScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 DailyMixSection(
                                     songs = dailyMixSongs,
+                                    onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                                     onClickOpen = {
                                         navController.navigateSafely(Screen.DailyMixScreen.route)
                                     },
@@ -650,6 +656,7 @@ fun HomeScreen(
                         ) {
                             DailyMixSection(
                                 songs = dailyMixSongs,
+                                onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                                 onClickOpen = {
                                     navController.navigateSafely(Screen.DailyMixScreen.route)
                                 },
@@ -952,6 +959,7 @@ private fun YourMixEmptyPlaceholder(
 @Composable
 fun YourMixHeader(
     song: String,
+    onComposeWithAi: () -> Unit,
     isShuffleEnabled: Boolean = false,
     onPlayShuffled: () -> Unit
 ) {
@@ -963,7 +971,7 @@ fun YourMixHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(256.dp)
+            .height(298.dp)
             .padding(16.dp)
     ) {
         Column(
@@ -984,6 +992,12 @@ fun YourMixHeader(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 modifier = Modifier.padding(start = 8.dp)
             )
+        }
+        FilledTonalButton(
+            onClick = onComposeWithAi,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 4.dp),
+        ) {
+            Text(stringResource(R.string.toneshelf_ai_daily_action))
         }
         LargeExtendedFloatingActionButton(
             modifier = Modifier

@@ -181,6 +181,15 @@ fun LyricsSettingsScreen(
         ) {
             item(key = "lyrics_readability") {
                 LyricsSettingsSubsection(title = stringResource(R.string.setcat_lyrics_readability_section)) {
+                    SwitchSettingItem(
+                        title = stringResource(R.string.toneshelf_romanization),
+                        subtitle = stringResource(R.string.toneshelf_romanization_summary),
+                        checked = uiState.showLyricsRomanization,
+                        onCheckedChange = settingsViewModel::setShowLyricsRomanization,
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.rounded_lyrics_24), null)
+                        },
+                    )
                     LyricsSliderItem(
                         title = stringResource(R.string.setcat_lyrics_font_size_title),
                         subtitle = stringResource(R.string.setcat_lyrics_font_size_subtitle),
@@ -313,17 +322,6 @@ fun LyricsSettingsScreen(
                         },
                         modifier = Modifier.settingHighlight("item_lyrics_source_priority", highlightKey)
                     )
-                    ThemeSelectorItem(
-                        label = stringResource(R.string.online_lyrics_provider),
-                        description = stringResource(R.string.online_lyrics_provider_description),
-                        options = LyricsProvider.entries.associate { it.name to it.label },
-                        selectedKey = uiState.onlineLyricsProvider.name,
-                        onSelectionChanged = { settingsViewModel.setOnlineLyricsProvider(LyricsProvider.valueOf(it)) },
-                        leadingIcon = {
-                            Icon(painterResource(R.drawable.rounded_lyrics_24), null,
-                                tint = MaterialTheme.colorScheme.secondary)
-                        },
-                    )
                     SettingsItem(
                         title = stringResource(R.string.setcat_reset_imported_lyrics_title),
                         subtitle = stringResource(R.string.setcat_reset_imported_lyrics_subtitle),
@@ -333,6 +331,26 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_lyrics_reset_imported", highlightKey),
                         onClick = { showClearLyricsDialog = true }
                     )
+                }
+            }
+
+            item(key = "online_lyrics_sources") {
+                LyricsSettingsSubsection(title = stringResource(R.string.toneshelf_lyrics_sources)) {
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_external_lyrics_title),
+                        subtitle = stringResource(R.string.setcat_external_lyrics_subtitle),
+                        checked = uiState.externalLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setExternalLyricsEnabled,
+                    )
+                    LyricsProvider.entries.forEach { provider ->
+                        SwitchSettingItem(
+                            title = provider.label,
+                            subtitle = "",
+                            checked = provider in uiState.onlineLyricsProviders,
+                            onCheckedChange = { settingsViewModel.setOnlineLyricsProviderEnabled(provider, it) },
+                            leadingIcon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null) },
+                        )
+                    }
                 }
             }
         }

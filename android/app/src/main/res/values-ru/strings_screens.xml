@@ -24,8 +24,8 @@
     <string name="licenses_cd_copy">Копировать текст лицензии</string>
     <string name="about_link_fdroid_title">F-Droid</string>
     <string name="about_link_source_title">Исходный код</string>
-    <string name="about_maintainer_subtitle">Сопровождение FOSS-версии и оригинальной (не-FOSS) версии.</string>
-    <string name="about_maintainer_title">Сопровождающие</string>
+    <string name="about_maintainer_subtitle">Разработчики и участники проекта ToneShelf.</string>
+    <string name="about_maintainer_title">Команда ToneShelf</string>
     <string name="about_project_subtitle">Исходный код, выпуски и точки входа в сообщество.</string>
     <string name="about_project_title">Проект</string>
     <string name="about_signal_community_first">Ориентирован на сообщество</string>

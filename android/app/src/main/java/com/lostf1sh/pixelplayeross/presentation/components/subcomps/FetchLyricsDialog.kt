@@ -56,7 +56,6 @@ import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.repository.LyricsSearchResult
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.LyricsSearchUiState
-import com.lostf1sh.pixelplayeross.utils.ProviderText
 import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
 import kotlinx.collections.immutable.ImmutableList
 
@@ -313,18 +312,10 @@ private fun PickResultContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(bottom = 8.dp)
     ) {
-        items(results, key = { it.record.id }) { result ->
+        items(results, key = { "${it.provider.name}:${it.record.id}:${it.rawLyrics.hashCode()}" }) { result ->
             ResultItemCard(result = result, onClick = { onPickResult(result) })
         }
 
-        item {
-            ProviderText(
-                providerText = stringResource(R.string.lyrics_provided_by),
-                uri = stringResource(R.string.lrclib_uri),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp)
-            )
-        }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -377,6 +368,11 @@ private fun ResultItemCard(
             Spacer(modifier = Modifier.width(16.dp))
 
             Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = result.provider.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

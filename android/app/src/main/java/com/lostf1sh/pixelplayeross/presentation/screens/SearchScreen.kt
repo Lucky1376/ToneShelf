@@ -99,6 +99,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -120,6 +121,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.PlaylistCover
 import com.lostf1sh.pixelplayeross.presentation.components.resolveMainScreenBottomGradientHeight
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
 import com.lostf1sh.pixelplayeross.presentation.navigation.Screen
+import com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource
 import com.lostf1sh.pixelplayeross.presentation.screens.search.components.GenreCategoriesGrid
 import com.lostf1sh.pixelplayeross.presentation.selection.dragToSelect
 import com.lostf1sh.pixelplayeross.presentation.selection.rememberDragToSelectState
@@ -182,6 +184,7 @@ fun SearchScreen(
 ) {
     val searchScreenEnteredAt = remember { android.os.SystemClock.elapsedRealtime() }
     var searchQuery by rememberSaveable { mutableStateOf(playerViewModel.searchQuery) }
+    var onlineSource by rememberSaveable { mutableStateOf<OnlineDownloadSource?>(null) }
     val statusBarTopInset = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
@@ -550,12 +553,23 @@ fun SearchScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(0.dp)
                                 ) {
-                                    SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
+                                    if (onlineSource == null) {
+                                        SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
-                                    SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
+                                        SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
+                                    } else {
+                                        FilterChip(selected = false, onClick = { onlineSource = null },
+                                            label = { Text(stringResource(R.string.toneshelf_local_search)) })
+                                    }
+                                    OnlineDownloadSource.entries.forEach { source ->
+                                        FilterChip(selected = onlineSource == source, onClick = {
+                                            onlineSource = if (onlineSource == source) null else source
+                                            keyboardController?.hide()
+                                        }, label = { Text(source.label) })
+                                    }
                                 }
                             }
                         ) {
@@ -602,7 +616,10 @@ fun SearchScreen(
                             )
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Crossfade(
+                            val source = onlineSource
+                            if (source != null) {
+                                OnlineSearchResults(source, searchQuery, playerViewModel)
+                            } else Crossfade(
                                 targetState = searchResults.isEmpty(),
                                 animationSpec = tween(durationMillis = 190),
                                 label = "search_results_fade"

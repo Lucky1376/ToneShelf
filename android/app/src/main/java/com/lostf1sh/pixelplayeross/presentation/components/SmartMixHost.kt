@@ -29,6 +29,7 @@ fun SmartMixHost(
     smartMixViewModel: SmartMixViewModel = hiltViewModel(),
 ) {
     val target by smartMixViewModel.target.collectAsStateWithLifecycle()
+    val useAi by smartMixViewModel.useAi.collectAsStateWithLifecycle()
     val preview by smartMixViewModel.mixPreview.collectAsStateWithLifecycle()
     val isGenerating by smartMixViewModel.isGenerating.collectAsStateWithLifecycle()
     val isSaving by smartMixViewModel.mixActionInProgress.collectAsStateWithLifecycle()
@@ -61,6 +62,7 @@ fun SmartMixHost(
     target?.let { currentTarget ->
         MixComposerSheet(
             isDailyMix = currentTarget == SmartMixTarget.DailyMix,
+            useAi = useAi,
             preview = preview,
             isGenerating = isGenerating,
             isSaving = isSaving,

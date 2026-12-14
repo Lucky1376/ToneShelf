@@ -247,7 +247,8 @@ fun DailyMixScreen(
                     ExpressiveDailyMixHeader(
                         songs = dailyMixSongs,
                         scrollState = lazyListState,
-                        onTuneMix = { smartMixViewModel.open(SmartMixTarget.DailyMix) }
+                        onTuneMix = { smartMixViewModel.open(SmartMixTarget.DailyMix) },
+                        onAiMix = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                     )
                 }
 
@@ -394,7 +395,8 @@ fun DailyMixScreen(
 private fun ExpressiveDailyMixHeader(
     songs: ImmutableList<Song>,
     scrollState: LazyListState,
-    onTuneMix: () -> Unit
+    onTuneMix: () -> Unit,
+    onAiMix: () -> Unit,
 ) = traceSection("ExpressiveDailyMixHeader.Composition") {
     val dailyMixHeaderTitle = stringResource(R.string.presentation_batch_b_daily_mix_title)
     val albumArts = remember(songs) { songs.map { it.albumArtUriString }.distinct().take(3) }
@@ -533,7 +535,11 @@ private fun ExpressiveDailyMixHeader(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                 )
             }
-            LargeExtendedFloatingActionButton(
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              androidx.compose.material3.FilledTonalButton(onClick = onAiMix) {
+                  Text(stringResource(R.string.toneshelf_ai_daily_action))
+              }
+              LargeExtendedFloatingActionButton(
                 onClick = onTuneMix,
                 shape = RoundedStarShape(
                     sides = 8,
@@ -546,6 +552,7 @@ private fun ExpressiveDailyMixHeader(
                     painter = painterResource(R.drawable.ic_smart_mix),
                     contentDescription = stringResource(R.string.mix_tune_today)
                 )
+              }
             }
         }
     }

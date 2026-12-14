@@ -15,6 +15,7 @@ class SmartMixViewModel @Inject constructor(
     private val holder: SmartMixStateHolder,
 ) : ViewModel() {
     val target = holder.target
+    val useAi = holder.useAi
     val isGenerating = holder.isGenerating
     val error = holder.error
     val mixPreview = holder.mixPreview
@@ -23,7 +24,7 @@ class SmartMixViewModel @Inject constructor(
     val mixSuggestions = holder.mixSuggestions
     val messages = holder.messages
 
-    fun open(target: SmartMixTarget) = holder.open(target)
+    fun open(target: SmartMixTarget, useAi: Boolean = false) = holder.open(target, useAi)
     fun dismiss() = holder.dismiss()
     fun editMixRequest() = holder.editMixRequest()
     fun clearError() = holder.clearError()

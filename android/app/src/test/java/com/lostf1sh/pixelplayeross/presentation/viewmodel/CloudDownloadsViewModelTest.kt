@@ -147,7 +147,7 @@ class CloudDownloadsViewModelTest {
     ): CloudDownloadsViewModel {
         val exports = mockk<CloudDownloadExports>()
         every { exports.folder } returns flowOf(null)
-        return CloudDownloadsViewModel(repository, music, exports)
+        return CloudDownloadsViewModel(repository, music, exports, mockk())
     }
 
     private fun download(

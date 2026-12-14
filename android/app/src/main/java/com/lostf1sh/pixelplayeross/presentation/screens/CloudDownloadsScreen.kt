@@ -50,6 +50,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -181,6 +185,14 @@ fun CloudDownloadsScreen(
                     onChoose = { folderPicker.launch(exportFolder?.uri) },
                     onClear = viewModel::clearExportFolder
                 )
+            }
+
+            item {
+                ToneShelfSettingsCard(stringResource(R.string.toneshelf_online_downloads)) {
+                    OnlineDownloadSource.entries.forEach { source ->
+                        OnlineDownloadFolderRow(source, viewModel)
+                    }
+                }
             }
 
             if (state.totalCount == 0) {
@@ -521,3 +533,31 @@ private fun statusText(download: OfflineDownload, context: android.content.Conte
             ?.takeIf(String::isNotBlank)
             ?: context.getString(R.string.cloud_downloads_failed_fallback)
     }
+
+@Composable
+private fun OnlineDownloadFolderRow(source: OnlineDownloadSource, viewModel: CloudDownloadsViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val folder by viewModel.onlineFolders.folder(source).collectAsStateWithLifecycle(initialValue = null)
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                viewModel.onlineFolders.select(source, uri)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.toneshelf_folder_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    Text(source.label, style = MaterialTheme.typography.titleMedium)
+    Text(folder?.name ?: "Music/ToneShelf/${source.label}", style = MaterialTheme.typography.bodyMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { choose.launch(folder?.uri) }) {
+            Text(stringResource(R.string.toneshelf_choose_folder))
+        }
+        if (folder != null) TextButton(onClick = { scope.launch { viewModel.onlineFolders.clear(source) } }) {
+            Text(stringResource(R.string.toneshelf_default_folder))
+        }
+    }
+}
