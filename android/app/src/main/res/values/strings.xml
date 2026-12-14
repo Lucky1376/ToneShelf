@@ -345,4 +345,8 @@
     <string name="soulseek_download_complete">Track saved to Music/ToneShelf/Soulseek</string>
     <string name="artist_image_source">Artist photo source</string>
     <string name="artist_image_source_description">Wikimedia falls back to Deezer when a photo is unavailable.</string>
+    <string name="toneshelf_accent">Custom accent</string>
+    <string name="toneshelf_accent_default">Default color</string>
+    <string name="toneshelf_accent_hex">Hex color, e.g. #BAAAF4</string>
+    <string name="toneshelf_accent_album_priority">Album colors take priority when enabled.</string>
 </resources>

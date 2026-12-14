@@ -232,6 +232,17 @@ fun SettingsCategoryScreen(
     var syncRequestObservedRunning by remember { mutableStateOf(false) }
     var syncIndicatorLabel by remember { mutableStateOf<String?>(null) }
     var showRebuildDatabaseWarning by remember { mutableStateOf(false) }
+    var showAccentDialog by remember { mutableStateOf(false) }
+    if (showAccentDialog) {
+        ToneShelfAccentDialog(
+            rgb = uiState.customAccentRgb,
+            onApply = { rgb ->
+                settingsViewModel.setCustomAccent(rgb)
+                showAccentDialog = false
+            },
+            onDismiss = { showAccentDialog = false },
+        )
+    }
     var showRegenerateDailyMixDialog by remember { mutableStateOf(false) }
     var showRegenerateStatsDialog by remember { mutableStateOf(false) }
     var showRegenerateAllPalettesDialog by remember { mutableStateOf(false) }
@@ -736,6 +747,13 @@ fun SettingsCategoryScreen(
                                     onSelectionChanged = { settingsViewModel.setAppThemeMode(it) },
                                     leadingIcon = { Icon(Icons.Outlined.LightMode, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_app_theme", highlightKey)
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.toneshelf_accent),
+                                    subtitle = uiState.customAccentRgb?.let { "#%06X".format(it) }
+                                        ?: stringResource(R.string.toneshelf_accent_default),
+                                    leadingIcon = { Icon(Icons.Outlined.LightMode, null, tint = MaterialTheme.colorScheme.primary) },
+                                    onClick = { showAccentDialog = true },
                                 )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_theme_preset_label),
@@ -3041,4 +3059,36 @@ private fun SettingsSubsection(
     if (addBottomSpace) {
         Spacer(modifier = Modifier.height(10.dp))
     }
+}
+
+@Composable
+private fun ToneShelfAccentDialog(rgb: Int?, onApply: (Int?) -> Unit, onDismiss: () -> Unit) {
+    var value by remember(rgb) { mutableStateOf(rgb?.let { "#%06X".format(it) }.orEmpty()) }
+    val hex = value.trim().removePrefix("#")
+    val valid = hex.length == 6 && hex.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.toneshelf_accent)) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it.take(12) },
+                label = { Text(stringResource(R.string.toneshelf_accent_hex)) },
+                supportingText = { Text(stringResource(R.string.toneshelf_accent_album_priority)) },
+                isError = value.isNotBlank() && !valid,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(hex.toInt(16)) }, enabled = valid) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onApply(null) }) {
+                Text(stringResource(R.string.toneshelf_accent_default))
+            }
+        },
+    )
 }
