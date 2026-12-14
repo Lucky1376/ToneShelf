@@ -2,7 +2,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="512" android:viewportHeight="512">
-    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.62" android:scaleY="0.62">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.527" android:scaleY="0.527">
         <path android:name="body" android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
             android:pathData="M272 63 C366 63 439 136 439 228 C439 303 392 362 326 385 C304 393 282 396 258 396 L147 396 C109 396 78 365 78 327 L78 186 C78 148 109 117 147 117 L161 117 C190 83 230 63 272 63 Z M275 104 C244 104 216 115 194 135 L215 147 C232 135 252 129 275 129 C330 129 375 173 375 228 C375 253 366 276 350 294 L350 326 C382 301 400 267 400 228 C400 159 344 104 275 104 Z M167 158 C143 158 123 178 123 202 L123 300 C123 324 143 344 167 344 L274 344 C298 344 318 324 318 300 L318 239 C318 220 308 205 291 197 L188 162 C181 159 174 158 167 158 Z M111 417 L405 417 C418 417 429 428 429 441 C429 454 418 465 405 465 L111 465 C98 465 87 454 87 441 C87 428 98 417 111 417 Z" />
         <path android:name="play" android:fillColor="#FFFFFFFF"
