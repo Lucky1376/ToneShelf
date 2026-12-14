@@ -333,8 +333,8 @@
     <string name="jio_download_failed">Could not download the track</string>
     <string name="jio_route_title">Alternative connection</string>
     <string name="jio_route_endpoint">Proxy URL (leave empty for direct connection)</string>
-    <string name="jio_route_user">HTTP proxy login</string>
-    <string name="jio_route_password">HTTP proxy password</string>
+    <string name="jio_route_user">Proxy username</string>
+    <string name="jio_route_password">Proxy password</string>
     <string name="jio_route_vpn">Use alternative connection with VPN</string>
     <string name="jio_route_invalid">Check the proxy URL and credentials.</string>
     <string name="soulseek_summary">Find and download tracks over Soulseek</string>

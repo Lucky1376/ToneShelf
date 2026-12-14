@@ -287,8 +287,8 @@
     <string name="jio_download_failed">Не удалось скачать трек</string>
     <string name="jio_route_title">Альтернативное подключение</string>
     <string name="jio_route_endpoint">Адрес прокси (пусто для прямого подключения)</string>
-    <string name="jio_route_user">Логин HTTP-прокси</string>
-    <string name="jio_route_password">Пароль HTTP-прокси</string>
+    <string name="jio_route_user">Логин прокси</string>
+    <string name="jio_route_password">Пароль прокси</string>
     <string name="jio_route_vpn">Использовать альтернативное подключение при VPN</string>
     <string name="jio_route_invalid">Проверьте адрес и учётные данные прокси.</string>
     <string name="soulseek_summary">Поиск и скачивание треков через Soulseek</string>

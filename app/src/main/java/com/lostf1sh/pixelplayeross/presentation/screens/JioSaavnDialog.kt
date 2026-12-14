@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -75,8 +78,33 @@ internal fun JioSaavnDialog(
                 status?.let { Text(stringResource(it)) }
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(results, key = { it.id }) { track ->
-                        Text(track.title)
-                        Text(track.artist)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            var cover by remember(track.artwork) { mutableStateOf<ByteArray?>(null) }
+                            LaunchedEffect(track.artwork) {
+                                try {
+                                    cover = viewModel.service.artwork(track)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    cover = null
+                                }
+                            }
+                            if (track.artwork != null) {
+                                AsyncImage(
+                                    model = cover,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp),
+                                )
+                            }
+                            Column {
+                                Text(track.title)
+                                Text(track.artist)
+                            }
+                        }
                         Row {
                             TextButton(onClick = { onPlay(track.asSong()) }, enabled = !busy) {
                                 Text(stringResource(R.string.jio_play))
@@ -145,7 +173,7 @@ private fun JioRouteDialog(service: JioSaavn, onDismiss: () -> Unit) {
                         value = route.endpoint,
                         onValueChange = { config = route.copy(endpoint = it) },
                         label = { Text(stringResource(R.string.jio_route_endpoint)) },
-                        placeholder = { Text("http://host:port") },
+                        placeholder = { Text("socks5://host:port") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         enabled = !saving,
                         singleLine = true,
