@@ -17,7 +17,7 @@
     <string name="device_capabilities_findings_title">Результаты проверки совместимости</string>
     <string name="device_capabilities_format_hardware">Аппаратный декодер</string>
     <string name="device_capabilities_format_library_count">%1$d в медиатеке</string>
-    <string name="device_capabilities_format_offload">Offload</string>
+    <string name="device_capabilities_format_offload">Аппаратная обработка</string>
     <string name="device_capabilities_format_software">Программный декодер</string>
     <string name="device_capabilities_format_unsupported">Декодер не найден</string>
     <string name="device_capabilities_formats_supported_count">%1$d поддерживаемых треков</string>
@@ -75,7 +75,7 @@
     <string name="sidebar_open">Открыть меню</string>
     <string name="presentation_batch_g_artist_cd_configure">Настроить</string>
     <string name="presentation_batch_g_artist_ex_1_in">"Artist1/Artist2"</string>
-    <string name="presentation_batch_g_artist_ex_1_out">Artist1, Artist2</string>
+    <string name="presentation_batch_g_artist_ex_1_out">Исполнитель 1, Исполнитель 2</string>
     <string name="presentation_batch_g_artist_ex_2_in">"Drake feat. Rihanna"</string>
     <string name="presentation_batch_g_artist_ex_2_out">Drake, Rihanna</string>
     <string name="presentation_batch_g_artist_ex_3_in">"Marshmello x Bastille"</string>
@@ -193,7 +193,7 @@
     <string name="presentation_batch_g_brick_stat_lvl">УР. %1$d</string>
     <string name="presentation_batch_g_brick_stat_score">ОЧКИ</string>
     <string name="presentation_batch_g_brick_tap_relaunch">НАЖМИТЕ ДЛЯ ПЕРЕЗАПУСКА</string>
-    <string name="presentation_batch_g_brick_title">Brick Breaker</string>
+    <string name="presentation_batch_g_brick_title">Арканоид</string>
     <string name="presentation_batch_g_brick_try_again">Попробовать снова?</string>
     <string name="presentation_batch_g_cd_selected">Выбрано</string>
     <string name="presentation_batch_g_cd_switch_on">Переключатель включён</string>
@@ -207,8 +207,8 @@
     <string name="presentation_batch_g_changelog_title">Список изменений</string>
     <string name="presentation_batch_g_changelog_view_github">На GitHub</string>
     <string name="presentation_batch_g_daily_mix_based_on_history">На основе истории</string>
-    <string name="presentation_batch_g_daily_mix_heading">DAILY MIX</string>
-    <string name="presentation_batch_g_daily_mix_queue_name">Daily Mix</string>
+    <string name="presentation_batch_g_daily_mix_heading">МИКС ДНЯ</string>
+    <string name="presentation_batch_g_daily_mix_queue_name">Микс дня</string>
     <string name="presentation_batch_g_daily_mix_see_all">Посмотреть весь Daily Mix</string>
     <string name="presentation_batch_g_device_info_title">Информация об устройстве</string>
     <string name="presentation_batch_g_device_key_android_version">Версия Android</string>
@@ -499,4 +499,5 @@
         <item>События резервного копирования, восстановления и настройки больше не могут потеряться при повороте экрана.</item>
         <item>Весенняя уборка: удалён мёртвый код, выполнен переход с устаревших API и обновлены зависимости.</item>
     </string-array>
+    <string name="selection_select_between">Выбрать все треки между отмеченными</string>
 </resources>

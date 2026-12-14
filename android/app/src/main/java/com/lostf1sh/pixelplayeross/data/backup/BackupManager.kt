@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.data.backup
 
+import com.lostf1sh.pixelplayeross.R
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -73,12 +74,12 @@ class BackupManager @Inject constructor(
             var step = 0
 
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
-                "Preparing backup", "Building your selected backup sections.")
+                context.getString(R.string.toneshelf_backup_progress_preparing_title), context.getString(R.string.toneshelf_backup_progress_preparing_detail))
 
             val modulePayloads = mutableMapOf<String, String>()
             selectedSections.forEach { section ->
                 reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
-                    "Collecting ${section.label}", section.description, section)
+                    context.getString(R.string.toneshelf_backup_progress_collecting, context.getString(section.labelRes)), context.getString(section.descriptionRes), section)
                 val handler = handlers[section]
                     ?: throw IllegalStateException("No handler for module ${section.key}")
                 modulePayloads[section.key] = handler.export()
@@ -107,12 +108,12 @@ class BackupManager @Inject constructor(
             )
 
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
-                "Packaging backup", "Creating .pxpl archive.")
+                context.getString(R.string.toneshelf_backup_progress_packaging_title), context.getString(R.string.toneshelf_backup_progress_packaging_detail))
 
             backupWriter.write(uri, manifest, modulePayloads, passphrase = passphrase).getOrThrow()
 
             reportProgress(onProgress, BackupOperationType.EXPORT, ++step, totalSteps,
-                "Backup complete", "Your ToneShelf backup was created successfully.")
+                context.getString(R.string.toneshelf_backup_progress_exported_title), context.getString(R.string.toneshelf_backup_progress_exported_detail))
         }
     }
 

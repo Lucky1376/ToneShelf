@@ -340,4 +340,26 @@
     <string name="toneshelf_soulseek_configure">Войдите в Soulseek в настройках онлайн-сервисов.</string>
     <string name="toneshelf_search_more">Введите не менее двух символов.</string>
     <string name="toneshelf_download_ready">Трек скачан</string>
+    <string name="cloud_download_all_action">Скачать все треки из облака</string>
+    <string name="cloud_download_all_title">Скачать все треки из облака?</string>
+    <string name="cloud_download_all_description">Треки из синхронизированных медиатек добавятся в очередь загрузки для прослушивания без интернета. Уже скачанные и загружаемые треки будут пропущены.</string>
+    <string name="cloud_download_queueing">Добавляем треки в очередь…</string>
+    <string name="cloud_download_no_synced_tracks">Нет синхронизированных треков. Сначала синхронизируйте облачную медиатеку.</string>
+    <string name="cloud_download_nothing_to_queue">Все синхронизированные треки уже скачаны или добавлены в очередь.</string>
+    <string name="cloud_download_batch_queued">Добавлено в очередь: %1$d</string>
+    <string name="cloud_download_batch_failed">Не удалось добавить все треки в очередь. Проверьте раздел «Загрузки».</string>
+    <string name="cloud_download_export_folder_title">Папка для копий</string>
+    <string name="cloud_download_export_folder_description">Офлайн-копии хранятся внутри ToneShelf. Выберите папку, например Music, чтобы сохранять туда отдельные копии новых загрузок.</string>
+    <string name="cloud_download_export_folder_selected">Папка для копий: %1$s</string>
+    <string name="cloud_download_export_choose_folder">Выбрать папку</string>
+    <string name="cloud_download_export_change_folder">Сменить папку</string>
+    <string name="cloud_download_export_disable">Прекратить сохранение копий</string>
+    <string name="cloud_download_export_folder_failed">Не удалось использовать папку. Выберите папку с доступом на запись.</string>
+    <string name="cloud_download_export_copy">Сохранить копию</string>
+    <string name="cloud_download_export_completed">Копия сохранена в выбранную папку.</string>
+    <string name="cloud_download_export_failed">Не удалось сохранить копию. Проверьте доступ к выбранной папке.</string>
+    <string name="cloud_download_results_channel">Результаты облачных загрузок</string>
+    <string name="cloud_download_saved_offline">Трек сохранён для прослушивания без интернета</string>
+    <string name="cloud_download_saved_and_exported">Трек загружен, копия сохранена в выбранную папку</string>
+    <string name="cloud_download_saved_export_failed">Трек загружен, но экспорт копии не удался</string>
 </resources>

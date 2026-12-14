@@ -101,7 +101,7 @@ fun StreamingProviderSheet(
                         iconPainter = painterResource(R.drawable.ic_navidrome_md3),
                         iconTint = Color(0xFFE8A54B),
                         title = "Subsonic",
-                        subtitle = if (isNavidromeLoggedIn) "Connected · Navidrome/Airsonic" else "Connect Navidrome & others",
+                        subtitle = if (isNavidromeLoggedIn) "Connected · Navidrome/Airsonic" else stringResource(R.string.streaming_provider_subsonic_description),
                         shape = providerSegmentItemShape,
                         isConnected = isNavidromeLoggedIn,
                         onClick = {
@@ -118,7 +118,7 @@ fun StreamingProviderSheet(
                         iconPainter = painterResource(R.drawable.ic_jellyfin),
                         iconTint = Color(0xFF00A4DC),
                         title = "Jellyfin",
-                        subtitle = if (isJellyfinLoggedIn) "Connected" else "Connect your Jellyfin server",
+                        subtitle = if (isJellyfinLoggedIn) "Connected" else stringResource(R.string.streaming_provider_jellyfin_description),
                         shape = providerSegmentItemShape,
                         isConnected = isJellyfinLoggedIn,
                         onClick = {

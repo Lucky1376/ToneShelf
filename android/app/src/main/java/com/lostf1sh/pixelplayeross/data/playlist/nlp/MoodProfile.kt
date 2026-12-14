@@ -66,11 +66,11 @@ enum class MoodProfile(
             "suave", "soft", "study", "estudiar", "sleep", "dormir", "peaceful", "meditation",
             "meditacion", "ambient", "acoustic", "acustico", "lofi", "quiet", "instrumental",
             "piano", "jazz", "paz", "desconectar", "sereno", "mellow", "relajado", "lounge",
-            "downtempo", "unwind", "zen",
+            "downtempo", "unwind", "zen", "спокойная", "расслабление", "инструментал",
         ),
         phrases = setOf(
             "lo fi", "lo-fi", "chill out", "wind down", "para dormir", "para estudiar",
-            "background music", "calm down",
+            "background music", "calm down", "для учёбы", "спокойный вечер", "музыка на ночь",
         ),
         genreFamilies = setOf(
             "classical", "jazz", "lofi", "lo-fi", "acoustic", "ambient", "blues",
@@ -91,11 +91,11 @@ enum class MoodProfile(
             "fast", "hype", "pump", "power", "aggressive", "agresivo", "metal", "electronic",
             "electronica", "dance", "upbeat", "intense", "intenso", "heavy", "entrenar",
             "ejercicio", "entrenamiento", "energia", "motivacion", "adrenalina", "beast",
-            "runner", "jog", "trotar", "treadmill",
+            "runner", "jog", "trotar", "treadmill", "тренировка", "энергичная", "бег",
         ),
         phrases = setOf(
             "lift weights", "lifting weights", "work out", "working out", "hit the gym",
-            "levantar pesas", "para entrenar", "para correr", "pump up", "get pumped",
+            "levantar pesas", "para entrenar", "para correr", "pump up", "get pumped", "для тренировки",
         ),
         genreFamilies = setOf(
             "rock", "metal", "electronic", "edm", "dance", "techno", "house", "pop",
@@ -137,11 +137,11 @@ enum class MoodProfile(
         synonyms = setOf(
             "happy", "feliz", "joy", "alegria", "alegre", "party", "fiesta", "dance",
             "celebration", "celebracion", "upbeat", "sunny", "bright", "fun", "diversion",
-            "summer", "verano", "animado", "contento", "groovy", "vibrante",
+            "summer", "verano", "animado", "contento", "groovy", "vibrante", "вечеринка", "весёлая",
         ),
         phrases = setOf(
             "feel good", "good vibes", "feel happy", "buena onda", "buen humor",
-            "para bailar", "good mood",
+            "para bailar", "good mood", "хорошее настроение", "бодрое утро",
         ),
         genreFamilies = setOf(
             "pop", "dance", "reggae", "funk", "disco", "latin", "salsa", "afrobeat", "house",

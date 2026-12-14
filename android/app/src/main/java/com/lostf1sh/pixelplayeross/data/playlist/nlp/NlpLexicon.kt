@@ -22,11 +22,12 @@ object NlpLexicon {
         // Spanish function words
         "de", "la", "el", "y", "en", "para", "con", "por", "un", "una", "lo", "los", "las",
         "que", "mi", "mis", "es", "algo", "del", "al", "o", "pero",
-        // Generic music-request filler (both languages)
+        // Generic music-request filler
         "music", "song", "playlist", "songs", "tracks", "track", "cancion", "canciones",
         "musica", "reproducir", "play", "list", "lista", "temas", "tema", "quiero",
         "escuchar", "show", "give", "poner", "pon", "dame", "hazme", "crear", "crea",
         "make", "generate", "genera", "tunes", "vibes", "mood",
+        "для", "на", "под", "музыка", "музыку", "трек", "треки", "песни", "плейлист",
     ).mapTo(HashSet()) { NlpText.normalize(it) }
 
     /** Short decade markers like `90s`, `80s`, `00s`. Group 1 is the two-digit decade. */

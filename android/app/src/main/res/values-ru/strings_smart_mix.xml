@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="mix_title">Smart Mix</string>
+    <string name="mix_title">Умный микс</string>
     <string name="mix_tune_today">Настроить сегодняшний микс</string>
     <string name="mix_daily_subtitle">Оцените изменения, прежде чем применить их сегодня</string>
     <string name="mix_library_subtitle">Создайте микс из своей медиатеки</string>
@@ -33,7 +33,7 @@
     <string name="mix_saved">Сохранено как «%1$s»</string>
     <string name="mix_save_failed">Не удалось сохранить плейлист. Предпросмотр никуда не делся — попробуйте сохранить ещё раз.</string>
     <string name="mix_no_matches">Подходящих треков не найдено. Измените запрос или выберите для энергии значение «Авто».</string>
-    <string name="mix_daily_updated">Daily Mix обновлён</string>
+    <string name="mix_daily_updated">Микс дня обновлён</string>
     <string name="mix_undo">Отменить</string>
     <plurals name="mix_matching_songs">
         <item quantity="one">%1$d подходящий трек · %2$d мин</item>
@@ -41,4 +41,22 @@
         <item quantity="many">%1$d подходящих треков · %2$d мин</item>
         <item quantity="other">%1$d подходящего трека · %2$d мин</item>
     </plurals>
+    <string name="mix_moment_morning">Бодрое утро</string>
+    <string name="mix_moment_study">Музыка для учёбы</string>
+    <string name="mix_moment_workout">Музыка для тренировки</string>
+    <string name="mix_moment_feel_good">Хорошее настроение</string>
+    <string name="mix_moment_chill_evening">Спокойный вечер</string>
+    <string name="mix_moment_late_night">Музыка на ночь</string>
+    <string name="mix_moment_party">Вечеринка</string>
+    <string name="mix_suggest_decade_genre">%2$s · %1$s</string>
+    <string-array name="mix_decades">
+        <item>1950-е</item>
+        <item>1960-е</item>
+        <item>1970-е</item>
+        <item>1980-е</item>
+        <item>1990-е</item>
+        <item>2000-е</item>
+        <item>2010-е</item>
+        <item>2020-е</item>
+    </string-array>
 </resources>

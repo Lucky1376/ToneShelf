@@ -121,7 +121,7 @@
     <string name="setcat_theme_preset_default">Default</string>
     <string name="setcat_theme_preset_amoled">AMOLED</string>
     <string name="setcat_system_font_title">Use system font</string>
-    <string name="setcat_system_font_subtitle">Use Android’s default typeface instead of PixelPlayer’s rounded font.</string>
+    <string name="setcat_system_font_subtitle">Use Android’s default typeface instead of ToneShelf’s rounded font.</string>
     <string name="setcat_interface_scale_title">Interface size</string>
     <string name="setcat_interface_scale_subtitle">Resize the app’s interface without changing Android’s display settings.</string>
     <string name="setcat_interface_scale_percent">%1$d%%</string>

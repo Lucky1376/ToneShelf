@@ -127,14 +127,14 @@ private val AboutMaintainers = listOf(
     Contributor(
         id = "lucky1376",
         displayName = "rizza",
-        role = "ToneShelf",
+        role = "Windows · Android",
         avatarUrl = "https://github.com/Lucky1376.png",
         githubUrl = "https://github.com/Lucky1376",
     ),
     Contributor(
         id = "velarance",
-        displayName = "@Velarance",
-        role = "ToneShelf",
+        displayName = "velarance",
+        role = "Linux",
         avatarUrl = "https://github.com/Velarance.png",
         githubUrl = "https://github.com/Velarance",
     ),

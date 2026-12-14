@@ -1403,7 +1403,11 @@ internal fun QueueSourceBadge(
                 tint = colors.onSurfaceVariant
             )
             Text(
-                text = queueSourceName.ifBlank { stringResource(R.string.presentation_batch_e_queue_source_fallback) },
+                text = when (queueSourceName) {
+                    "All Songs" -> stringResource(R.string.queue_name_all_songs)
+                    "Current Context" -> stringResource(R.string.queue_name_current_context)
+                    else -> queueSourceName.ifBlank { stringResource(R.string.presentation_batch_e_queue_source_fallback) }
+                },
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 color = colors.onSurfaceVariant,
                 overflow = TextOverflow.Ellipsis,
