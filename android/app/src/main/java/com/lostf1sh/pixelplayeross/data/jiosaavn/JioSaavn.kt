@@ -44,6 +44,7 @@ internal data class JioTrack(
     val album: String,
     val duration: Long,
     val media: HttpUrl,
+    val artwork: HttpUrl?,
 ) {
     fun asSong(): Song {
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(media.toString().encodeToByteArray())
@@ -92,8 +93,9 @@ class JioSaavn @Inject constructor(
         if (endpoint.isNotEmpty()) {
             val parsed = proxyUri(endpoint) ?: throw IllegalArgumentException("Invalid proxy")
             require(user.isEmpty() == route.password.isEmpty())
-            require(user.none(Char::isISOControl) && ':' !in user && route.password.none(Char::isISOControl))
-            require(parsed.scheme == "http" || user.isEmpty())
+            require(user.none(Char::isISOControl) && route.password.none(Char::isISOControl))
+            require(user.encodeToByteArray().size <= 255 && route.password.encodeToByteArray().size <= 255)
+            require(parsed.scheme != "http" || ':' !in user)
         }
         check(preferences.edit().putString("endpoint", endpoint)
             .putString("username", user.takeIf { endpoint.isNotEmpty() }.orEmpty())
@@ -108,9 +110,24 @@ class JioSaavn @Inject constructor(
         val onVpn = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         if (onVpn && !route.useWithVpn) return direct
-        val mode = if (endpoint.scheme == "socks5") Proxy.Type.SOCKS else Proxy.Type.HTTP
-        return direct.newBuilder()
-            .proxy(Proxy(mode, InetSocketAddress.createUnresolved(endpoint.host, endpoint.port)))
+        return getProxyClient(route, endpoint)
+    }
+
+    private var activeRoute: Pair<JioRoute, OkHttpClient>? = null
+
+    @Synchronized
+    private fun getProxyClient(route: JioRoute, endpoint: URI): OkHttpClient {
+        activeRoute?.takeIf { it.first == route }?.let { return it.second }
+        val builder = direct.newBuilder()
+        val alternative = if (endpoint.scheme == "socks5") {
+            val sockets = Socks5SocketFactory(
+                InetSocketAddress(endpoint.host, endpoint.port),
+                route.username.encodeToByteArray(),
+                route.password.encodeToByteArray(),
+            )
+            builder.proxy(Proxy.NO_PROXY).socketFactory(sockets).dns(sockets.proxyDns).build()
+        } else {
+            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(endpoint.host, endpoint.port)))
             .apply {
                 if (route.username.isNotBlank()) {
                     proxyAuthenticator { _, response ->
@@ -121,6 +138,19 @@ class JioSaavn @Inject constructor(
                     }
                 }
             }.build()
+        }
+        activeRoute = route to alternative
+        return alternative
+    }
+
+    internal suspend fun artwork(track: JioTrack): ByteArray? = withContext(Dispatchers.IO) {
+        val artwork = track.artwork ?: return@withContext null
+        client().newCall(Request.Builder().url(artwork).build()).execute().use { response ->
+            if (!response.isSuccessful || response.body.contentType()?.type != "image") return@use null
+            val source = response.body.source()
+            if (source.request(2_097_153L)) return@use null
+            source.readByteArray()
+        }
     }
 
     internal suspend fun search(query: String): List<JioTrack> = withContext(Dispatchers.IO) {
@@ -192,7 +222,13 @@ class JioSaavn @Inject constructor(
             .map { it.optString("name") }.filter(String::isNotBlank).distinct()
         val album = entry.optJSONObject("album")?.optString("name").orEmpty()
         val duration = entry.optLong("duration").coerceIn(0, 86_400) * 1000
-        return JioTrack(id, title, artists.joinToString(", "), album, duration, media)
+        val cover = entry.optJSONArray("image").objects().asReversed().firstNotNullOfOrNull { candidate ->
+            candidate.optString("url").ifBlank { candidate.optString("link") }.toHttpUrlOrNull()?.takeIf {
+                it.isHttps && it.port == 443 && it.host == "c.saavncdn.com" &&
+                    it.username.isEmpty() && it.password.isEmpty() && it.fragment == null
+            }
+        }
+        return JioTrack(id, title, artists.joinToString(", "), album, duration, media, cover)
     }
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList()
