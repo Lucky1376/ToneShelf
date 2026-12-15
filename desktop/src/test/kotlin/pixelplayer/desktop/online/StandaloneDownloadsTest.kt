@@ -32,17 +32,24 @@ class StandaloneDownloadsTest {
         Files.write(vk.resolve("Empty [VK -10_26].mp3"), byteArrayOf())
         Files.write(vk.resolve("Unrelated.mp3"), ByteArray(63))
         Files.write(shared.resolve("a".repeat(64) + ".flac"), ByteArray(99))
+        Files.write(shared.resolve("Unrelated legacy.flac"), ByteArray(99))
         val folders = mapOf(DownloadService.Soulseek to shared, DownloadService.JioSaavn to shared, DownloadService.VkMusic to vk)
+        val registered = mapOf(soulseekFile to DownloadService.Soulseek, jioFile to DownloadService.JioSaavn).map { (file, service) ->
+            val stored = checkNotNull(downloadAttributes(file))
+            file.toRealPath().toString() to StandaloneDownloadRecord(service, stored.size(), stored.lastModifiedTime().toMillis())
+        }.toMap()
 
-        val downloads = scanStandaloneDownloads(folders).associateBy { Path.of(it.file.track.path) }
+        val downloads = scanStandaloneDownloads(folders, registered).associateBy { Path.of(it.file.track.path) }
         assertEquals(36L, downloads.values.sumOf { it.file.bytes })
         assertEquals(setOf(DownloadService.Soulseek), downloads.getValue(soulseekFile).services)
-        assertEquals(setOf(DownloadService.Soulseek, DownloadService.JioSaavn), downloads.getValue(jioFile).services)
+        assertEquals(setOf(DownloadService.JioSaavn), downloads.getValue(jioFile).services)
         assertEquals(setOf(DownloadService.VkMusic), downloads.getValue(vkFile).services)
         assertEquals("VK track", downloads.getValue(vkFile).file.track.title)
         assertEquals(mapOf(vkFile to "-10_25"), existingVkDownloadFiles(vk))
         Files.delete(vkFile)
-        assertEquals(setOf(soulseekFile, jioFile), scanStandaloneDownloads(folders).map { Path.of(it.file.track.path) }.toSet())
+        assertEquals(setOf(soulseekFile, jioFile), scanStandaloneDownloads(folders, registered).map { Path.of(it.file.track.path) }.toSet())
+        Files.write(jioFile, ByteArray(20))
+        assertEquals(listOf(soulseekFile), scanStandaloneDownloads(folders, registered).map { Path.of(it.file.track.path) })
     }
 
     @Test

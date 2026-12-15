@@ -6,6 +6,7 @@ import org.bytedeco.ffmpeg.ffmpeg
 import org.bytedeco.javacpp.Loader
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.TimeUnit
@@ -25,6 +26,26 @@ internal fun existingVkDownloadFiles(folder: Path): Map<Path, String> =
     }
 
 internal fun existingVkDownloads(folder: Path): Set<String> = existingVkDownloadFiles(folder).values.toSet()
+
+internal fun prepareVkPlaybackCache(root: Path) {
+    Files.createDirectories(root)
+    if (!Files.isDirectory(root, NOFOLLOW_LINKS) || root.toRealPath() != root.toAbsolutePath().normalize()) {
+        throw IOException("VK playback cache path is redirected")
+    }
+}
+
+internal fun clearVkPlaybackCache(root: Path) {
+    prepareVkPlaybackCache(root)
+    Files.newDirectoryStream(root).use { files ->
+        for (file in files) {
+            if (VK_CACHE_FILE.matches(file.fileName.toString()) && Files.isRegularFile(file, NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(file)
+            }
+        }
+    }
+}
+
+private val VK_CACHE_FILE = Regex("(?:-?\\d+_\\d+\\.audio|\\.vk-\\d+\\.part)")
 
 internal suspend fun saveVkDownload(
     track: VkTrack,
@@ -47,7 +68,7 @@ internal suspend fun saveVkDownload(
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         val suffix = " [VK ${track.downloadId}]"
         val prefix = listOf(track.artist, track.title).filter(String::isNotBlank).joinToString(" - ")
-            .ifBlank { "Track" }.take(120 - suffix.length)
+            .ifBlank { "Track" }.take(120 - suffix.length).truncateUtf8(230 - suffix.length)
         val name = if (prefix.last().isHighSurrogate()) prefix.dropLast(1) else prefix
         publishDownloadedTrack(partial, "$name$suffix.$extension")
     } finally {

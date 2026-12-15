@@ -390,12 +390,20 @@ private suspend fun saveTransfer(input: InputStream, match: SoulseekMatch, direc
     }
 }
 
+internal fun String.truncateUtf8(limit: Int): String {
+    val bytes = encodeToByteArray()
+    if (bytes.size <= limit) return this
+    var end = limit
+    while (bytes[end].toInt() and 0xc0 == 0x80) end--
+    return bytes.decodeToString(endIndex = end)
+}
+
 internal fun safeDownloadedFilename(filename: String): String {
     val extension = filename.substringAfterLast('.')
     require(extension.lowercase(Locale.ROOT) in audioExtensions)
     val stem = filename.substringBeforeLast('.').map { char ->
         if (char.isISOControl() || char in "<>:\"/\\|?*") '_' else char
-    }.joinToString("").take(120).trim(' ', '.').ifEmpty { "Soulseek" }
+    }.joinToString("").take(120).truncateUtf8(230).trim(' ', '.').ifEmpty { "Soulseek" }
     val reserved = Regex("(?i)CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]")
     val safeStem = if (reserved.matches(stem.substringBefore('.').trimEnd())) "_$stem" else stem
     return "$safeStem.$extension"

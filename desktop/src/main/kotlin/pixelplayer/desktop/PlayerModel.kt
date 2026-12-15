@@ -32,6 +32,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -105,6 +106,7 @@ import pixelplayer.desktop.online.OnlineServiceProxy
 import pixelplayer.desktop.online.isJioSaavnStream
 import pixelplayer.desktop.online.VkAudioClient
 import pixelplayer.desktop.online.VkMusicAccount
+import pixelplayer.desktop.online.VkWebLoginWindow
 import pixelplayer.desktop.online.VkStreamProxy
 import pixelplayer.desktop.online.VkTrack
 import pixelplayer.desktop.online.MAX_VK_REFRESH_SECONDS
@@ -113,9 +115,12 @@ import pixelplayer.desktop.online.existingVkDownloads
 import pixelplayer.desktop.online.existingVkDownloadFiles
 import pixelplayer.desktop.online.DownloadService
 import pixelplayer.desktop.online.StandaloneDownload
+import pixelplayer.desktop.online.StandaloneDownloadRecord
 import pixelplayer.desktop.online.downloadAttributes
 import pixelplayer.desktop.online.scanStandaloneDownloads
 import pixelplayer.desktop.online.saveVkDownload
+import pixelplayer.desktop.online.clearVkPlaybackCache
+import pixelplayer.desktop.online.prepareVkPlaybackCache
 import pixelplayer.desktop.online.isVkStream
 import pixelplayer.desktop.online.vkImageUri
 import java.io.IOException
@@ -183,7 +188,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var vkDownloadJob: Job? = null
     private var standaloneScanJob: Job? = null
     @Volatile private var lastVkSource: String? = null
-    private var vkPlayJob: Job? = null
+    private var vkPrefetchJob: Job? = null
     private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
@@ -239,8 +244,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             // хвосты незавершённых закачек от прошлых запусков не нужны
             withContext(Dispatchers.IO) {
                 runCatching {
-                    Files.createDirectories(vkPlayDir)
-                    Files.list(vkPlayDir).use { files -> files.forEach { Files.deleteIfExists(it) } }
+                    clearVkPlaybackCache(vkPlayDir)
                 }
             }
         }
@@ -257,7 +261,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     // при автопереходе состав «предстоящих» сменился — догружаем следующие
                     if (audio.source != lastVkSource) {
                         lastVkSource = audio.source
-                        if (isVkStream(audio.source) || vkPlayingMatches.containsKey(audio.source)) prefetchVkUpcoming()
+                        cleanupVkLocal(audio.source)
+                        prefetchVkUpcoming()
                     }
                 }
             }
@@ -896,7 +901,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     }
                 }
                 notify(tr("Трек сохранён: {0}", file.fileName.toString()))
-                refreshStandaloneDownloads()
+                registerStandaloneDownload(file, DownloadService.Soulseek)
                 indexOnlineDownload(file)
             } catch (e: CancellationException) {
                 throw e
@@ -1049,34 +1054,17 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal fun playVk(track: VkTrack, list: List<VkTrack>, shuffle: Boolean = false) {
         val first = rememberVkTrack(track) ?: return
-        if (ui.current?.path == first.path && vkLocalFiles[first.path] != null) {
+        if (ui.current?.path?.let(vkPlayingMatches::get)?.downloadId == track.downloadId) {
             togglePlayback()
             return
         }
-        // прошлые клики отменяем, чтобы вайпы и докачки не гоняли параллельно
-        vkPlayJob?.cancel()
-        vkPlayJob = scope.launch {
-            // Локальная копия даёт мгновенную перемотку (стрим через прокси ffmpeg
-            // перематывает со сбросом соединения). Пока качаем — тихо; при неудаче
-            // остаётся потоковый путь через прокси.
-            val local = runCatching { withTimeout(20_000) { ensureVkLocal(track) } }
-                .getOrNull()?.takeIf { Files.exists(it) }
-            if (local == null) vkMusicAccount?.debug("playVk: локальная копия не скачалась — играем через прокси: ${track.ownerId}_${track.id}")
-            val queue = list.mapNotNull(::rememberVkTrack)
-            val playable = local?.let { file -> first.copy(path = file.toString()) } ?: first
-            if (local != null) vkPlayingMatches = vkPlayingMatches + (playable.path to track)
-            play(playable, queue.map { if (it.path == first.path) playable else it }, shuffle)
-            // чистим старое ТОЛЬКО теперь: очередь уже знает про новый трек.
-            // (Раньше чистка была до play() и по устаревшей очереди — стирала свежескачанный файл.)
-            cleanupVkLocal(playable.path)
-            prefetchVkUpcoming()
-        }
+        play(first, list.mapNotNull(::rememberVkTrack), shuffle)
     }
 
     /** Чистка: держим текущий файл и файлы предстоящих треков очереди. */
     private fun cleanupVkLocal(currentLocalPath: String) {
         val currentProxy = vkLocalFiles.entries.firstOrNull { it.value.toString() == currentLocalPath }?.key
-        val keep = queue.upcoming.toSet() + setOfNotNull(currentLocalPath, currentProxy)
+        val keep = queue.upcoming.take(2).toSet() + setOfNotNull(currentLocalPath, currentProxy)
         for ((url, file) in vkLocalFiles) {
             if (url in keep || file.toString() == currentLocalPath) continue
             // A reloaded VK URL can refer to the same local track file.
@@ -1093,22 +1081,33 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     /** Предзагрузка реальных следующих треков очереди — для мгновенной перемотки и перехода. */
     private fun prefetchVkUpcoming() {
-        scope.launch {
-            for (path in queue.upcoming) {
+        vkPrefetchJob?.cancel()
+        val next = queue.upcoming.take(2)
+        vkPrefetchJob = scope.launch {
+            for (path in next) {
                 val track = vkPlayingMatches[path] ?: continue
                 if (vkLocalFiles[path] != null) continue
-                runCatching { withTimeout(30_000) { ensureVkLocal(track) } }
+                try {
+                    withTimeoutOrNull(30_000) { ensureVkLocal(track) }
+                } catch (_: IOException) {
+                    continue
+                }
             }
         }
     }
 
     /** Локальная копия для VK-пути; если предзагрузка не успела — докачиваем на месте. */
     private fun vkLocalOrDownload(source: String): String {
+        val track = vkPlayingMatches[source] ?: return source
+        ui.vkDownloadFolder?.let { folder ->
+            runCatching { existingVkDownloadFiles(Path.of(folder)) }.getOrDefault(emptyMap())
+                .entries.firstOrNull { it.value == track.downloadId }
+                ?.let { return it.key.toString() }
+        }
         vkLocalFiles[source]?.let { file ->
             if (Files.exists(file)) return file.toString()
             vkLocalFiles.remove(source, file)
         }
-        val track = vkPlayingMatches[source] ?: return source
         val file = runCatching { runBlocking { withTimeout(20_000) { ensureVkLocal(track) } } }.getOrNull()
         return file?.toString() ?: source
     }
@@ -1129,7 +1128,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     ): T {
         val path = vkPlayDir.resolve("${track.downloadId}.audio")
         return vkCacheLock(path).withLock {
-            val cached = withContext(Dispatchers.IO) { Files.isRegularFile(path) }
+            val cached = withContext(Dispatchers.IO) {
+                prepareVkPlaybackCache(vkPlayDir)
+                downloadAttributes(path) != null
+            }
             val file = path.takeIf { cached || vkAudioClient().downloadTrack(track, path, onProgress) }
             if (file != null) vkLocalFiles[stream] = file
             use(file)
@@ -1225,7 +1227,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     it.copy(jioSaavnDownloaded = it.jioSaavnDownloaded + match.id)
                 }
                 notify(tr("Трек сохранён: {0}", file.fileName.toString()))
-                refreshStandaloneDownloads()
+                registerStandaloneDownload(file, DownloadService.JioSaavn)
                 indexOnlineDownload(file)
             } catch (e: CancellationException) {
                 throw e
@@ -1257,13 +1259,26 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     internal fun refreshStandaloneDownloads() {
         standaloneScanJob?.cancel()
         val folders = standaloneFolders()
+        val registered = offline.standaloneFiles
         standaloneScanJob = scope.launch {
-            val files = withContext(disk) { scanStandaloneDownloads(folders) }.map { download ->
+            val files = withContext(disk) { scanStandaloneDownloads(folders, registered) }.map { download ->
                 val track = known[download.file.track.path]
                 if (track == null) download else download.copy(file = download.file.copy(track = track))
             }
             mutable.update { it.copy(standaloneDownloads = files) }
         }
+    }
+
+    private suspend fun registerStandaloneDownload(path: Path, service: DownloadService) {
+        val entry = withContext(disk) {
+            val canonical = path.parent.toRealPath().resolve(path.fileName)
+            val attributes = downloadAttributes(canonical) ?: return@withContext null
+            canonical.toString() to StandaloneDownloadRecord(service, attributes.size(), attributes.lastModifiedTime().toMillis())
+        }
+        if (entry != null && offlineStoreReadable) {
+            editOffline { it.copy(standaloneFiles = it.standaloneFiles + entry) }
+        }
+        refreshStandaloneDownloads()
     }
 
     internal fun removeVkDownload(track: VkTrack) = libraryAction(false) {
@@ -1307,9 +1322,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 }
             }
         } finally {
-            refreshStandaloneDownloads()
             refreshVkDownloads()
             if (removed.isNotEmpty()) {
+                if (offlineStoreReadable) editOffline { it.copy(standaloneFiles = it.standaloneFiles - removed) }
                 queue.remap { it.takeUnless(removed::contains) }
                 removed.forEach { path ->
                     external.remove(path)
@@ -1322,12 +1337,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 }
                 rebuildQueue()
                 persistAsync()
+                val folders = ui.folders.map(Path::of).filter { folder ->
+                    removed.any { Path.of(it).startsWith(folder) }
+                }
+                if (folders.isNotEmpty()) {
+                    withContext(disk) { folders.forEach(library::scan) }
+                    refreshLibrary()
+                }
             }
-        }
-        val libraryFolders = ui.folders.map(Path::of).filter { folder -> files.any { it.startsWith(folder) } }
-        if (libraryFolders.isNotEmpty()) {
-            withContext(disk) { libraryFolders.forEach(library::scan) }
-            refreshLibrary()
+            refreshStandaloneDownloads()
         }
     }
 
@@ -2653,6 +2671,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         engine.close()
         if (jioSaavnService.isInitialized()) jioSaavn.close()
         vkProxy?.close()
+        if (vkMusicAccount != null) VkWebLoginWindow.close()
         server?.close()
         if (ready) runCatching { storage.write(snapshot()) }
         runCatching {
