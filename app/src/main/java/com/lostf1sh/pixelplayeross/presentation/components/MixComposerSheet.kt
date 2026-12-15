@@ -114,7 +114,7 @@ fun MixComposerSheet(
     isSaving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onGenerate: (String, Int) -> Unit,
+    onGenerate: (String, Int?) -> Unit,
     onEditRequest: () -> Unit,
     onClearError: () -> Unit,
     onPlay: () -> Unit,
@@ -123,10 +123,12 @@ fun MixComposerSheet(
     /** Rows of suggestions built from the library and habits (see MixSuggestionEngine). */
     suggestions: List<List<MixSuggestion>> = emptyList(),
     useAi: Boolean = false,
+    parameters: com.lostf1sh.pixelplayeross.presentation.viewmodel.AiRequestParameters? = null,
 ) {
     var request by rememberSaveable(isDailyMix) { mutableStateOf("") }
     var selectedCount by rememberSaveable(isDailyMix) { mutableStateOf<Int?>(null) }
     var selectedEnergy by rememberSaveable(isDailyMix) { mutableStateOf<Int?>(null) }
+    val trackLimit = if (useAi) selectedCount else selectedCount ?: 25
     var refining by rememberSaveable(isDailyMix) { mutableStateOf(false) }
     var playlistName by rememberSaveable { mutableStateOf("") }
     var lastPreview by remember { mutableStateOf<MixPreview?>(null) }
@@ -203,7 +205,7 @@ fun MixComposerSheet(
             haptics.perform(MixHapticLevel.Strong)
             keyboard?.hide()
             focus.clearFocus()
-            onGenerate(if (request.isBlank() && useAi) "" else SmartMixRequest.prompt(request.trim(), selectedEnergy, selectedCount), selectedCount ?: if (useAi && isDailyMix) 30 else 25)
+            onGenerate(SmartMixRequest.prompt(request.trim(), selectedEnergy, if (useAi) null else selectedCount), trackLimit)
         }
     }
     val editRequest = { haptics.perform(MixHapticLevel.Light); keyboard?.hide(); focus.clearFocus(); onEditRequest() }
@@ -288,6 +290,34 @@ fun MixComposerSheet(
                                     }
                                 }
                             }
+                            if (parameters != null && !keyboardVisible) {
+                                var showDetails by remember { mutableStateOf(false) }
+                                Surface(
+                                    onClick = { showDetails = !showDetails },
+                                    color = colors.secondaryContainer,
+                                    shape = RoundedCornerShape(20.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                                ) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stringResource(R.string.ts_ai_details), style = MaterialTheme.typography.titleSmall)
+                                        val mode = stringResource(if (parameters.webSearch) R.string.ts_web_search else R.string.ts_ai_library)
+                                        val lengthLabel = if (trackLimit == null) stringResource(R.string.ts_ai_auto_count)
+                                            else stringResource(R.string.ts_ai_count, trackLimit)
+                                        Text(listOf(parameters.model, mode, lengthLabel).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodyMedium)
+                                        androidx.compose.animation.AnimatedVisibility(visible = showDetails) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(parameters.sampling ?: stringResource(R.string.ts_ai_defaults))
+                                                    Text(stringResource(R.string.ts_max_tokens) + " · " + parameters.maxTokens)
+                                                    Text(stringResource(R.string.ts_timeout) + " · " + parameters.timeoutSeconds)
+                                                    Text(stringResource(R.string.ts_ai_catalog))
+                                                    if (isDailyMix) Text(stringResource(R.string.ts_ai_history))
+                                                    else if (parameters.instructions.isNotBlank()) Text(parameters.instructions)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             // The input determines the row height. Its connected action fills that
                             // height even for wrapped requests and larger system text.
                             if (useAi && isDailyMix) {
@@ -358,7 +388,7 @@ fun MixComposerSheet(
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(stringResource(R.string.mix_length), style = MaterialTheme.typography.titleMedium)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(null, 15, 25, 50).forEach { count ->
+                                        (if (useAi) listOf(null, 15, 25, 50, 100) else listOf(null, 15, 25, 50)).forEach { count ->
                                             NeuralMixChoice(if (count == null) stringResource(R.string.mix_auto) else stringResource(R.string.mix_up_to, count),
                                                 selectedCount == count, true, onClick = { haptics.perform(MixHapticLevel.Tick); selectedCount = count; onClearError() })
                                         }
@@ -386,6 +416,9 @@ fun MixComposerSheet(
                         // Keep the outgoing page's content alive while it transforms away.
                         val preview = preview ?: lastPreview
                         if (preview != null) {
+                            if (parameters?.webSearch == true) {
+                                Text(stringResource(R.string.ts_search_done), modifier = Modifier.padding(horizontal = 20.dp))
+                            }
                             // The list runs to the screen's bottom edge; the floating toolbar and the
                             // navigation bar sit over its tail, which content padding scrolls clear of.
                             Box(Modifier.weight(1f, fill = expandedLayout).fillMaxWidth()) {

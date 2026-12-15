@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -144,36 +143,51 @@ fun EnhancedSongListItem(
 ) {
     val albumArtTargetSizePx = with(LocalDensity.current) { albumArtSize.roundToPx() }
     val isHighlighted = isCurrentSong && !isLoading
-    val transition = updateTransition(
-        targetState = EnhancedSongAnimationTarget(
-            isHighlighted = isHighlighted,
-            isSelected = isSelected
-        ),
-        label = "EnhancedSongListItemTransition"
-    )
+    // Most rows only scroll through the viewport. Allocate the transition on the
+    // first actual selection or playback change, and keep it for the exit animation.
+    val animateRow = remember(song.id) { androidx.compose.runtime.mutableStateOf(false) }
+    if (isHighlighted || isSelected) animateRow.value = true
+    val highlightProgress: Float
+    val selectionVisualProgress: Float
+    val selectionScaleProgress: Float
+    if (animateRow.value) {
+        val transition = androidx.compose.animation.core.rememberTransition(
+            transitionState = remember { androidx.compose.animation.core.MutableTransitionState(EnhancedSongAnimationTarget()) }.apply {
+                targetState = EnhancedSongAnimationTarget(isHighlighted, isSelected)
+            },
+            label = "EnhancedSongListItemTransition"
+        )
 
-    val highlightProgress by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 400) },
-        label = "highlightProgress"
-    ) { state ->
-        if (state.isHighlighted) 1f else 0f
-    }
-    val selectionVisualProgress by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 250) },
-        label = "selectionVisualProgress"
-    ) { state ->
-        if (state.isSelected) 1f else 0f
-    }
-    val selectionScaleProgress by transition.animateFloat(
-        transitionSpec = {
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        },
-        label = "selectionScaleProgress"
-    ) { state ->
-        if (state.isSelected) 1f else 0f
+        val highlight by transition.animateFloat(
+            transitionSpec = { tween(durationMillis = 400) },
+            label = "highlightProgress"
+        ) { state ->
+            if (state.isHighlighted) 1f else 0f
+        }
+        val selection by transition.animateFloat(
+            transitionSpec = { tween(durationMillis = 250) },
+            label = "selectionVisualProgress"
+        ) { state ->
+            if (state.isSelected) 1f else 0f
+        }
+        val scale by transition.animateFloat(
+            transitionSpec = {
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            },
+            label = "selectionScaleProgress"
+        ) { state ->
+            if (state.isSelected) 1f else 0f
+        }
+        highlightProgress = highlight
+        selectionVisualProgress = selection
+        selectionScaleProgress = scale
+    } else {
+        highlightProgress = 0f
+        selectionVisualProgress = 0f
+        selectionScaleProgress = 0f
     }
 
     val animatedCornerRadius = lerpDp(24.dp, 50.dp, highlightProgress)

@@ -1,5 +1,9 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.ui.graphics.graphicsLayer
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -233,14 +237,22 @@ fun CloudDownloadsScreen(
                 item(key = "jiosaavn_downloads") {
                     OutlinedButton(onClick = { jioExpanded = !jioExpanded }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.cloud_downloads_section_count, "JioSaavn", savedJio.size))
-                        Text(if (jioExpanded) "  ▴" else "  ▾")
+                        val rotation by animateFloatAsState(
+                            if (jioExpanded) 180f else 0f, tween(280), label = "downloadDisclosure"
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = rotation })
                     }
                 }
             }
 
             if (jioExpanded) {
                 items(savedJio, key = { "jio_${it.uri}" }) { track ->
-                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Surface(
+                        modifier = Modifier.animateItem(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,

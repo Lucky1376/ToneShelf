@@ -119,6 +119,8 @@ fun PixelPlayerSplash(
         )
     }
     val scratch = remember { android.graphics.Path() }
+    val shapePath = remember(scratch) { scratch.asComposePath() }
+    val revealing = remember { androidx.compose.runtime.mutableStateOf(false) }
 
     val blend = remember { Animatable(0f) }
     val enter = remember { Animatable(0f) }
@@ -162,6 +164,7 @@ fun PixelPlayerSplash(
                 emblemBeat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
             }
             delay(RevealDelayMs)
+            revealing.value = true
             reveal.animateTo(1f, tween(RevealDurationMs, easing = EmphasizedAccelerate))
         }
         currentOnFinished()
@@ -179,7 +182,10 @@ fun PixelPlayerSplash(
                     }
                 }
             }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .graphicsLayer {
+                // Only the cutout needs an intermediate full-screen texture.
+                compositingStrategy = if (revealing.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
     ) {
         val t = blend.value
         val r = reveal.value
@@ -202,7 +208,7 @@ fun PixelPlayerSplash(
             drawMorph(
                 chain = containerMorphs,
                 progress = morphProgress,
-                scratch = scratch,
+                scratch = scratch, shapePath = shapePath,
                 diameter = start + (end - start) * r,
                 rotation = containerRotation,
                 color = Color.Black,
@@ -215,7 +221,7 @@ fun PixelPlayerSplash(
         drawMorph(
             chain = haloMorphs,
             progress = morphProgress,
-            scratch = scratch,
+            scratch = scratch, shapePath = shapePath,
             diameter = containerDiameter * HaloToContainer * enter.value * emblemScale,
             rotation = 40f - 130f * spin.value,
             color = scheme.tertiary.copy(alpha = 0.22f * emblemAlpha * t)
@@ -223,7 +229,7 @@ fun PixelPlayerSplash(
         drawMorph(
             chain = containerMorphs,
             progress = morphProgress,
-            scratch = scratch,
+            scratch = scratch, shapePath = shapePath,
             diameter = containerDiameter * enter.value * emblemScale,
             rotation = containerRotation,
             color = scheme.primaryContainer.copy(alpha = emblemAlpha)
@@ -258,6 +264,7 @@ private fun DrawScope.drawMorph(
     chain: List<Morph>,
     progress: Float,
     scratch: android.graphics.Path,
+    shapePath: Path,
     diameter: Float,
     rotation: Float,
     color: Color,
@@ -275,7 +282,7 @@ private fun DrawScope.drawMorph(
         scale(diameter, diameter, pivot = Offset.Zero)
         translate(-0.5f, -0.5f)
     }) {
-        drawPath(scratch.asComposePath(), color, blendMode = blendMode)
+        drawPath(shapePath, color, blendMode = blendMode)
     }
 }
 

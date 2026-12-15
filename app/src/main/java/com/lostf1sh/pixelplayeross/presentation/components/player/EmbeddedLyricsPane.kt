@@ -148,6 +148,7 @@ fun EmbeddedLyricsPane(
     onSearchLyrics: (() -> Unit)? = null,
     onImportLyrics: (() -> Unit)? = null,
     onResetLyrics: (() -> Unit)? = null,
+    onClearTrackLyrics: (() -> Unit)? = null,
     onSaveLyricsToFile: ((Song, Lyrics, Boolean) -> Unit)? = null,
     isShuffleEnabled: Boolean = false,
     repeatMode: Int = 0,
@@ -752,6 +753,7 @@ fun EmbeddedLyricsPane(
             shapes = MaterialTheme.shapes
         ) {
             LyricsMoreBottomSheet(
+                    songKey = stablePlayerState.currentSong?.id,
                 onDismissRequest = { showMoreSheet = false },
                 sheetState = moreSheetState,
                 lyrics = lyrics,
@@ -767,6 +769,7 @@ fun EmbeddedLyricsPane(
                         )
                     )
                 },
+                onClearTrackLyrics = onClearTrackLyrics,
                 onResetImportedLyrics = {
                     onResetLyrics?.invoke()
                 },

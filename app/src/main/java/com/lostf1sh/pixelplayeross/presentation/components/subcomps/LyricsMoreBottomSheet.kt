@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LyricsMoreBottomSheet(
+    songKey: String?,
     onDismissRequest: () -> Unit,
     sheetState: SheetState,
     lyrics: Lyrics?,
@@ -72,6 +73,7 @@ fun LyricsMoreBottomSheet(
     canCopyLyrics: Boolean,
     onCopyLyrics: () -> Unit,
     onResetImportedLyrics: () -> Unit,
+    onClearTrackLyrics: (() -> Unit)? = null,
     onToggleSyncControls: () -> Unit,
     isImmersiveTemporarilyDisabled: Boolean,
     onSetImmersiveTemporarilyDisabled: (Boolean) -> Unit,
@@ -100,7 +102,8 @@ fun LyricsMoreBottomSheet(
     onTertiaryColor: Color = MaterialTheme.colorScheme.onTertiary
 ) {
     val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var showResetDialog by remember { mutableStateOf(false) }
+    var removeAll by remember { mutableStateOf(false) }
+    var showResetDialog by remember(songKey) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -204,6 +207,7 @@ fun LyricsMoreBottomSheet(
                         .clip(resetShape)
                         .background(itemBackgroundColor)
                         .clickable {
+                            removeAll = false
                             showResetDialog = true
                         },
                     colors = ListItemDefaults.colors(
@@ -212,22 +216,39 @@ fun LyricsMoreBottomSheet(
                         leadingIconColor = contentColor
                     )
                 )
+                if (onClearTrackLyrics != null) {
+                    ListItem(
+                        content = { Text(stringResource(R.string.ts_clear_track)) },
+                        leadingContent = { Icon(painterResource(R.drawable.rounded_delete_24), null) },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                            .background(itemBackgroundColor)
+                            .clickable {
+                                removeAll = true
+                                showResetDialog = true
+                            },
+                        colors = ListItemDefaults.colors(
+                            containerColor = Color.Transparent,
+                            headlineColor = MaterialTheme.colorScheme.error,
+                            leadingIconColor = MaterialTheme.colorScheme.error
+                        )
+                    )
+                }
             }
 
             if (showResetDialog) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { showResetDialog = false },
-                    title = { Text(stringResource(R.string.lyrics_more_dialog_reset_title)) },
-                    text = { Text(stringResource(R.string.lyrics_more_dialog_reset_message)) },
+                    title = { Text(stringResource(if (removeAll) R.string.ts_clear_track else R.string.lyrics_more_dialog_reset_title)) },
+                    text = { Text(stringResource(if (removeAll) R.string.ts_clear_track_help else R.string.lyrics_more_dialog_reset_message)) },
                     confirmButton = {
                         androidx.compose.material3.TextButton(
                             onClick = {
                                 showResetDialog = false
                                 onDismissRequest()
-                                onResetImportedLyrics()
+                                if (removeAll) onClearTrackLyrics?.invoke() else onResetImportedLyrics()
                             }
                         ) {
-                            Text(stringResource(R.string.action_reset), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(if (removeAll) R.string.ts_remove else R.string.action_reset), color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
                     dismissButton = {
