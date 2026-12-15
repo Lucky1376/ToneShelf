@@ -5,6 +5,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.draw.clipToBounds
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lostf1sh.pixelplayeross.presentation.components.rememberInterpolatedPlaybackPosition
+import com.lostf1sh.pixelplayeross.presentation.components.timedLyricsWithInstrumentalRows
 import com.lostf1sh.pixelplayeross.utils.BubblesLine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -59,6 +60,7 @@ internal fun PlayerLyricsCapsule(
     playbackSpeed: Float,
     colors: ColorScheme,
     offsetMs: Long,
+    durationMs: Long,
     onOpenLyrics: () -> Unit,
     onAudioOutput: () -> Unit,
     onHide: () -> Unit,
@@ -74,7 +76,9 @@ internal fun PlayerLyricsCapsule(
             dismissButton = { TextButton(onClick = { showHidePrompt = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    val lines = lyrics?.synced.orEmpty()
+    val lines = remember(lyrics?.synced, offsetMs, durationMs) {
+        timedLyricsWithInstrumentalRows(lyrics?.synced.orEmpty(), offsetMs, durationMs)
+    }
     val hasWordTiming = remember(lines) { lines.any { !it.words.isNullOrEmpty() } }
     val animate = ValueAnimator.areAnimatorsEnabled()
     val position = rememberInterpolatedPlaybackPosition(

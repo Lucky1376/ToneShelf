@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 
@@ -1414,6 +1415,8 @@ fun BubblesLine(
                 }
             }
         }
+    } else {
+        Box(modifier.size(64.dp, 48.dp))
     }
 }
 

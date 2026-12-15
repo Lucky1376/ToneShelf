@@ -923,6 +923,7 @@ fun FullPlayerContent(
                             playbackSpeed = playerViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f).value,
                             colors = LocalMaterialTheme.current,
                             offsetMs = lyricsSyncOffset.toLong(),
+                            durationMs = song.duration,
                             onOpenLyrics = { showLyricsSheet = true },
                             onAudioOutput = { showAudioOutputSheet = true },
                             onHide = playerViewModel::hideLyricsCapsule,
