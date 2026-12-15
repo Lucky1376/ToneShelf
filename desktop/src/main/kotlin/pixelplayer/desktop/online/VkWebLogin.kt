@@ -131,8 +131,8 @@ internal object VkWebLoginWindow {
         val builder = CefAppBuilder().apply {
             setInstallDir(installDir)
             setSkipInstallation(true)
-            // JCEF uses a separate Windows message loop for the native browser window in this mode.
-            if (Platform.isWindows()) cefSettings.windowless_rendering_enabled = false
+            // The native browser window needs this mode for input on Linux and the message loop on Windows.
+            if (Platform.isWindows() || Platform.isLinux()) cefSettings.windowless_rendering_enabled = false
         }
         try {
             nativeStartupAttempted = true
