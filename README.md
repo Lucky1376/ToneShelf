@@ -6,7 +6,7 @@
 
 <h1 align="center">ToneShelf</h1>
 <p align="center">A music library and player for Windows, Linux and Android.</p>
-<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Browse releases</a> · <a href="#choose-a-build">Choose a platform</a></p>
+<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Browse releases</a> · <a href="#downloads">Choose a platform</a></p>
 
 ## ToneShelf on desktop
 
@@ -34,6 +34,8 @@
 - **Lyrics in time.** Open embedded lyrics or look for matches online. When word timings are available, words highlight as the track plays. Use synced lyrics in the full player or the compact panel.
 - **Daily Mix and playlists.** Rediscover tracks through Daily Mix or make a playlist with your configured AI provider. Review the selection before saving.
 - **Themes and downloads.** Pick a theme, manage the queue and save music for offline playback where your source supports it.
+
+<a name="downloads"></a>
 
 ## Choose a build
 
