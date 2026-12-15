@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">Ekspor .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Ekspor .tnpl</string>
     <string name="backup_dialog_creating">Creating Backup</string>
     <string name="backup_dialog_restoring">Restoring Backup</string>
     <string name="backup_dialog_supporting_export">Pilih dengan tepat apa yang ingin Anda sertakan dalam paket cadangan.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d entri · Akan menggantikan data saat ini</string>
     <string name="backup_exporting">Mengekspor</string>
     <string name="backup_history_modules_line">%1$d modul · v%2$s · schema v%3$d</string>
-    <string name="backup_how_body">Pilih bagian, ekspor file .pxpl, dan impor nanti. Pemulihan hanya menggantikan bagian yang Anda pilih.</string>
+    <string name="backup_how_body">Pilih bagian, ekspor file .tnpl, dan impor nanti. Pemulihan hanya menggantikan bagian yang Anda pilih.</string>
     <string name="backup_how_title">Cara kerja pencadangan</string>
     <string name="backup_importing">Mengimpor</string>
     <string name="backup_password_confirm_hint">Konfirmasi kata sandi</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">Regenerasi Statistik?</string>
     <string name="dialog_regenerating_palettes_title">Meregenerasi palet album…</string>
     <string name="dialog_reset_lyrics_title">Reset lirik yang diimpor?</string>
-    <string name="import_backup_hint">Pilih file cadangan .pxpl untuk diperiksa. Anda akan memilih bagian mana yang ingin dipulihkan pada langkah berikutnya.</string>
+    <string name="import_backup_hint">Pilih file cadangan .tnpl / .pxpl untuk diperiksa. Anda akan memilih bagian mana yang ingin dipulihkan pada langkah berikutnya.</string>
     <string name="import_backup_toolbar_title">Impor Cadangan</string>
     <string name="import_browse_file">Telusuri file</string>
     <string name="import_inspecting">Memeriksa…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Eksperimen pemuatan UI pemutar dan tombol pengalih.</string>
     <string name="setcat_experimental_title">Eksperimental</string>
     <string name="setcat_experiments">Eksperimen</string>
-    <string name="setcat_export_backup_subtitle">%1$s Membuat file cadangan .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Membuat file cadangan .tnpl.</string>
     <string name="setcat_export_backup_title">Ekspor Cadangan</string>
     <string name="setcat_external_artist_images_subtitle">Izinkan gambar artis yang belum tersedia diambil dari Deezer dan disimpan di cache lokal.</string>
     <string name="setcat_smart_mix_history_title">Riwayat Smart Mix</string>

@@ -218,10 +218,10 @@
     <string name="playback_speed_multiplier_suffix">×</string>
     <string name="setcat_create_backup">Tạo bản sao lưu</string>
     <string name="setcat_export_backup_title">Xuất bản sao lưu</string>
-    <string name="setcat_export_backup_subtitle">%1$s Tạo một tệp sao lưu .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Tạo một tệp sao lưu .tnpl.</string>
     <string name="setcat_restore_backup_section">Khôi phục dữ liệu</string>
     <string name="setcat_import_backup_title">Nhập bản sao lưu</string>
-    <string name="setcat_import_backup_subtitle">Khôi phục dữ liệu từ tệp sao lưu .pxpl đã có</string>
+    <string name="setcat_import_backup_subtitle">Khôi phục dữ liệu từ tệp sao lưu .tnpl / .pxpl đã có</string>
     <string name="setcat_experiments">Thử nghiệm</string>
     <string name="setcat_experimental_title">Cài đặt thử nghiệm</string>
     <string name="setcat_experimental_subtitle">Các tính năng mới đang trong giai đoạn hoàn thiện</string>
@@ -245,7 +245,7 @@
     <string name="backup_how_title">Sao lưu hoạt động thế nào?</string>
     <string name="backup_how_body">Tệp sao lưu chứa danh sách phát, bài hát yêu thích, thống kê và cấu hình của bạn. Tệp nhạc không nằm trong bản sao lưu này.</string>
     <string name="backup_dialog_supporting_export">Chọn chính xác những mục bạn muốn đưa vào gói sao lưu.</string>
-    <string name="backup_confirm_export_pxpl">Xuất tệp sao lưu .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Xuất tệp sao lưu .tnpl</string>
     <string name="backup_sections_selected_format">%1$d / %2$d mục đã chọn</string>
     <string name="backup_transfer_in_progress">Đang xử lý dữ liệu…</string>
     <string name="backup_exporting">Đang xuất bản sao lưu…</string>
@@ -301,7 +301,7 @@
     <string name="import_backup_toolbar_title">Nhập bản sao lưu</string>
     <string name="import_inspecting">Đang kiểm tra tệp…</string>
     <string name="import_browse_file">Chọn tệp sao lưu</string>
-    <string name="import_backup_hint">Hỗ trợ các tệp sao lưu định dạng .pxpl</string>
+    <string name="import_backup_hint">Hỗ trợ các tệp sao lưu định dạng .tnpl / .pxpl</string>
     <string name="import_recent_backups">Bản sao lưu gần đây</string>
     <string name="import_no_recent_title">Không có bản sao lưu gần đây</string>
     <string name="import_no_recent_subtitle">Các bản sao lưu bạn đã tạo hoặc nhập sẽ hiển thị tại đây.</string>

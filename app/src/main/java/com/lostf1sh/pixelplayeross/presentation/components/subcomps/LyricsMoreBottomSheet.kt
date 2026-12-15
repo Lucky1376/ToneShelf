@@ -188,11 +188,11 @@ fun LyricsMoreBottomSheet(
                     )
                 }
 
-                val resetShape = if (lyrics != null) {
-                    RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-                } else {
-                    RoundedCornerShape(24.dp)
-                }
+                val resetTop = if (lyrics != null) 8.dp else 18.dp
+                val resetBottom = if (onClearTrackLyrics != null) 8.dp else 18.dp
+                val resetShape = RoundedCornerShape(
+                    topStart = resetTop, topEnd = resetTop, bottomStart = resetBottom, bottomEnd = resetBottom,
+                )
 
                 ListItem(
                     content = { Text(stringResource(R.string.reset_imported_lyrics)) },
@@ -220,7 +220,8 @@ fun LyricsMoreBottomSheet(
                     ListItem(
                         content = { Text(stringResource(R.string.ts_clear_track)) },
                         leadingContent = { Icon(painterResource(R.drawable.rounded_delete_24), null) },
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
                             .background(itemBackgroundColor)
                             .clickable {
                                 removeAll = true

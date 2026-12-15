@@ -54,7 +54,7 @@
     <string name="toneshelf_backup_progress_preparing_title">Подготовка резервной копии</string>
     <string name="toneshelf_backup_progress_preparing_detail">Собираем выбранные разделы.</string>
     <string name="toneshelf_backup_progress_packaging_title">Упаковка резервной копии</string>
-    <string name="toneshelf_backup_progress_packaging_detail">Создаём архив .pxpl.</string>
+    <string name="toneshelf_backup_progress_packaging_detail">Создаём архив .tnpl.</string>
     <string name="toneshelf_backup_progress_exported_title">Резервная копия готова</string>
     <string name="toneshelf_backup_progress_exported_detail">Резервная копия ToneShelf создана.</string>
     <string name="toneshelf_backup_progress_snapshot_title">Подготовка к восстановлению</string>

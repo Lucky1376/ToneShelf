@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">.pxpl 내보내기</string>
+    <string name="backup_confirm_export_pxpl">.tnpl 내보내기</string>
     <string name="backup_dialog_creating">백업 생성 중</string>
     <string name="backup_dialog_restoring">백업 복구 중</string>
     <string name="backup_dialog_supporting_export">백업 패키지에 포함할 항목을 정확히 선택하세요.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d개 항목 · 현재 데이터를 대체합니다</string>
     <string name="backup_exporting">내보내는 중</string>
     <string name="backup_history_modules_line">모듈 %1$d개 · v%2$s · 스키마 v%3$d</string>
-    <string name="backup_how_body">Choose sections, export a .pxpl file, and import it later. Restore only replaces the sections you select.</string>
+    <string name="backup_how_body">Choose sections, export a .tnpl file, and import it later. Restore only replaces the sections you select.</string>
     <string name="backup_how_title">백업 작동 방식</string>
     <string name="backup_importing">가져오는 중</string>
     <string name="backup_password_confirm_hint">비밀번호 확인</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">통계를 재생성하시겠습니까?</string>
     <string name="dialog_regenerating_palettes_title">앨범 팔레트 재생성 중…</string>
     <string name="dialog_reset_lyrics_title">가져온 가사를 초기화하시겠습니까?</string>
-    <string name="import_backup_hint">검사할 .pxpl 백업 파일을 선택하세요. 다음 단계에서 복구할 섹션을 선택하게 됩니다.</string>
+    <string name="import_backup_hint">검사할 .tnpl / .pxpl 백업 파일을 선택하세요. 다음 단계에서 복구할 섹션을 선택하게 됩니다.</string>
     <string name="import_backup_toolbar_title">백업 가져오기</string>
     <string name="import_browse_file">파일 찾아보기</string>
     <string name="import_inspecting">검사 중…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">플레이어 UI 로딩 실험 및 토글.</string>
     <string name="setcat_experimental_title">실험적 기능</string>
     <string name="setcat_experiments">실험실</string>
-    <string name="setcat_export_backup_subtitle">%1$s .pxpl 백업 파일을 생성합니다.</string>
+    <string name="setcat_export_backup_subtitle">%1$s .tnpl 백업 파일을 생성합니다.</string>
     <string name="setcat_export_backup_title">백업 내보내기</string>
     <string name="setcat_external_artist_images_subtitle">없는 아티스트 이미지를 Deezer에서 가져와 로컬에 캐시하도록 허용합니다.</string>
     <string name="setcat_smart_mix_history_title">Smart Mix 기록</string>

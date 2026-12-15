@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">Экспорт .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Экспорт .tnpl</string>
     <string name="backup_dialog_creating">Создание резервной копии</string>
     <string name="backup_dialog_restoring">Восстановление резервной копии</string>
     <string name="backup_dialog_supporting_export">Выберите, какие данные нужно включить в резервную копию.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d записей · Текущие данные будут заменены</string>
     <string name="backup_exporting">Экспорт</string>
     <string name="backup_history_modules_line">%1$d модулей · v%2$s · схема v%3$d</string>
-    <string name="backup_how_body">Выберите разделы, экспортируйте файл .pxpl и при необходимости импортируйте его позже. При восстановлении будут заменены только выбранные разделы.</string>
+    <string name="backup_how_body">Выберите разделы, экспортируйте файл .tnpl и при необходимости импортируйте его позже. При восстановлении будут заменены только выбранные разделы.</string>
     <string name="backup_how_title">Как работает резервное копирование</string>
     <string name="backup_importing">Импорт</string>
     <string name="backup_password_confirm_hint">Подтвердите пароль</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">Пересоздать статистику?</string>
     <string name="dialog_regenerating_palettes_title">Пересоздание палитр альбомов…</string>
     <string name="dialog_reset_lyrics_title">Сбросить импортированные тексты?</string>
-    <string name="import_backup_hint">Выберите файл резервной копии .pxpl для проверки. На следующем шаге вы сможете выбрать разделы для восстановления.</string>
+    <string name="import_backup_hint">Выберите файл резервной копии .tnpl / .pxpl для проверки. На следующем шаге вы сможете выбрать разделы для восстановления.</string>
     <string name="import_backup_toolbar_title">Импорт резервной копии</string>
     <string name="import_browse_file">Выбрать файл</string>
     <string name="import_inspecting">Проверка…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Эксперименты и переключатели загрузки интерфейса плеера.</string>
     <string name="setcat_experimental_title">Экспериментальные функции</string>
     <string name="setcat_experiments">Эксперименты</string>
-    <string name="setcat_export_backup_subtitle">%1$s Создаёт файл резервной копии .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Создаёт файл резервной копии .tnpl.</string>
     <string name="setcat_export_backup_title">Экспорт резервной копии</string>
     <string name="setcat_external_artist_images_subtitle">Разрешить загрузку недостающих изображений исполнителей из Deezer и их кэширование локально.</string>
     <string name="setcat_smart_mix_history_title">История Smart Mix</string>
