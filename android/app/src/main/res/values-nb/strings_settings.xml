@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">Eksporter .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Eksporter .tnpl</string>
     <string name="backup_dialog_creating">Oppretter sikkerhetskopi</string>
     <string name="backup_dialog_restoring">Gjenoppretter sikkerhetskopi</string>
     <string name="backup_dialog_supporting_export">Velg nøyaktig hva du vil inkludere i sikkerhetskopien.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d oppføringer · Vil erstatte gjeldende data</string>
     <string name="backup_exporting">Eksporterer</string>
     <string name="backup_history_modules_line">%1$d moduler · v%2$s · skjema v%3$d</string>
-    <string name="backup_how_body">Velg seksjoner, eksporter en .pxpl-fil, og importer den senere. Gjenoppretting erstatter bare de valgte seksjonene.</string>
+    <string name="backup_how_body">Velg seksjoner, eksporter en .tnpl-fil, og importer den senere. Gjenoppretting erstatter bare de valgte seksjonene.</string>
     <string name="backup_how_title">Hvordan sikkerhetskopi fungerer</string>
     <string name="backup_importing">Importerer</string>
     <string name="backup_password_confirm_hint">Bekreft passord</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">Regenerer statistikk?</string>
     <string name="dialog_regenerating_palettes_title">Regenererer album-paletter…</string>
     <string name="dialog_reset_lyrics_title">Nullstill importerte sangtekster?</string>
-    <string name="import_backup_hint">Velg en .pxpl-fil for inspeksjon. Du velger hvilke seksjoner som skal gjenopprettes i neste trinn.</string>
+    <string name="import_backup_hint">Velg en .tnpl / .pxpl-fil for inspeksjon. Du velger hvilke seksjoner som skal gjenopprettes i neste trinn.</string>
     <string name="import_backup_toolbar_title">Importer sikkerhetskopi</string>
     <string name="import_browse_file">Bla etter fil</string>
     <string name="import_inspecting">Inspiserer…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Eksperimenter med innlasting av spiller-UI.</string>
     <string name="setcat_experimental_title">Eksperimentelt</string>
     <string name="setcat_experiments">Eksperimenter</string>
-    <string name="setcat_export_backup_subtitle">%1$s Oppretter en .pxpl-fil.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Oppretter en .tnpl-fil.</string>
     <string name="setcat_export_backup_title">Eksporter sikkerhetskopi</string>
     <string name="setcat_external_artist_images_subtitle">Tillat at manglende artistbilder hentes fra Deezer og lagres lokalt i cachen.</string>
     <string name="setcat_smart_mix_history_title">Smart Mix-historikk</string>

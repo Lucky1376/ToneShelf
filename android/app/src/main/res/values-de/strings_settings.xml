@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">.pxpl exportieren</string>
+    <string name="backup_confirm_export_pxpl">.tnpl exportieren</string>
     <string name="backup_dialog_creating">Backup wird erstellt</string>
     <string name="backup_dialog_restoring">Backup wird wiederhergestellt</string>
     <string name="backup_dialog_supporting_export">Wähle genau aus, was du in das Backup-Paket aufnehmen möchtest.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d Einträge · aktuelle Daten werden ersetzt</string>
     <string name="backup_exporting">Wird exportiert</string>
     <string name="backup_history_modules_line">%1$d Module · v%2$s · Schema v%3$d</string>
-    <string name="backup_how_body">Bereiche auswählen, als .pxpl exportieren und später importieren. Nur die gewählten Bereiche werden überschrieben.</string>
+    <string name="backup_how_body">Bereiche auswählen, als .tnpl exportieren und später importieren. Nur die gewählten Bereiche werden überschrieben.</string>
     <string name="backup_how_title">So funktioniert Backup</string>
     <string name="backup_importing">Wird importiert</string>
     <string name="backup_password_confirm_hint">Passwort bestätigen</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">Statistiken neu generieren?</string>
     <string name="dialog_regenerating_palettes_title">Album-Paletten werden neu generiert…</string>
     <string name="dialog_reset_lyrics_title">Importierte Lyrics zurücksetzen?</string>
-    <string name="import_backup_hint">Wähle eine .pxpl-Backup-Datei aus, um sie zu überprüfen. Im nächsten Schritt wählst du aus, welche Bereiche wiederhergestellt werden sollen.</string>
+    <string name="import_backup_hint">Wähle eine .tnpl / .pxpl-Backup-Datei aus, um sie zu überprüfen. Im nächsten Schritt wählst du aus, welche Bereiche wiederhergestellt werden sollen.</string>
     <string name="import_backup_toolbar_title">Backup importieren</string>
     <string name="import_browse_file">Datei suchen</string>
     <string name="import_inspecting">Backup wird geprüft</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Player-UI-Experimente und Debug-Schalter.</string>
     <string name="setcat_experimental_title">Experimentell</string>
     <string name="setcat_experiments">Experimente</string>
-    <string name="setcat_export_backup_subtitle">%1$s Speichert alles in einer .pxpl-Datei.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Speichert alles in einer .tnpl-Datei.</string>
     <string name="setcat_export_backup_title">Backup exportieren</string>
     <string name="setcat_external_artist_images_subtitle">Erlaubt, fehlende Künstlerbilder von Deezer zu laden und lokal zwischenzuspeichern.</string>
     <string name="setcat_smart_mix_history_title">Smart-Mix-Verlauf</string>

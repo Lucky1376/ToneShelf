@@ -59,7 +59,7 @@ class BackupManager @Inject constructor(
         get() = File(context.cacheDir, "backup_dec").apply { mkdirs() }
 
     /**
-     * Exports selected modules to a .pxpl file at the given URI. With a
+     * Exports selected modules to a .tnpl file at the given URI. With a
      * [passphrase], the archive body is AES-256-GCM encrypted (see BackupCrypto).
      */
     suspend fun export(
@@ -229,7 +229,7 @@ class BackupManager @Inject constructor(
                 backupHistoryRepository.addEntry(
                     BackupHistoryEntry(
                         uri = uri.toString(),
-                        displayName = docFile?.name ?: "backup.pxpl",
+                        displayName = docFile?.name ?: "backup.tnpl",
                         createdAt = plan.manifest.createdAt,
                         schemaVersion = plan.manifest.schemaVersion,
                         modules = plan.manifest.modules.keys,

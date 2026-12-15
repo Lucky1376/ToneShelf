@@ -54,7 +54,7 @@
     <string name="toneshelf_backup_progress_preparing_title">Preparing backup</string>
     <string name="toneshelf_backup_progress_preparing_detail">Building your selected backup sections.</string>
     <string name="toneshelf_backup_progress_packaging_title">Packaging backup</string>
-    <string name="toneshelf_backup_progress_packaging_detail">Creating .pxpl archive.</string>
+    <string name="toneshelf_backup_progress_packaging_detail">Creating .tnpl archive.</string>
     <string name="toneshelf_backup_progress_exported_title">Backup complete</string>
     <string name="toneshelf_backup_progress_exported_detail">Your ToneShelf backup was created successfully.</string>
     <string name="toneshelf_backup_progress_snapshot_title">Creating safety snapshots</string>

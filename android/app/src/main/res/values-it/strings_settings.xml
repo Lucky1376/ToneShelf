@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">Esporta .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Esporta .tnpl</string>
     <string name="backup_dialog_creating">Creazione backup</string>
     <string name="backup_dialog_restoring">Ripristino backup</string>
     <string name="backup_dialog_supporting_export">Scegli esattamente cosa vuoi includere nel pacchetto di backup.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d voci · Sostituirà i dati attuali</string>
     <string name="backup_exporting">Esportazione</string>
     <string name="backup_history_modules_line">%1$d moduli · v%2$s · schema v%3$d</string>
-    <string name="backup_how_body">Scegli le sezioni, esporta un file .pxpl e importalo in seguito. Il ripristino sostituisce solo le sezioni che selezioni.</string>
+    <string name="backup_how_body">Scegli le sezioni, esporta un file .tnpl e importalo in seguito. Il ripristino sostituisce solo le sezioni che selezioni.</string>
     <string name="backup_how_title">Come funziona il backup</string>
     <string name="backup_importing">Importazione</string>
     <string name="backup_password_confirm_hint">Conferma password</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">Rigenerare statistiche?</string>
     <string name="dialog_regenerating_palettes_title">Rigenerazione palette album…</string>
     <string name="dialog_reset_lyrics_title">Reimpostare testi importati?</string>
-    <string name="import_backup_hint">Seleziona un file .pxpl da ispezionare. Sceglierai quali sezioni ripristinare nel passaggio successivo.</string>
+    <string name="import_backup_hint">Seleziona un file .tnpl / .pxpl da ispezionare. Sceglierai quali sezioni ripristinare nel passaggio successivo.</string>
     <string name="import_backup_toolbar_title">Importa backup</string>
     <string name="import_browse_file">Sfoglia file</string>
     <string name="import_inspecting">Ispezione…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Esperimenti caricamento PlayerUI e toggle.</string>
     <string name="setcat_experimental_title">Sperimentale</string>
     <string name="setcat_experiments">Esperimenti</string>
-    <string name="setcat_export_backup_subtitle">%1$s Crea un file di backup .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Crea un file di backup .tnpl.</string>
     <string name="setcat_export_backup_title">Esporta backup</string>
     <string name="setcat_external_artist_images_subtitle">Consenti il recupero da Deezer delle immagini artista mancanti e il loro salvataggio nella cache locale.</string>
     <string name="setcat_smart_mix_history_title">Cronologia Smart Mix</string>

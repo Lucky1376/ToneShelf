@@ -219,7 +219,7 @@
     <string name="playback_speed_custom_error">Zadejte rychlost od %1$s× do %2$s×</string>
     <string name="setcat_create_backup">Vytvořit zálohu</string>
     <string name="setcat_export_backup_title">Exportovat zálohu</string>
-    <string name="setcat_export_backup_subtitle">%1$s Vytvoří soubor zálohy .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Vytvoří soubor zálohy .tnpl.</string>
     <string name="setcat_restore_backup_section">Obnovení zálohy</string>
     <string name="setcat_import_backup_title">Importovat zálohu</string>
     <string name="setcat_import_backup_subtitle">Vyhledejte soubor nebo vyberte z nedávných záloh. Vybrané položky ze zálohy nahradí aktuální data.</string>
@@ -244,9 +244,9 @@
     <string name="backup_summary_all">Jsou vybrány všechny sekce.</string>
     <string name="backup_summary_partial">Vybráno sekcí: %1$d z %2$d.</string>
     <string name="backup_how_title">Jak funguje zálohování</string>
-    <string name="backup_how_body">Vyberte sekce, exportujte soubor .pxpl a později ho importujte. Při obnovení se nahradí jen vybrané sekce.</string>
+    <string name="backup_how_body">Vyberte sekce, exportujte soubor .tnpl a později ho importujte. Při obnovení se nahradí jen vybrané sekce.</string>
     <string name="backup_dialog_supporting_export">Vyberte, co přesně chcete zahrnout do zálohy.</string>
-    <string name="backup_confirm_export_pxpl">Exportovat .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Exportovat .tnpl</string>
     <string name="backup_sections_selected_format">Vybráno sekcí: %1$d z %2$d</string>
     <string name="backup_transfer_in_progress">Probíhá přenos…</string>
     <string name="backup_exporting">Exportování</string>
@@ -302,7 +302,7 @@
     <string name="import_backup_toolbar_title">Importovat zálohu</string>
     <string name="import_inspecting">Kontrola…</string>
     <string name="import_browse_file">Vyhledat soubor</string>
-    <string name="import_backup_hint">Vyberte soubor zálohy .pxpl ke kontrole. V dalším kroku vyberete, které sekce chcete obnovit.</string>
+    <string name="import_backup_hint">Vyberte soubor zálohy .tnpl / .pxpl ke kontrole. V dalším kroku vyberete, které sekce chcete obnovit.</string>
     <string name="import_recent_backups">Nedávné zálohy</string>
     <string name="import_no_recent_title">Žádné nedávné zálohy</string>
     <string name="import_no_recent_subtitle">Dříve importované zálohy se zobrazí tady.</string>

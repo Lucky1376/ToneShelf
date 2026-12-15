@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="backup_confirm_export_pxpl">Exportar .pxpl</string>
+    <string name="backup_confirm_export_pxpl">Exportar .tnpl</string>
     <string name="backup_dialog_creating">Creando copia de seguridad</string>
     <string name="backup_dialog_restoring">Restaurando copia de seguridad</string>
     <string name="backup_dialog_supporting_export">Elige exactamente qué deseas incluir en el paquete de copia de seguridad.</string>
@@ -11,7 +11,7 @@
     <string name="backup_entries_will_replace">%1$d entradas · Reemplazarán los datos actuales</string>
     <string name="backup_exporting">Exportando</string>
     <string name="backup_history_modules_line">%1$d módulos · v%2$s · esquema v%3$d</string>
-    <string name="backup_how_body">Elige secciones, exporta un archivo .pxpl e impórtalo más tarde. La restauración solo reemplaza las secciones que selecciones.</string>
+    <string name="backup_how_body">Elige secciones, exporta un archivo .tnpl e impórtalo más tarde. La restauración solo reemplaza las secciones que selecciones.</string>
     <string name="backup_how_title">Cómo funciona la copia</string>
     <string name="backup_importing">Importando</string>
     <string name="backup_password_confirm_hint">Confirmar contraseña</string>
@@ -49,7 +49,7 @@
     <string name="dialog_regenerate_stats_title">¿Regenerar estadísticas?</string>
     <string name="dialog_regenerating_palettes_title">Regenerando paletas de álbum…</string>
     <string name="dialog_reset_lyrics_title">¿Restablecer letras importadas?</string>
-    <string name="import_backup_hint">Selecciona un archivo de copia de seguridad .pxpl para inspeccionarlo. Elegirás qué secciones restaurar en el siguiente paso.</string>
+    <string name="import_backup_hint">Selecciona un archivo de copia de seguridad .tnpl / .pxpl para inspeccionarlo. Elegirás qué secciones restaurar en el siguiente paso.</string>
     <string name="import_backup_toolbar_title">Importar copia</string>
     <string name="import_browse_file">Buscar archivo</string>
     <string name="import_inspecting">Inspeccionando…</string>
@@ -116,7 +116,7 @@
     <string name="setcat_experimental_subtitle">Experimentos y opciones de carga de la interfaz del reproductor.</string>
     <string name="setcat_experimental_title">Experimental</string>
     <string name="setcat_experiments">Experimentos</string>
-    <string name="setcat_export_backup_subtitle">%1$s Crea un archivo de copia de seguridad .pxpl.</string>
+    <string name="setcat_export_backup_subtitle">%1$s Crea un archivo de copia de seguridad .tnpl.</string>
     <string name="setcat_export_backup_title">Exportar copia</string>
     <string name="setcat_external_artist_images_subtitle">Permitir que las imágenes de artista que falten se obtengan de Deezer y se guarden en la caché local.</string>
     <string name="setcat_external_artist_images_title">Imágenes de artista desde Deezer</string>
