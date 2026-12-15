@@ -120,6 +120,7 @@ import com.lostf1sh.pixelplayeross.presentation.components.PlainLyricsLine
 import com.lostf1sh.pixelplayeross.presentation.components.SyncedLyricsList
 import com.lostf1sh.pixelplayeross.presentation.components.lyricsSheetColors
 import com.lostf1sh.pixelplayeross.presentation.components.resolveCurrentLineIndex
+import com.lostf1sh.pixelplayeross.presentation.components.timedLyricsWithInstrumentalRows
 import com.lostf1sh.pixelplayeross.presentation.components.resolveSeekPositionMs
 import com.lostf1sh.pixelplayeross.presentation.components.romanizePlainLyrics
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.LyricsMoreBottomSheet
@@ -172,6 +173,11 @@ fun EmbeddedLyricsPane(
     val lyrics: Lyrics? = stablePlayerState.lyrics
     val isPlaying = stablePlayerState.isPlaying
 
+    val songDuration = stablePlayerState.currentSong?.duration ?: 0L
+    val timedLines = remember(lyrics?.synced, lyricsSyncOffset, songDuration) {
+        timedLyricsWithInstrumentalRows(lyrics?.synced.orEmpty(), lyricsSyncOffset.toLong(), songDuration)
+            .toImmutableList()
+    }
     val hasSyncedLyrics = lyrics?.synced?.isNotEmpty() == true
     val hasPlainLyrics = lyrics?.plain?.isNotEmpty() == true
     val hasAnyLyrics = hasSyncedLyrics || hasPlainLyrics
@@ -335,9 +341,9 @@ fun EmbeddedLyricsPane(
         }
     }
 
-    val currentLineIndex = remember(lyrics, playbackPositionFlow, lyricsSyncOffset) {
+    val currentLineIndex = remember(timedLines, playbackPositionFlow, lyricsSyncOffset) {
         resolveCurrentLineIndex(
-            lines = lyrics?.synced.orEmpty(),
+            lines = timedLines,
             position = (playbackPositionFlow.value + lyricsSyncOffset).coerceAtLeast(0L)
         ).coerceAtLeast(0)
     }
@@ -612,14 +618,13 @@ fun EmbeddedLyricsPane(
                             label = "lyricsModeSwitch"
                         ) { isSyncedMode ->
                             if (isSyncedMode) {
-                                lyrics?.synced?.let { synced: List<SyncedLine> ->
-                                    val syncedLines: ImmutableList<SyncedLine> = remember(synced) { synced.toImmutableList() }
+                                if (timedLines.isNotEmpty()) {
                                     SyncedLyricsList(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(horizontal = 20.dp),
                                         contentPadding = PaddingValues(top = 28.dp, bottom = 48.dp),
-                                        lines = syncedLines,
+                                        lines = timedLines,
                                         listState = syncedListState,
                                         playbackPositionFlow = playbackPositionFlow,
                                         isPlaying = isPlaying,

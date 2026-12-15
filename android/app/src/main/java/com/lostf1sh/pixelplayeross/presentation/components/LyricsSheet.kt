@@ -745,9 +745,14 @@ fun LyricsSheet(
                     resetImmersiveTimer()
                 }
         ) {
-            val initialSyncedLineIndex = remember(lyrics, playbackPositionFlow, lyricsSyncOffset) {
+            val songDuration = currentSong?.duration ?: 0L
+            val timedLines = remember(lyrics?.synced, lyricsSyncOffset, songDuration) {
+                timedLyricsWithInstrumentalRows(lyrics?.synced.orEmpty(), lyricsSyncOffset.toLong(), songDuration)
+                    .toImmutableList()
+            }
+            val initialSyncedLineIndex = remember(timedLines, playbackPositionFlow, lyricsSyncOffset) {
                 resolveCurrentLineIndex(
-                    lines = lyrics?.synced.orEmpty(),
+                    lines = timedLines,
                     position = (playbackPositionFlow.value + lyricsSyncOffset).coerceAtLeast(0L)
                 ).coerceAtLeast(0)
             }
@@ -832,14 +837,13 @@ fun LyricsSheet(
                     }
 
                     true -> {
-                        lyrics?.synced?.let { synced ->
-                            val syncedLines = remember(synced) { synced.toImmutableList() }
+                        if (timedLines.isNotEmpty()) {
                             SyncedLyricsList(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 24.dp),
                                 contentPadding = PaddingValues(top = 130.dp, bottom = 100.dp),
-                                lines = syncedLines,
+                                lines = timedLines,
                                 listState = syncedListState,
                                 playbackPositionFlow = playbackPositionFlow,
                                 isPlaying = isPlaying,
@@ -1313,6 +1317,9 @@ fun SyncedLyricsList(
     val density = LocalDensity.current
     // Kept as State and read only in effects, derived state and draw blocks: playback never
     // recomposes the list or its lines, only a line change or a new word being sung does.
+    val shiftedPlaybackFlow = remember(playbackPositionFlow, lyricsSyncOffset) {
+        playbackPositionFlow.map { (it + lyricsSyncOffset).coerceAtLeast(0L) }
+    }
     val sampledPlaybackPosition = playbackPositionFlow.collectAsStateWithLifecycle()
     val hasWordTimings = remember(lines) {
         lines.any { !it.words.isNullOrEmpty() || !it.background?.words.isNullOrEmpty() }
@@ -1505,15 +1512,18 @@ fun SyncedLyricsList(
                             onClick = { onLineClick(line) }
                         )
                     } else {
-                        BubblesLine(
-                            positionFlow = playbackPositionFlow,
-                            time = line.time,
-                            color = LocalContentColor.current.copy(alpha = 0.6f),
-                            nextTime = lineEndTimeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                            modifier = parallaxModifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                        )
+                        Box(
+                            modifier = parallaxModifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BubblesLine(
+                                positionFlow = shiftedPlaybackFlow,
+                                time = line.time,
+                                color = LocalContentColor.current,
+                                nextTime = lineEndTimeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                                animate = isPlaying && ValueAnimator.areAnimatorsEnabled(),
+                            )
+                        }
                     }
                 }
                 footer()

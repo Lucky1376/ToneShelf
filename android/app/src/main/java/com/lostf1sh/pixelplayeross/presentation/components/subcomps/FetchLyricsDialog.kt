@@ -1,9 +1,5 @@
 package com.lostf1sh.pixelplayeross.presentation.components.subcomps
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +31,6 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +59,6 @@ import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.repository.LyricsSearchResult
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.LyricsSearchUiState
 import com.lostf1sh.pixelplayeross.utils.shapes.RoundedStarShape
-import kotlinx.collections.immutable.ImmutableList
 
 @Composable
 fun FetchLyricsDialog(
@@ -101,60 +95,48 @@ fun FetchLyricsDialog(
                 modifier = Modifier.padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AnimatedContent(
-                    targetState = uiState,
-                    contentKey = { it::class },
-                    label = "lyricsSearchStage"
-                ) { stage ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        when (stage) {
-                            is LyricsSearchUiState.Success -> Unit
-                            LyricsSearchUiState.Idle -> {
-                                Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    IdleContent(
-                                        currentSong = currentSong,
-                                        forcePickResults = forcePickResults,
-                                        onToggleForcePickResults = {
-                                            forcePickResults = it
-                                            preferences.edit().putBoolean("pick_results", it).apply()
-                                        },
-                                        writeToFile = writeToFile,
-                                        onToggleWrite = if (local) { checked -> writeToFile = checked } else null,
-                                        onSearch = { onConfirm(forcePickResults, writeToFile) },
-                                        onImport = { onImport(writeToFile) },
-                                        onCancel = onDismiss
-                                    )
-                                }
-                            }
-                            LyricsSearchUiState.Loading -> {
-                                LoadingContent()
-                            }
-                            is LyricsSearchUiState.PickResult -> {
-                                PickResultContent(
-                                    results = stage.results,
-                                    isSearching = stage.isSearching,
-                                    onPickResult = { onPickResult(it, writeToFile) },
-                                    onCancel = onDismiss
-                                )
-                            }
-                            is LyricsSearchUiState.NotFound -> {
-                                NotFoundContent(
-                                    message = stage.message,
-                                    initialTitle = currentSong?.title.orEmpty(),
-                                    initialArtist = currentSong?.displayArtist,
-                                    onManualSearch = { title, artist ->
-                                        onManualSearch(title, artist)
-                                    },
-                                    onCancel = onDismiss
-                                )
-                            }
-                            is LyricsSearchUiState.Error -> {
-                                ErrorContent(
-                                    message = stage.message,
-                                    onDismiss = onDismiss
-                                )
-                            }
+                when (uiState) {
+                    is LyricsSearchUiState.Success -> Unit
+                    LyricsSearchUiState.Idle -> {
+                        Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                            IdleContent(
+                                currentSong = currentSong,
+                                forcePickResults = forcePickResults,
+                                onToggleForcePickResults = {
+                                    forcePickResults = it
+                                    preferences.edit().putBoolean("pick_results", it).apply()
+                                },
+                                writeToFile = writeToFile,
+                                onToggleWrite = if (local) { checked -> writeToFile = checked } else null,
+                                onSearch = { onConfirm(forcePickResults, writeToFile) },
+                                onImport = { onImport(writeToFile) },
+                                onCancel = onDismiss
+                            )
                         }
+                    }
+                    LyricsSearchUiState.Loading, is LyricsSearchUiState.PickResult -> {
+                        PickResultContent(
+                            matches = uiState as? LyricsSearchUiState.PickResult,
+                            onPickResult = { onPickResult(it, writeToFile) },
+                            onCancel = onDismiss
+                        )
+                    }
+                    is LyricsSearchUiState.NotFound -> {
+                        NotFoundContent(
+                            message = uiState.message,
+                            initialTitle = currentSong?.title.orEmpty(),
+                            initialArtist = currentSong?.displayArtist,
+                            onManualSearch = { title, artist ->
+                                onManualSearch(title, artist)
+                            },
+                            onCancel = onDismiss
+                        )
+                    }
+                    is LyricsSearchUiState.Error -> {
+                        ErrorContent(
+                            message = uiState.message,
+                            onDismiss = onDismiss
+                        )
                     }
                 }
             }
@@ -242,7 +224,7 @@ private fun IdleContent(
             subtitle = stringResource(R.string.ts_keep_app).takeUnless { writeToFile }.orEmpty(),
             checked = writeToFile,
             onCheckedChange = onToggleWrite,
-            modifier = Modifier.animateContentSize(tween(270)).clickable { onToggleWrite(!writeToFile) }
+            modifier = Modifier.clickable { onToggleWrite(!writeToFile) }
         )
     } else {
         Text(stringResource(R.string.ts_keep_app), style = MaterialTheme.typography.bodyMedium)
@@ -288,42 +270,25 @@ private fun IdleContent(
 }
 
 @Composable
-private fun LoadingContent() {
-    Column(
-        modifier = Modifier.padding(vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        CircularWavyProgressIndicator(
-            modifier = Modifier.size(56.dp)
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Text(
-            text = stringResource(R.string.searching_lyrics),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
 private fun PickResultContent(
-    results: ImmutableList<LyricsSearchResult>,
-    isSearching: Boolean,
+    matches: LyricsSearchUiState.PickResult?,
     onPickResult: (LyricsSearchResult) -> Unit,
     onCancel: () -> Unit
 ) {
+    val results = matches?.results.orEmpty()
     Column(Modifier.fillMaxWidth().height(430.dp)) {
         Text(
-            text = stringResource(R.string.found_n_matches_format).format(results.size),
+            text = if (matches == null) stringResource(R.string.searching_lyrics)
+                else stringResource(R.string.found_n_matches_format).format(results.size),
             style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
 
         Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.animation.AnimatedVisibility(visible = isSearching) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
+            if (matches?.isSearching != false) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
 
         LazyColumn(
@@ -332,9 +297,7 @@ private fun PickResultContent(
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
             items(results, key = { "${it.provider.name}:${it.record.id}:${it.rawLyrics.hashCode()}" }) { result ->
-                Box(Modifier.animateItem()) {
-                    ResultItemCard(result = result, onClick = { onPickResult(result) })
-                }
+                ResultItemCard(result = result, onClick = { onPickResult(result) })
             }
 
         }
