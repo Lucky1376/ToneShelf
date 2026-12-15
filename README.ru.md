@@ -1,70 +1,58 @@
 **Русский** · [English](README.md)
 
 <p align="center">
-  <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf">
+  <img src="docs/toneshelf-hero.svg" width="920" alt="Баннер ToneShelf">
 </p>
 
-<!-- badges:top -->
+<h1 align="center">ToneShelf</h1>
+<p align="center">Музыкальная медиатека и плеер для Windows, Linux и Android.</p>
+<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Открыть релизы</a> · <a href="#как-выбрать-сборку">Выбрать платформу</a></p>
+
+## ToneShelf на компьютере
+
+<table>
+  <tr><th>Windows</th><th>Linux</th></tr>
+  <tr>
+    <td><img src="docs/toneshelf-preview.webp" width="530" alt="Главная ToneShelf и плеер на Windows"></td>
+    <td><img src="docs/toneshelf-linux.webp" width="530" alt="Главная ToneShelf с альбомами на Linux"></td>
+  </tr>
+</table>
+
+## ToneShelf на Android
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.4.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 0.4.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 35"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
-  <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
+  <img src="android/assets/toneshelf-icon.webp" width="82" alt="Значок приложения ToneShelf">
 </p>
-
-<!-- /badges:top -->
-
-# ToneShelf
-
-Плеер для своей музыкальной коллекции. Слушайте файлы, подключайте медиасервер и следите за текстом в такт песне. ToneShelf объединяет Windows, Linux и Android в одном проекте с интерфейсом Material 3 Expressive.
-
-[Релизы](https://github.com/Lucky1376/ToneShelf/releases) · [Руководство для Android](android/README.md)
-
-## Выберите платформу
-
-| Платформа | Сборки | Исходники |
-| --- | --- | --- |
-| Windows | x64, установщик и переносимый ZIP | [Desktop](desktop/) |
-| Linux | DEB, RPM, AppImage и переносимый ZIP для amd64 и arm64 | [Desktop](desktop/) |
-| Android | APK для ARM64 и 32-битного ARM, Android 11 и новее. Версия в разработке | [Android](android/) |
-
-Доступные сборки опубликованы на странице релизов. Выберите файл для своей платформы и архитектуры. Если к релизу приложен `SHA256SUMS`, по нему можно сверить контрольную сумму.
-
-![ToneShelf на Linux с миксом дня и альбомами](docs/toneshelf-linux.webp)
+<p align="center">
+  <img src="docs/screenshots/android-home.webp" width="225" alt="Микс дня и мини-плеер ToneShelf на Android">
+  <img src="docs/screenshots/android-ai-playlist.webp" width="225" alt="Создание плейлиста с ИИ в ToneShelf на Android">
+</p>
 
 ## Возможности
 
-- Слушайте локальную музыку и подключайте Navidrome, Subsonic или Jellyfin. Открывайте альбомы, исполнителей, жанры и плейлисты из медиатеки.
-- Следите за синхронизированным текстом. Если у источника есть отметки времени по словам, они подсвечиваются по ходу песни. Тексты можно искать, импортировать или записывать в совместимые аудиофайлы.
-- Слушайте микс дня и составляйте плейлисты через настроенного ИИ-провайдера. Перед сохранением можно посмотреть подборку.
-- Настраивайте онлайн-сервисы, загрузки и источники обложек. Возможности конкретной версии, установка APK и резервные копии описаны в [руководстве Android](android/README.md).
+- **Своя медиатека.** Собирайте локальные файлы, сортируйте музыку по альбомам, исполнителям и жанрам. Подключайте Navidrome, Subsonic или Jellyfin, чтобы слушать коллекцию с сервера.
+- **Тексты в такт.** Открывайте встроенные тексты или ищите совпадения онлайн. При наличии пословных таймингов слова подсвечиваются по ходу песни. Синхронизированный текст доступен в полном плеере и компактной панели.
+- **Микс дня и плейлисты.** Возвращайтесь к знакомым трекам с миксом дня или составьте плейлист с ИИ через настроенного провайдера. Проверьте подборку перед сохранением.
+- **Оформление и загрузки.** Подберите тему, настройте очередь и сохраняйте музыку для офлайн-прослушивания там, где это поддерживает выбранный источник.
 
-## Доступные загрузки
+## Как выбрать сборку
 
-<!-- badges:packages -->
-
-| Пакет | Где скачать |
+| Платформа | Что выбрать |
 | --- | --- |
-| Windows и Linux | [Релизы ToneShelf](https://github.com/Lucky1376/ToneShelf/releases) |
+| Windows | Для x64 доступен установщик или переносимый ZIP. |
+| Linux | Выберите amd64 или arm64. Подойдут DEB, RPM, AppImage или переносимый ZIP для вашего дистрибутива. |
+| Android | Нужен Android 11 или новее. Для современных телефонов обычно подходит APK arm64-v8a. Android пока в предрелизной разработке. |
 
-<!-- /badges:packages -->
+Доступные сборки и контрольные суммы указаны на странице каждого опубликованного релиза. [Релизы ToneShelf](https://github.com/Lucky1376/ToneShelf/releases)
 
-## Сборка
+## Авторы, лицензия и исходники
 
-Установите JDK 21. Из корня репозитория запустите настольное приложение или тесты.
+**rizza** ведёт Windows и Android. **velarance** ведёт Linux. В основе проекта PixelPlayerOSS, который поддерживает lostf1sh. Оригинальный знак PixelPlayerOSS разработал Aureal. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
 
-```bash
-./gradlew -p desktop test
-./gradlew -p desktop run
-```
+ToneShelf распространяется по GPL-3.0-or-later. [Лицензия](LICENSE) · [Документация источников](docs/sources.md)
 
-На Windows используется `gradlew.bat`. Для Linux зависимости пакетов и хранилища паролей зависят от дистрибутива. Форматы пакетов и команды сборки описаны в [workflow для настольных версий](.github/workflows/desktop-build.yml).
+Руководства для разработчиков находятся в платформенных ветках.
 
-Android собирается из каталога `android/` с Android SDK Platform 17. Настройка SDK, архитектуры APK и выпуск обновления описаны в [инструкции Android](android/docs/toneshelf-android-release.md).
-
-## Авторы и лицензия
-
-**rizza** ведёт Windows и Android, **velarance** ведёт Linux. ToneShelf основан на [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS), который поддерживает lostf1sh. Оригинальный знак PixelPlayerOSS разработал Aureal.
-
-ToneShelf распространяется по [GPL-3.0-or-later](LICENSE). Лицензии сторонних компонентов доступны для [Windows и Linux](desktop/THIRD_PARTY_NOTICES.md) и [Android](android/THIRD_PARTY_NOTICES.md).
+- [Windows · `windows-v0.5.0`](https://github.com/Lucky1376/ToneShelf/tree/windows-v0.5.0)
+- [Linux · `linux-v0.5.0`](https://github.com/Lucky1376/ToneShelf/tree/linux-v0.5.0)
+- [Android · `android-1.0.0`](android/README.md) — копия руководства из локальной Android-ветки.
