@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
+import com.lostf1sh.pixelplayeross.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinRepository
@@ -81,11 +82,16 @@ data class AccountsUiState(
 
 @HiltViewModel
 class AccountsViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val navidromeRepository: NavidromeRepository,
     private val jellyfinRepository: JellyfinRepository,
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch { navidromeRepository.refreshServiceName() }
+    }
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
 
@@ -173,8 +179,9 @@ class AccountsViewModel @Inject constructor(
             )
         ) { it.toList() },
         listenBrainzStateFlow,
-        loggingOutServices
-    ) { states, listenBrainz, activeLogouts ->
+        loggingOutServices,
+        navidromeRepository.serviceName
+    ) { states, listenBrainz, activeLogouts, serviceName ->
         val (navidromeConnected, navidromePlaylistCount) = states[0]
         val (jellyfinConnected, jellyfinPlaylistCount) = states[1]
 
@@ -183,14 +190,12 @@ class AccountsViewModel @Inject constructor(
                 add(
                     ExternalAccountUiModel(
                         service = ExternalServiceAccount.NAVIDROME,
-                        title = "Subsonic",
+                        title = serviceName,
                         accountLabel = navidromeRepository.username
                             ?.takeIf { it.isNotBlank() }
                             ?: "Subsonic account connected",
-                        syncedContentLabel = formatCount(
-                            count = navidromePlaylistCount,
-                            singular = "synced playlist",
-                            plural = "synced playlists"
+                        syncedContentLabel = context.resources.getQuantityString(
+                            R.plurals.toneshelf_synced_playlists, navidromePlaylistCount, navidromePlaylistCount
                         ),
                         isLoggingOut = ExternalServiceAccount.NAVIDROME in activeLogouts
                     )

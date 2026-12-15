@@ -71,6 +71,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -270,7 +272,7 @@ fun FullPlayerContent(
     val downloadAction: (@Composable () -> Unit)? = if (jioTrack != null && jioDownloads != null) {
         {
             val state = downloadStates?.stateFor(jioTrack.id.removePrefix("jiosaavn:"), jioTrack.title, jioTrack.displayArtist)
-            JioDownloadButton(state) { jioDownloads.download(jioTrack) }
+            JioDownloadButton(state, filled = true) { jioDownloads.download(jioTrack) }
         }
     } else null
 
@@ -905,6 +907,7 @@ fun FullPlayerContent(
                             offsetMs = lyricsSyncOffset.toLong(),
                             onOpenLyrics = { showLyricsSheet = true },
                             onAudioOutput = { showAudioOutputSheet = true },
+                            onHide = playerViewModel::hideLyricsCapsule,
                         )
                     }
                 }
@@ -1494,7 +1497,9 @@ private fun FullPlayerPortraitContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceAround
     ) {
-        albumCoverSection(Modifier)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            albumCoverSection(Modifier)
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1735,8 +1740,12 @@ private fun SongMetadataDisplaySection(
             )
         }
         
-        val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-        val showProgress = if (downloadAction != null) stablePlayerState.isLoadingLyrics else stablePlayerState.isBuffering
+        val stream = downloadAction != null
+        val showProgress by remember(playerViewModel, stream) {
+            playerViewModel.stablePlayerState
+                .map { if (stream) it.isLoadingLyrics else it.isBuffering }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
 
         AnimatedVisibility(
             visible = showProgress,

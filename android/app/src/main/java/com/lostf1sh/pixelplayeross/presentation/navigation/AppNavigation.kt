@@ -679,6 +679,7 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     com.lostf1sh.pixelplayeross.presentation.navidrome.dashboard.NavidromeDashboardScreen(
+                        onPlaySongs = { songs, song, title -> playerViewModel.playSongs(songs, song, title) },
                         onBack = { navController.popBackStack() }
                     )
                 }

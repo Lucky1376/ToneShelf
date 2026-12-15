@@ -99,10 +99,11 @@ class SmartMixStateHolder @Inject constructor(
 
     fun open(target: SmartMixTarget, useAi: Boolean = false) {
         if (_mixActionInProgress.value) return
-        refreshMixSuggestions()
+        if (!(useAi && target == SmartMixTarget.DailyMix)) refreshMixSuggestions()
         resetMixPreview()
         _useAi.value = useAi
         _target.value = target
+        if (useAi && target == SmartMixTarget.DailyMix) generate("", 30)
     }
 
     fun dismiss() {
@@ -163,7 +164,7 @@ class SmartMixStateHolder @Inject constructor(
      * every match: both bounds are [maxSongs], so an artist request is not cut to a random few.
      */
     fun generate(prompt: String, maxSongs: Int) {
-        if (prompt.isBlank() || _isGenerating.value || _mixActionInProgress.value) return
+        if ((!_useAi.value && prompt.isBlank()) || _isGenerating.value || _mixActionInProgress.value) return
         val target = _target.value ?: return
         val length = maxSongs.coerceIn(1, MAX_MIX_LENGTH)
         val requestId = ++mixRequestId
@@ -183,7 +184,17 @@ class SmartMixStateHolder @Inject constructor(
                         _error.value = context.getString(R.string.toneshelf_ai_configure)
                         return@launch
                     }
-                    aiMixClient.generate(config, prompt, length, musicRepository.getAllSongsOnce())
+                    val daily = target == SmartMixTarget.DailyMix
+                    val plays = if (daily) dailyMixManager.getAllEngagementStats()
+                        .mapValues { (_, stats) -> MixSuggestionPlays(stats.playCount, stats.lastPlayedTimestamp) }
+                    else emptyMap()
+                    val instruction = if (daily) {
+                        "Create today's mix using listening history. Mix favorite and less recently played tracks. Vary artists and order the tracks for a cohesive listen."
+                    } else prompt.ifBlank { "Create a playlist following the configured playlist instructions." }
+                    aiMixClient.generate(
+                        if (daily) config.copy(instructions = "") else config,
+                        instruction, length, musicRepository.getAllSongsOnce(), plays,
+                    )
                 } else {
                     generator.generate(prompt, length, length)
                 }
@@ -194,12 +205,14 @@ class SmartMixStateHolder @Inject constructor(
                     _error.value = context.getString(R.string.mix_no_matches)
                     return@launch
                 }
-                val request = prompt.replace(DIRECTIVE, " ").trim()
+                val request = prompt.replace(DIRECTIVE, " ").trim().ifBlank {
+                    context.getString(if (target == SmartMixTarget.DailyMix) R.string.toneshelf_ai_daily else R.string.toneshelf_ai_playlist)
+                }
                 val requestedCount = REQUESTED_LENGTH.find(prompt)?.groupValues?.get(1)?.toIntOrNull()
                 // Remembered only once it produced a mix, so suggestions never offer a dead end.
                 scope.launch {
                     try {
-                        mixPreferences.recordMixRequest(request)
+                        if (prompt.isNotBlank()) mixPreferences.recordMixRequest(request)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {

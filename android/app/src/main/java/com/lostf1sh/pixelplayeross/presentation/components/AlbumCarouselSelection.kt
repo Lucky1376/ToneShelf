@@ -62,13 +62,7 @@ fun AlbumCarouselSection(
         else Size(albumArtQuality.maxSize, albumArtQuality.maxSize)
     }
 
-    val currentSongIndex = remember(currentSong?.id, currentMediaItemIndex, queue) {
-        resolveCurrentQueueIndex(
-            currentSong = currentSong,
-            currentMediaItemIndex = currentMediaItemIndex,
-            queue = queue
-        )
-    }
+    val currentSongIndex = initialIndex
     val requestedTargetIndex = remember(requestedScrollIndex, queue) {
         requestedScrollIndex?.takeIf { it in queue.indices }
     }
@@ -118,7 +112,7 @@ fun AlbumCarouselSection(
     // MutatorMutex) and animates on from the current position, so a burst of skips keeps moving.
     // Only an active user drag is waited for; waiting for our own just-cancelled scroll to go
     // idle stalled the carousel until the taps stopped.
-    LaunchedEffect(effectiveTargetIndex, requestedTargetIndex, queue) {
+    LaunchedEffect(effectiveTargetIndex, queue) {
         if (isUserDragging) {
             snapshotFlow { isUserDragging }.first { !it }
         }

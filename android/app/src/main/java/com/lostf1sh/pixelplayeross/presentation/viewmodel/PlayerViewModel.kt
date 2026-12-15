@@ -569,6 +569,9 @@ class PlayerViewModel @Inject constructor(
     val playCount: StateFlow<Float> = sleepTimerStateHolder.playCount
 
     val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
+    fun hideLyricsCapsule() {
+        viewModelScope.launch { userPreferencesRepository.setShowLyricsCapsule(false) }
+    }
     val lyricsSearchUiState: StateFlow<LyricsSearchUiState> = lyricsStateHolder.searchUiState
 
     private var bufferingDebounceJob: Job? = null
@@ -922,6 +925,7 @@ class PlayerViewModel @Inject constructor(
             // next/previous burst, so only the latest song's palette is computed. With the
             // neighbour preload below, that song is usually a cache hit already.
             .mapLatest { artworkUri ->
+                delay(110)
                 themeStateHolder.extractAndGenerateColorScheme(
                     albumArtUriAsUri = artworkUri?.toUri(),
                     currentSongUriString = artworkUri,

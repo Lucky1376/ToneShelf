@@ -136,7 +136,7 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                 templates.forEach { (nameResource, textResource) ->
                     val template = stringResource(textResource)
                     FilterChip(
-                        selected = config.instructions == template,
+                        selected = promptName.isBlank() && config.instructions == template,
                         onClick = { promptName = ""; form = config.copy(instructions = template) },
                         label = { Text(stringResource(nameResource)) },
                         modifier = Modifier.fillMaxWidth(),
@@ -144,10 +144,12 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                 }
                 config.savedPrompts.forEach { prompt ->
                     Row(Modifier.fillMaxWidth()) {
-                        FilledTonalButton(
+                        FilterChip(
+                            selected = promptName == prompt.name && config.instructions == prompt.text,
                             onClick = { promptName = prompt.name; form = config.copy(instructions = prompt.text) },
+                            label = { Text(prompt.name) },
                             modifier = Modifier.weight(1f),
-                        ) { Text(prompt.name) }
+                        )
                         OutlinedButton(onClick = {
                             form = config.copy(savedPrompts = config.savedPrompts - prompt)
                             if (promptName == prompt.name) promptName = ""

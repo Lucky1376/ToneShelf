@@ -83,4 +83,14 @@
     <string name="toneshelf_artist_fallback_description">Show a photo from music folders when the selected service has no photo. Otherwise show a placeholder.</string>
     <string name="toneshelf_alternate_connection">Alternative connection</string>
     <string name="toneshelf_alternate_connection_description">Used by JioSaavn and the selected artist photo source.</string>
+    <string name="toneshelf_lyrics_word_timing">Word by word</string>
+    <string name="toneshelf_hide_lyrics_panel">Hide lyrics panel?</string>
+    <string name="toneshelf_hide">Hide</string>
+    <plurals name="toneshelf_synced_playlists">
+        <item quantity="one">%d playlist synced</item>
+        <item quantity="other">%d playlists synced</item>
+    </plurals>
+    <string name="toneshelf_proxy_protocol">Protocol</string>
+    <string name="toneshelf_navidrome_tracks">Server tracks</string>
+    <string name="toneshelf_navidrome_tracks_empty">Sync the library to see server tracks here.</string>
 </resources>

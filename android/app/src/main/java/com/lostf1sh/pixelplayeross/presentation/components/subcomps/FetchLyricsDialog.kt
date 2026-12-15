@@ -342,6 +342,7 @@ private fun ResultItemCard(
     onClick: () -> Unit
 ) {
     val hasSyncedLyrics = result.record.hasSyncedContent
+    val hasWordTiming = result.lyrics.synced?.any { !it.words.isNullOrEmpty() } == true
     
     Surface(
         onClick = onClick,
@@ -393,14 +394,14 @@ private fun ResultItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (hasSyncedLyrics) {
+                    if (hasSyncedLyrics || hasWordTiming) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ) {
                             Text(
-                                text = stringResource(R.string.lyrics_synced_badge),
+                                text = stringResource(if (hasWordTiming) R.string.toneshelf_lyrics_word_timing else R.string.lyrics_synced_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
