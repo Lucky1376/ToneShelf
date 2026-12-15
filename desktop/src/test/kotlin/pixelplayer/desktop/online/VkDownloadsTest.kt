@@ -25,6 +25,28 @@ class VkDownloadsTest {
     private val track = VkTrack("fixture", -42, 17, "Name / ending", "Artist", 1_000)
 
     @Test
+    fun `clears only owned playback cache files`() {
+        val cache = Files.createDirectory(root.resolve("vk-play"))
+        val music = Files.writeString(cache.resolve("other.mp3"), "music")
+        val cached = Files.writeString(cache.resolve("-42_17.audio"), "cache")
+        clearVkPlaybackCache(cache)
+        assertTrue(Files.isRegularFile(music))
+        assertTrue(Files.notExists(cached))
+        if (!com.sun.jna.Platform.isWindows()) {
+            val redirected = Files.createSymbolicLink(root.resolve("redirected"), cache)
+            assertFailsWith<IOException> { clearVkPlaybackCache(redirected) }
+        }
+    }
+
+    @Test
+    fun `keeps VK track identity with a multibyte title`() = runBlocking {
+        val cache = Files.write(root.resolve("cache.audio"), byteArrayOf(0, 0, 0, 12) + "ftypM4A ".encodeToByteArray())
+        val saved = saveVkDownload(track.copy(title = "音楽".repeat(70)), root, cache, "unused")
+        assertTrue(saved.fileName.toString().encodeToByteArray().size <= 255)
+        assertEquals(setOf("-42_17"), existingVkDownloads(root))
+    }
+
+    @Test
     fun `copies the cached bytes and keeps the track identity in the saved folder`() = runBlocking {
         val cache = root.resolve("cache.audio")
         val bytes = byteArrayOf(0, 0, 0, 12) + "ftypM4A ".encodeToByteArray()

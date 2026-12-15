@@ -82,12 +82,12 @@ package_for_distro() {
 case $format in
     deb)
         package_for_distro debian \
-            "ca-certificates, libasound2, libdrm2, libegl1, libfontconfig1, libfreetype6, libgl1, libpulse0, libudev1, libva2, libva-drm2, libx11-6, libxcb1, libxcb-shm0, libxext6, libxi6, libxrender1, libxtst6" \
+            "ca-certificates, libasound2, libatk1.0-0, libatk-bridge2.0-0, libatspi2.0-0, libcairo2, libcups2, libdbus-1-3, libdrm2, libegl1, libfontconfig1, libfreetype6, libgbm1, libgl1, libnspr4, libnss3, libpango-1.0-0, libpulse0, libsecret-tools, libudev1, libva2, libva-drm2, libx11-6, libxcb1, libxcb-shm0, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxi6, libxkbcommon0, libxrandr2, libxrender1, libxtst6" \
             --linux-deb-maintainer toneshelf@users.noreply.github.com --linux-app-category sound
         ;;
     rpm)
         package_for_distro fedora \
-            "ca-certificates, alsa-lib, fontconfig, freetype, libdrm, libglvnd-egl, libglvnd-glx, libva, libX11, libxcb, libXext, libXi, libXrender, libXtst, pulseaudio-libs, systemd-libs" \
+            "ca-certificates, alsa-lib, at-spi2-atk, at-spi2-core, cairo, cups-libs, dbus-libs, fontconfig, freetype, libdrm, libglvnd-egl, libglvnd-glx, libsecret, libva, libX11, libxcb, libXcomposite, libXdamage, libXext, libXfixes, libXi, libxkbcommon, libXrandr, libXrender, libXtst, mesa-libgbm, nspr, nss, pango, pulseaudio-libs, systemd-libs" \
             --linux-rpm-license-type GPL-3.0-or-later --linux-app-category Audio
         ;;
     portable)

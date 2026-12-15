@@ -765,7 +765,7 @@ private val bodyTimeouts = ScheduledThreadPoolExecutor(1) { command ->
     Thread(command, "music-server-body-timeout").apply { isDaemon = true }
 }.apply { removeOnCancelPolicy = true }
 
-private class TimedServerBody(
+internal class TimedServerBody(
     private val source: InputStream,
     private val timeout: Duration,
 ) : FilterInputStream(source) {

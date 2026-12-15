@@ -77,7 +77,9 @@ internal fun VkMusicSettings(
                         try {
                             runInterruptible(Dispatchers.IO) { account.disconnect() }
                             error = null
-                        } catch (e: IOException) {
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
                             error = tr("Не удалось удалить локальный профиль VK.")
                         }
                     }

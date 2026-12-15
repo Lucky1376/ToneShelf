@@ -1,5 +1,6 @@
 package pixelplayer.desktop.online
 
+import kotlinx.serialization.Serializable
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.audioExtensions
 import java.io.IOException
@@ -16,7 +17,12 @@ enum class DownloadService(val label: String) {
 
 data class StandaloneDownload(val file: OfflineFile, val services: Set<DownloadService>)
 
-internal fun scanStandaloneDownloads(folders: Map<DownloadService, Path>): List<StandaloneDownload> {
+@Serializable
+internal data class StandaloneDownloadRecord(val service: DownloadService, val size: Long, val modifiedAt: Long)
+
+internal fun scanStandaloneDownloads(
+    folders: Map<DownloadService, Path>, registered: Map<String, StandaloneDownloadRecord> = emptyMap(),
+): List<StandaloneDownload> {
     val roots = folders.entries.groupBy { (_, path) ->
         runCatching { path.toRealPath() }.getOrNull()
     }
@@ -26,7 +32,7 @@ internal fun scanStandaloneDownloads(folders: Map<DownloadService, Path>): List<
         try {
             Files.newDirectoryStream(root).use { paths ->
                 paths.mapNotNull { path ->
-                    standaloneDownload(path, configured)
+                    standaloneDownload(path, configured, registered[path.toString()])
                 }
             }
         } catch (_: IOException) {
@@ -35,22 +41,20 @@ internal fun scanStandaloneDownloads(folders: Map<DownloadService, Path>): List<
     }
 }
 
-private fun standaloneDownload(path: Path, configured: Set<DownloadService>): StandaloneDownload? {
+private fun standaloneDownload(
+    path: Path, configured: Set<DownloadService>, record: StandaloneDownloadRecord?,
+): StandaloneDownload? {
     val extension = path.extension.lowercase()
     if (extension !in audioExtensions || MusicServer.managedDownloadKey(path, requireComplete = false) != null) return null
     val attributes = downloadAttributes(path) ?: return null
     val vkMatch = vkSavedDownloadMatch(path)
-    val services = if (vkMatch != null) {
-        setOf(DownloadService.VkMusic).intersect(configured)
-    } else {
-        configured.filterTo(linkedSetOf()) {
-            it == DownloadService.Soulseek || (it == DownloadService.JioSaavn && extension == "m4a" && isJioSaavnDownload(path))
-        }
-    }
-    if (services.isEmpty()) return null
+    val service = record?.takeIf {
+        it.size == attributes.size() && it.modifiedAt == attributes.lastModifiedTime().toMillis()
+    }?.service ?: DownloadService.VkMusic.takeIf { vkMatch != null }
+    if (service == null || service !in configured) return null
     val name = vkMatch?.let { path.fileName.toString().substring(0, it.range.first) } ?: path.nameWithoutExtension
     val localTrack = Track(path.toString(), name.substringAfter(" - "), name.substringBefore(" - ", ""), "", 0)
-    return StandaloneDownload(OfflineFile(localTrack, attributes.size(), attributes.lastModifiedTime().toMillis()), services)
+    return StandaloneDownload(OfflineFile(localTrack, attributes.size(), attributes.lastModifiedTime().toMillis()), setOf(service))
 }
 
 internal fun downloadAttributes(path: Path): BasicFileAttributes? = try {

@@ -21,6 +21,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JFrame
 import javax.swing.Timer
 import javax.swing.WindowConstants
@@ -39,7 +40,8 @@ internal class VkBrowserNotInstalled : IOException(tr("Для входа в VK M
  * на браузерной сессии).
  */
 internal object VkWebLoginWindow {
-    private var cefApp: CefApp? = null
+    private val cefApp = AtomicReference<CefApp?>()
+    @Volatile private var closed = false
     private var nativeStartupAttempted = false
 
     @Volatile
@@ -89,8 +91,11 @@ internal object VkWebLoginWindow {
     }
 
     private fun hasBrowserFiles(installDir: File): Boolean {
-        if (!Platform.isWindows()) return true
-        val required = listOf("jcef.dll", "libcef.dll", "jcef_helper.exe", "icudtl.dat", "resources.pak")
+        val required = when {
+            Platform.isWindows() -> listOf("jcef.dll", "libcef.dll", "jcef_helper.exe")
+            Platform.isLinux() -> listOf("libjcef.so", "libcef.so", "jcef_helper")
+            else -> return true
+        } + listOf("icudtl.dat", "resources.pak")
         return required.all { name -> installDir.resolve(name).let { it.isFile && it.length() > 0 } }
     }
 
@@ -110,22 +115,34 @@ internal object VkWebLoginWindow {
                 } catch (t: Throwable) {
                     if (continuation.isActive) continuation.resumeWith(Result.failure(t))
                 }
-            }.apply { isDaemon = false }.start()
+            }.apply { isDaemon = true }.start()
         }
+
+    fun close() {
+        closed = true
+        cefApp.getAndSet(null)?.let { app -> EventQueue.invokeLater { app.dispose() } }
+    }
 
     @Synchronized
     private fun getCefApp(installDir: File): CefApp {
+        check(!closed)
         if (!isInstalled(installDir)) throw VkBrowserNotInstalled()
-        cefApp?.let { return it }
+        cefApp.get()?.let { return it }
         val builder = CefAppBuilder().apply {
             setInstallDir(installDir)
             setSkipInstallation(true)
-            // JCEF uses a separate Windows message loop for the native browser window in this mode.
-            if (Platform.isWindows()) cefSettings.windowless_rendering_enabled = false
+            // The native browser window needs this mode for input on Linux and the message loop on Windows.
+            if (Platform.isWindows() || Platform.isLinux()) cefSettings.windowless_rendering_enabled = false
         }
         try {
             nativeStartupAttempted = true
-            return builder.build().also { cefApp = it }
+            return builder.build().also {
+                cefApp.set(it)
+                if (closed) {
+                    close()
+                    throw IOException(tr("Вход отменён."))
+                }
+            }
         } catch (e: LinkageError) {
             throw IOException(tr("Не удалось запустить Chromium."), e)
         }

@@ -16,6 +16,21 @@ class LinuxSecretTest {
     lateinit var dir: Path
 
     @Test
+    fun keepsLargeVkSessionsInSecretServiceAcrossReopen() {
+        if (!Platform.isLinux() || System.getenv("TONESHELF_TEST_SECRET_SERVICE") != "1") return
+        val path = dir.resolve("vk-cookies.dat")
+        val session = "测试cookie🙂".repeat(1_500)
+        LinuxLargeSecret(path).write("vk-cookies", session)
+        val reopened = LinuxLargeSecret(path)
+        assertEquals(session, reopened.read("vk-cookies"))
+        reopened.write("vk-cookies", "other-session")
+        assertEquals("other-session", LinuxLargeSecret(path).read("vk-cookies"))
+        reopened.clear()
+        assertNull(reopened.read("vk-cookies"))
+        assertFalse(Files.exists(path))
+    }
+
+    @Test
     fun keepsEachProfileAndAddressSeparate() {
         if (!Platform.isLinux()) return
         val helper = dir.resolve("secret-tool")

@@ -1,5 +1,7 @@
 package pixelplayer.desktop.online
 
+import com.sun.jna.Platform
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
@@ -15,7 +17,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import me.friwi.jcefmaven.EnumProgress
 import pixelplayer.desktop.i18n.tr
-import pixelplayer.desktop.platform.WindowsSecret
+import pixelplayer.desktop.platform.CredentialStore
+import pixelplayer.desktop.platform.LinuxLargeSecret
+import pixelplayer.desktop.platform.credentialStore
 import java.io.IOException
 import java.net.HttpCookie
 import java.net.URI
@@ -57,8 +61,10 @@ internal sealed interface VkBrowserInstallation {
 internal class VkMusicAccount(private val appDirectory: Path) {
     private val profileFile = appDirectory.resolve("vk-profile.json")
     private val sessionFile = appDirectory.resolve("vk-session.json")
-    private val credentialsSecret = WindowsSecret(appDirectory.resolve("vk-credentials.dat"))
-    private val cookiesSecret = WindowsSecret(appDirectory.resolve("vk-cookies.dat"))
+    private val credentialsSecret = credentialStore(appDirectory.resolve("vk-credentials.dat"))
+    private val cookiesSecret = appDirectory.resolve("vk-cookies.dat").let {
+        if (Platform.isLinux()) LinuxLargeSecret(it) else credentialStore(it)
+    }
     private val mutableProfile = MutableStateFlow(readProfile())
     val profile = mutableProfile.asStateFlow()
     @Volatile internal var catalogClient = VkAudioClient(this)
@@ -73,7 +79,6 @@ internal class VkMusicAccount(private val appDirectory: Path) {
 
     init {
         VkJarHolder.jar = vkSharedJar
-        runCatching { jar.restore(cookiesSecret.read(VK_COOKIES_ADDRESS)) }
     }
 
     suspend fun signInStart(login: String, password: String) = login(login, password)
@@ -113,7 +118,6 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         debugLog("=== QR START ===")
         val apiToken = vkAnonymTokenBlocking()
         val verificationHash = vkVerificationHashBlocking()
-        debugLog("verification_hash: " + verificationHash)
         val auth = vkAuthCodeBlocking(apiToken, verificationHash, forceRegenerate = true)
         VkQrSession(auth.authUrl, auth.authHash, anonymousToken = apiToken)
     }
@@ -213,22 +217,7 @@ internal class VkMusicAccount(private val appDirectory: Path) {
                 debugLog("validate $kind → сеть FAIL")
             }
         }
-        val token = workingToken
-            ?: throw IOException("validateAuthCode не принял код:\n" + results.joinToString("\n") +
-                "\n\n[DEBUG] дамп сохранён в vk-debug.txt в папке профиля").also {
-                runCatching {
-                    Files.createDirectories(appDirectory)
-                    Files.writeString(appDirectory.resolve("vk-debug.txt"), buildString {
-                        appendLine("=== validateAuthCode DEBUG ===")
-                        appendLine("T5 (переход): len=" + anonymousToken.length + " prefix=" + anonymousToken.take(30))
-                        appendLine("fresh (api): len=" + freshApiToken.length + " prefix=" + freshApiToken.take(30))
-                        appendLine("cookie header (api.vk.ru): " + vkSharedJar.header("https://api.vk.ru/method/auth.validateAuthCode"))
-                        appendLine("cookie header (vk.ru/al_audio): " + vkSharedJar.header("https://vk.ru/al_audio.php"))
-                        appendLine("результаты:")
-                        results.forEach { appendLine("  · $it") }
-                    })
-                }
-            }
+        val token = workingToken ?: throw IOException("validateAuthCode не принял код:\n" + results.joinToString("\n"))
         // Поллинг до статуса 2 (подтверждено): перебор токенов и зеркал, ретраи серверных ошибок.
         val deadline = System.currentTimeMillis() + 90_000
         var lastError: String? = null
@@ -290,18 +279,7 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         postFormLocation("https://vk.ru/", linkedMapOf(), mapOf(
             "Origin" to "https://id.vk.ru", "Referer" to "https://id.vk.ru/",
         ))
-        debugCookies("после refresh POST vk.ru", "https://vk.ru/al_audio.php")
         jar.save(cookiesSecret, VK_COOKIES_ADDRESS)
-        // Диагностика музыки: оба варианта owner_id, ответ в трассу
-        for (owner in listOf("", userId.toString())) {
-            runCatching {
-                val audioResponse = postForm("https://vk.ru/al_audio.php", linkedMapOf(
-                    "al" to "1", "claim" to "0", "act" to "section", "is_layer" to "0",
-                    "owner_id" to owner, "section" to "all",
-                ), mapOf("X-Requested-With" to "XMLHttpRequest"))
-                debugLog("al_audio owner_id='$owner' → " + audioResponse.take(250))
-            }
-        }
         debugLog("=== QR FINISH END ===")
         cachedUserId = userId
         Files.createDirectories(appDirectory)
@@ -312,12 +290,12 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     }
 
     fun disconnect() {
+        cookiesSecret.clear()
+        credentialsSecret.clear()
         updateProfile(null)
         cachedUserId = null
         Files.deleteIfExists(sessionFile)
         jar.clear()
-        runCatching { cookiesSecret.clear() }
-        runCatching { credentialsSecret.clear() }
     }
 
     suspend fun checkBrowserInstallation() {
@@ -393,11 +371,11 @@ internal class VkMusicAccount(private val appDirectory: Path) {
             throw e
         }
         if (cookies.isEmpty()) throw IOException(tr("Вход отменён."))
-        debugLog("webLogin захват: ${cookies.size} кук [" + cookies.joinToString(",") { it.name } + "]" +
-            " | remixsid: " + cookies.filter { it.name == "remixsid" }
-                .joinToString("; ") { "${it.domain}=${it.value.take(12)}…" })
-        jar.importWeb(cookies)
-        jar.save(cookiesSecret, VK_COOKIES_ADDRESS)
+        debugLog("webLogin захват: ${cookies.size} кук")
+        runInterruptible(Dispatchers.IO) {
+            jar.importWeb(cookies)
+            jar.save(cookiesSecret, VK_COOKIES_ADDRESS)
+        }
         // Сразу после ввода кода куки и сессия ещё оседают — al_audio может отвечать "3"
         // несколько секунд. Повторяем проверку, прежде чем объявлять сессию негодной.
         var ownerId: Long? = null
@@ -426,7 +404,11 @@ internal class VkMusicAccount(private val appDirectory: Path) {
      * без окна и без QR. False — кук нет или они больше не работают.
      */
     suspend fun restoreSession(): Boolean {
-        if (jar.notEmpty() && cachedUserId == null) {
+        if (!jar.notEmpty()) {
+            runInterruptible(Dispatchers.IO) { jar.restore(cookiesSecret.read(VK_COOKIES_ADDRESS)) }
+        }
+        if (jar.notEmpty()) {
+            if (cachedUserId != null) return true
             runCatching { resolveSessionOwner() }.getOrNull()?.let { ownerId ->
                 debugLog("restoreSession: owner_id=$ownerId по сохранённым кукам")
                 finishWebLogin(ownerId)
@@ -637,10 +619,6 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     /** Отладка воспроизведения (вызывается из VkAudioClient) — пишет в vk-debug.txt. */
     internal fun debug(message: String) = debugLog(message)
 
-    private fun debugCookies(label: String, url: String) {
-        debugLog("$label | cookies: " + jar.header(url))
-    }
-
     private fun readProfile(): VkMusicProfile? = runCatching {
         if (Files.size(profileFile) > 16_384) return null
         Json.decodeFromString<VkMusicProfile>(Files.readString(profileFile)).validated()
@@ -735,7 +713,7 @@ internal class VkCookieJar {
     fun clear() = cookies.clear()
 
     @Synchronized
-    fun save(secret: WindowsSecret, address: String) {
+    fun save(secret: CredentialStore, address: String) {
         val list = cookies.values.map {
             VkStoredCookie(it.name, it.value, it.domain, it.expiresAtMs / 1000, it.secure)
         }
@@ -811,7 +789,7 @@ internal fun get(url: String, hops: Int = 0): String {
         .build()
     val response = vkWebClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
     vkSharedJar.absorb(url, response.headers().allValues("Set-Cookie"))
-    response.body().use { body ->
+    TimedServerBody(response.body(), Duration.ofSeconds(20)).use { body ->
         val status = response.statusCode()
         if (status in 300..399 && hops < 5) {
             val location = response.headers().firstValue("Location").orElse(null) ?: return ""
@@ -847,7 +825,7 @@ internal fun postFormFull(
     val charset = charsetName.takeIf { it.isNotEmpty() }
         ?.let { name -> runCatching { java.nio.charset.Charset.forName(name) }.getOrNull() }
         ?: Charsets.UTF_8
-    response.body().use { body ->
+    TimedServerBody(response.body(), Duration.ofSeconds(20)).use { body ->
         val bytes = body.readNBytes(VK_HTML_LIMIT + 1)
         if (bytes.size > VK_HTML_LIMIT) throw IOException(tr("VK вернул слишком большой ответ."))
         return response.statusCode() to bytes.toString(charset)

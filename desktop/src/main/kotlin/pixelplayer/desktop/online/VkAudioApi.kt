@@ -23,8 +23,9 @@ import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Base64
+import java.time.Duration
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -178,9 +179,9 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         }
         var ok = false
         try {
-            val response = send(Endpoint(URI(url)))
+            val response = send(Endpoint(vkMediaUri(url) ?: return@runInterruptible false))
             if (isAudioResponse(response) && response.statusCode() in setOf(200, 206)) {
-                response.body().use { input ->
+                TimedServerBody(response.body(), Duration.ofSeconds(20)).use { input ->
                     destination.parent?.let { Files.createDirectories(it) }
                     val temp = Files.createTempFile(destination.parent, ".vk-", ".part")
                     try {
@@ -516,6 +517,9 @@ internal class VkStreamProxy internal constructor(
         executor = this@VkStreamProxy.executor
     }
     private val urls = ConcurrentHashMap<String, CachedUrl>()
+    private val segments = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 4096
+    }
     internal val baseUrl = "http://127.0.0.1:${proxy.address.port}"
 
     init {
@@ -610,14 +614,8 @@ internal class VkStreamProxy internal constructor(
             return
         }
         val token = exchange.requestURI.rawPath.removePrefix("/vkmedia/")
-        val upstreamUrl = try {
-            String(Base64.getUrlDecoder().decode(token), Charsets.UTF_8)
-        } catch (_: IllegalArgumentException) {
-            exchange.sendResponseHeaders(404, -1)
-            return
-        }
-        val uri = runCatching { URI(upstreamUrl) }.getOrNull()
-        if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
+        val upstreamUrl = synchronized(segments) { segments[token] }
+        if (upstreamUrl == null || exchange.requestURI.rawQuery != null) {
             exchange.sendResponseHeaders(404, -1)
             return
         }
@@ -655,7 +653,7 @@ internal class VkStreamProxy internal constructor(
             exchange.sendResponseHeaders(502, -1)
             return
         }
-        val playlist = response.body().use { body ->
+        val playlist = TimedServerBody(response.body(), Duration.ofSeconds(20)).use { body ->
             val bytes = body.readNBytes(4 * 1024 * 1024 + 1)
             if (bytes.size > 4 * 1024 * 1024) throw IOException(tr("VK вернул слишком большой плейлист."))
             val charset = vkContentCharset(response) ?: Charsets.UTF_8
@@ -689,8 +687,10 @@ internal class VkStreamProxy internal constructor(
     }
 
     private fun passThroughUrl(playlistUrl: String, reference: String): String {
-        val absolute = runCatching { URI(playlistUrl).resolve(reference).toString() }.getOrNull() ?: return reference
-        val token = Base64.getUrlEncoder().withoutPadding().encodeToString(absolute.toByteArray(Charsets.UTF_8))
+        val absolute = runCatching { URI(playlistUrl).resolve(reference).toString() }.getOrNull()
+        val uri = absolute?.let(::vkMediaUri) ?: throw IOException(tr("Трек недоступен в VK."))
+        val token = UUID.randomUUID().toString()
+        synchronized(segments) { segments[token] = uri.toString() }
         return "$baseUrl/vkmedia/$token"
     }
 
@@ -701,7 +701,7 @@ internal class VkStreamProxy internal constructor(
         range: String?,
         cacheKey: String?,
     ) {
-        response.body().use { body ->
+        TimedServerBody(response.body(), Duration.ofSeconds(20)).use { body ->
             exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
             exchange.responseHeaders.set("Cache-Control", "no-store")
             // VK-CDN не шлёт Accept-Ranges; без него ffmpeg считает поток незeekable
@@ -755,11 +755,12 @@ internal class VkStreamProxy internal constructor(
         .ifBlank { throw IOException(tr("Трек недоступен в VK.")) }
 
     private fun upstream(url: String, range: String?, redirects: Int = 0): HttpResponse<InputStream> {
-        val response = send(Endpoint(URI(url)), range = range)
+        val uri = vkMediaUri(url) ?: throw IOException(tr("Трек недоступен в VK."))
+        val response = send(Endpoint(uri), range = range)
         if (response.statusCode() in 300..399 && redirects < 2) {
             response.body().use { }
             val location = response.headers().firstValue("Location").orElse(null) ?: return response
-            return upstream(URI(url).resolve(location).toString(), range, redirects + 1)
+            return upstream(uri.resolve(location).toString(), range, redirects + 1)
         }
         return response
     }
@@ -850,13 +851,14 @@ private fun isAudioResponse(response: HttpResponse<InputStream>): Boolean {
         type in setOf("application/octet-stream", "application/ogg", "video/webm", "video/mp4")
 }
 
-// HTTPS-only check for VK media CDN links (covers, avatars).
-internal fun vkImageUri(url: String): URI? {
+internal fun vkImageUri(url: String): URI? = vkMediaUri(url)
+
+private fun vkMediaUri(url: String): URI? {
     val uri = runCatching { URI(url) }.getOrNull() ?: return null
     val host = uri.host?.lowercase() ?: return null
     val cdn = listOf(
-        "userapi.com", "vkuser.net", "vkuseraudio.net", "vkuserphoto.ru", "vkuserphoto.com",
-        "vkcdn.ru", "mycdn.me", "vk.com", "vk.ru",
+        "userapi.com", "vkuser.net", "vkuseraudio.net", "vkuseraudio.ru", "vkuserphoto.ru", "vkuserphoto.com",
+        "vkcdn.ru", "vk-cdn.net", "mycdn.me", "vk.com", "vk.ru",
     )
     return uri.takeIf {
         it.scheme == "https" && it.userInfo == null && (it.port == -1 || it.port == 443) &&

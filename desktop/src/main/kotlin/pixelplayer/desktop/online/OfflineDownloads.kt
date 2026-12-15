@@ -50,6 +50,7 @@ internal data class OfflineDownloads(
     val autoDownloadPlaylists: Set<String> = emptySet(),
     val catalogDownloads: Map<String, Set<String>> = emptyMap(),
     val metadata: Map<String, OfflineTrackMetadata> = emptyMap(),
+    val standaloneFiles: Map<String, StandaloneDownloadRecord> = emptyMap(),
 ) {
     fun enqueue(requests: List<DownloadRequest>, playlist: SavedServerPlaylist? = null): OfflineDownloads {
         val queued = queue.associateByTo(linkedMapOf(), DownloadRequest::key)

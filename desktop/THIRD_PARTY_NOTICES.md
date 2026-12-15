@@ -18,6 +18,7 @@ The [SIL Open Font License text](src/main/resources/META-INF/pixelplayer-desktop
 | commonmark-java 0.30.0 | BSD-2-Clause. [License and source](https://github.com/commonmark/commonmark-java/blob/commonmark-parent-0.30.0/LICENSE.txt) |
 | Java Native Access 5.18.1 | Apache-2.0 or LGPL-2.1-or-later. [Source](https://github.com/java-native-access/jna/tree/5.18.1) |
 | dbus-java 5.2.2 | MIT. [Source](https://github.com/hypfvieh/dbus-java) |
+| JCEF Maven 135.0.20 | Apache-2.0. VK Music downloads the native JCEF and Chromium runtime separately with its notices. [JCEF Maven source and license](https://github.com/jcefmaven/jcefmaven/tree/135.0.20) |
 | AppImage Type 2 runtime | MIT. Included in AppImage builds. [Source](https://github.com/AppImage/type2-runtime/tree/20251108) |
 | OpenJDK runtime | GPL-2.0 with Classpath Exception. The runtime image includes its vendor's legal notices. [OpenJDK 21](https://github.com/openjdk/jdk21u) |
 
