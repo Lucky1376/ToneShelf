@@ -46,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -82,9 +84,37 @@ fun CloudDownloadsScreen(
     viewModel: CloudDownloadsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var jioExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var jioToDelete by remember { mutableStateOf<com.lostf1sh.pixelplayeross.data.jiosaavn.JioDownloadState.Saved?>(null) }
+    val deleteScope = rememberCoroutineScope()
     val jioDownloads by viewModel.jioSaavn.downloads.collectAsStateWithLifecycle()
-    val savedJio = jioDownloads.values.filterIsInstance<com.lostf1sh.pixelplayeross.data.jiosaavn.JioDownloadState.Saved>()
+    val savedJio = remember(jioDownloads) {
+        jioDownloads.values.filterIsInstance<com.lostf1sh.pixelplayeross.data.jiosaavn.JioDownloadState.Saved>().distinctBy { it.uri }
+    }
     val exportFolder by viewModel.exportFolder.collectAsStateWithLifecycle(initialValue = null)
+    val deleteContext = LocalContext.current
+    jioToDelete?.let { track ->
+        AlertDialog(
+            onDismissRequest = { jioToDelete = null },
+            title = { Text(stringResource(R.string.delete_action)) },
+            text = { Text(track.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    jioToDelete = null
+                    deleteScope.launch {
+                        try {
+                            viewModel.jioSaavn.deleteDownload(track)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            Toast.makeText(deleteContext, R.string.toneshelf_folder_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text(stringResource(R.string.delete_action)) }
+            },
+            dismissButton = { TextButton(onClick = { jioToDelete = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val queueingAll by viewModel.queueingAll.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDownloadAll by rememberSaveable { mutableStateOf(false) }
@@ -160,9 +190,9 @@ fun CloudDownloadsScreen(
         ) {
             item {
                 StorageSummaryCard(
-                    usedBytes = state.usedBytes,
-                    completedCount = state.completed.size,
-                    totalCount = state.totalCount
+                    usedBytes = state.usedBytes + savedJio.sumOf { it.bytes },
+                    completedCount = state.completed.size + savedJio.size,
+                    totalCount = state.totalCount + savedJio.size
                 )
             }
 
@@ -201,11 +231,28 @@ fun CloudDownloadsScreen(
 
             if (savedJio.isNotEmpty()) {
                 item(key = "jiosaavn_downloads") {
-                    ToneShelfSettingsCard("JioSaavn") {
-                        savedJio.forEach { track ->
-                            Column {
+                    OutlinedButton(onClick = { jioExpanded = !jioExpanded }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.cloud_downloads_section_count, "JioSaavn", savedJio.size))
+                        Text(if (jioExpanded) "  ▴" else "  ▾")
+                    }
+                }
+            }
+
+            if (jioExpanded) {
+                items(savedJio, key = { "jio_${it.uri}" }) { track ->
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(track.title, style = MaterialTheme.typography.titleMedium)
                                 if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyMedium)
+                                if (track.bytes > 0L) Text(android.text.format.Formatter.formatFileSize(LocalContext.current, track.bytes),
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(onClick = { jioToDelete = track }) {
+                                Icon(Icons.Rounded.Delete, stringResource(R.string.delete_action))
                             }
                         }
                     }
@@ -568,7 +615,16 @@ private fun OnlineDownloadFolderRow(source: OnlineDownloadSource, viewModel: Clo
         }
     }
     Text(source.label, style = MaterialTheme.typography.titleMedium)
-    Text(folder?.name ?: "Music/ToneShelf/${source.label}", style = MaterialTheme.typography.bodyMedium)
+    val path = folder?.let {
+        if (it.uri.authority == "com.android.externalstorage.documents") {
+            val document = android.provider.DocumentsContract.getTreeDocumentId(it.uri)
+            val volume = document.substringBefore(':')
+            val relative = document.substringAfter(':', "")
+            listOf(if (volume == "primary") "/storage/emulated/0" else "/storage/$volume", relative)
+                .filter(String::isNotEmpty).joinToString("/")
+        } else it.uri.toString()
+    } ?: "Music/ToneShelf/${source.label}"
+    Text(path, style = MaterialTheme.typography.bodyMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { choose.launch(folder?.uri) }) {
             Text(stringResource(R.string.toneshelf_choose_folder))

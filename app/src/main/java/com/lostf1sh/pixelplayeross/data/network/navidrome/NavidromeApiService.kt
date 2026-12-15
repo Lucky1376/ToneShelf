@@ -234,6 +234,10 @@ class NavidromeApiService @Inject constructor(
     /**
      * Ping the server to test connectivity and authentication.
      */
+    suspend fun serverType(): Result<String?> = requestAndParse("ping").map { payload ->
+        payload.optString("type").takeIf { it.isNotBlank() && it != "null" }?.take(40)
+    }
+
     suspend fun ping(): Result<Boolean> {
         return requestAndParse("ping").map { true }
     }

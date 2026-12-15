@@ -1,5 +1,18 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +45,19 @@ internal fun PlayerLyricsCapsule(
     offsetMs: Long,
     onOpenLyrics: () -> Unit,
     onAudioOutput: () -> Unit,
+    onHide: () -> Unit,
 ) {
+    var showHidePrompt by remember { mutableStateOf(false) }
+    if (showHidePrompt) {
+        AlertDialog(
+            onDismissRequest = { showHidePrompt = false },
+            title = { Text(stringResource(R.string.toneshelf_hide_lyrics_panel)) },
+            confirmButton = {
+                TextButton(onClick = { showHidePrompt = false; onHide() }) { Text(stringResource(R.string.toneshelf_hide)) }
+            },
+            dismissButton = { TextButton(onClick = { showHidePrompt = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val line by remember(lyrics, positionProvider, offsetMs) {
         derivedStateOf {
             val position = positionProvider() + offsetMs
@@ -57,13 +82,22 @@ internal fun PlayerLyricsCapsule(
             IconButton(onClick = onOpenLyrics) {
                 Icon(painterResource(R.drawable.rounded_lyrics_24), stringResource(R.string.presentation_batch_g_player_cd_lyrics))
             }
-            Text(
-                text = line ?: songTitle,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(
+                Modifier.weight(1f).height(48.dp)
+                    .combinedClickable(onClick = onOpenLyrics, onLongClick = { showHidePrompt = true }),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                AnimatedContent(
+                    targetState = line ?: songTitle,
+                    transitionSpec = {
+                        (fadeIn() + slideInVertically { it / 3 }) togetherWith
+                            (fadeOut() + slideOutVertically { -it / 3 })
+                    },
+                    label = "lyric_line",
+                ) { text ->
+                    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
             IconButton(onClick = onAudioOutput) {
                 Icon(Icons.Rounded.Speaker, stringResource(R.string.player_audio_output_title))
             }

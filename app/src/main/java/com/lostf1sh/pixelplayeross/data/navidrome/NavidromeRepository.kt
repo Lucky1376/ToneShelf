@@ -37,6 +37,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,6 +119,22 @@ class NavidromeRepository @Inject constructor(
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
+    private val _serviceName = MutableStateFlow("Subsonic")
+    val serviceName: StateFlow<String> = _serviceName.asStateFlow()
+
+    suspend fun refreshServiceName() {
+        val server = api.getServerUrl() ?: return
+        val type = api.serverType().getOrNull()
+        if (api.getServerUrl() == server) {
+            _serviceName.value = when (type?.lowercase()) {
+                "navidrome" -> "Navidrome"
+                "airsonic", "airsonic-advanced" -> "Airsonic"
+                "gonic" -> "Gonic"
+                "ampache" -> "Ampache"
+                else -> "Subsonic"
+            }
+        }
+    }
 
     init {
         api.onAuthMethodChanged = { method ->
@@ -678,8 +695,11 @@ class NavidromeRepository @Inject constructor(
      */
     fun getPlaylistSongs(playlistId: String): Flow<List<Song>> {
         return dao.getSongsByPlaylist(playlistId).map { entities ->
-            entities.map { it.toSong() }
-        }
+            // Use the same ID as the synced media library for history and Daily Mix.
+            entities.map { entity ->
+                entity.toSong().copy(id = toUnifiedSongId(entity.navidromeId).toString())
+            }
+        }.flowOn(Dispatchers.Default)
     }
 
     /**

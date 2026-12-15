@@ -185,13 +185,15 @@ fun SwitchSettingItem(
                                 if (enabled) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
-                Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color =
-                                if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                    if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    )
+                }
             }
 
             Switch(

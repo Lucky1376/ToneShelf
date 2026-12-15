@@ -174,8 +174,8 @@ fun HomeScreen(
     }
     val yourMixSongs = remember(curatedYourMixSongs, dailyMixSongs, homeMixPreviewSongs) {
         when {
-            curatedYourMixSongs.isNotEmpty() -> curatedYourMixSongs
             dailyMixSongs.isNotEmpty() -> dailyMixSongs
+            curatedYourMixSongs.isNotEmpty() -> curatedYourMixSongs
             else -> homeMixPreviewSongs
         }
     }
@@ -442,7 +442,7 @@ fun HomeScreen(
                                     onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                                     isShuffleEnabled = isShuffleEnabled,
                                     onPlayShuffled = {
-                                        playerViewModel.shuffleAllSongs(queueName = yourMixQueueName)
+                                        playerViewModel.playSongsShuffled(yourMixSongs, queueName = yourMixQueueName, startAtZero = true)
                                     }
                                 )
                             }
@@ -479,7 +479,7 @@ fun HomeScreen(
                             onComposeWithAi = { smartMixViewModel.open(SmartMixTarget.DailyMix, useAi = true) },
                             isShuffleEnabled = isShuffleEnabled,
                             onPlayShuffled = {
-                                playerViewModel.shuffleAllSongs(queueName = yourMixQueueName)
+                                playerViewModel.playSongsShuffled(yourMixSongs, queueName = yourMixQueueName, startAtZero = true)
                             }
                         )
                     }

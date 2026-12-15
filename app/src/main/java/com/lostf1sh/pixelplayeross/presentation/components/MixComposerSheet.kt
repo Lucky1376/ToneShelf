@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.*
@@ -198,11 +199,11 @@ fun MixComposerSheet(
     val sendOuter by animateDpAsState(if (sendRound) PromptActionWidth / 2 else 26.dp, motion.fastSpatialSpec(), label = "mix_send_outer")
     LaunchedEffect(preview?.requestId) { preview?.let { playlistName = it.suggestedName } }
     val generate = {
-        if (request.isNotBlank() && !isGenerating && !isSaving) {
+        if ((request.isNotBlank() || useAi) && !isGenerating && !isSaving) {
             haptics.perform(MixHapticLevel.Strong)
             keyboard?.hide()
             focus.clearFocus()
-            onGenerate(SmartMixRequest.prompt(request.trim(), selectedEnergy, selectedCount), selectedCount ?: 25)
+            onGenerate(if (request.isBlank() && useAi) "" else SmartMixRequest.prompt(request.trim(), selectedEnergy, selectedCount), selectedCount ?: if (useAi && isDailyMix) 30 else 25)
         }
     }
     val editRequest = { haptics.perform(MixHapticLevel.Light); keyboard?.hide(); focus.clearFocus(); onEditRequest() }
@@ -274,7 +275,8 @@ fun MixComposerSheet(
                                 exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(tween(220, easing = FastOutSlowInEasing))) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                                     Spacer(Modifier.fillMaxWidth().height(128.dp).neuralMixStage(stage))
-                                    Text(requestLabel, style = MaterialTheme.typography.headlineMedium, fontFamily = RoundedSans,
+                                    Text(if (useAi && isDailyMix) stringResource(R.string.toneshelf_ai_daily) else requestLabel,
+                                        style = MaterialTheme.typography.headlineMedium, fontFamily = RoundedSans,
                                         fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(horizontal = 12.dp).semantics { heading() })
                                     AnimatedContent(isGenerating, transitionSpec = {
@@ -288,7 +290,13 @@ fun MixComposerSheet(
                             }
                             // The input determines the row height. Its connected action fills that
                             // height even for wrapped requests and larger system text.
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(IntrinsicSize.Min),
+                            if (useAi && isDailyMix) {
+                                if (!isGenerating) {
+                                    Button(onClick = generate, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                                        Text(stringResource(R.string.toneshelf_ai_daily))
+                                    }
+                                }
+                            } else Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // Short requests read large; the type steps down as the request grows.
                                 val fittedStyle = promptStyle.copy(fontSize = promptFontSize, lineHeight = promptFontSize * 1.2f)
@@ -308,7 +316,7 @@ fun MixComposerSheet(
                                     enabled = !isGenerating,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { generate() }))
-                                NeuralMixButton({ generate() }, enabled = request.isNotBlank() && !isGenerating, busy = isGenerating,
+                                NeuralMixButton({ generate() }, enabled = (useAi || request.isNotBlank()) && !isGenerating, busy = isGenerating,
                                     interactionSource = sendInteraction,
                                     modifier = Modifier.width(PromptActionWidth).fillMaxHeight().semantics {
                                         contentDescription = actionLabel
@@ -334,10 +342,10 @@ fun MixComposerSheet(
                                     }
                                 }
                             }
-                            MixSuggestionRows(suggestions, request, visible = !keyboardVisible, enabled = !isGenerating,
+                            if (!(useAi && isDailyMix)) MixSuggestionRows(suggestions, request, visible = !keyboardVisible, enabled = !isGenerating,
                                 onChoose = { haptics.perform(MixHapticLevel.Medium); request = it; onClearError() })
                             error?.let { Box(Modifier.padding(horizontal = 20.dp)) { MixError(it) } }
-                            MixRefineRow(selectedCount, selectedEnergy, enabled = !isGenerating,
+                            if (!(useAi && isDailyMix)) MixRefineRow(selectedCount, selectedEnergy, enabled = !isGenerating,
                                 onClick = { haptics.perform(MixHapticLevel.Medium); keyboard?.hide(); focus.clearFocus(); refining = true })
                         }
                     }

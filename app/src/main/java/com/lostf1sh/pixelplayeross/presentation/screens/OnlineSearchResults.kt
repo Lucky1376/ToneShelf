@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.foundation.background
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -210,7 +211,7 @@ private fun OnlineTrackRow(
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            JioDownloadButton(downloadState, onDownload)
+            JioDownloadButton(downloadState, onDownload = onDownload)
         }
     }
     if (onPlay != null) Surface(onClick = onPlay, shape = shape, color = scheme.surfaceContainer, content = content)
@@ -220,16 +221,20 @@ private fun OnlineTrackRow(
 
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun JioDownloadButton(state: JioDownloadState?, onDownload: () -> Unit) {
+internal fun JioDownloadButton(state: JioDownloadState?, filled: Boolean = false, onDownload: () -> Unit) {
+    val modifier = if (filled) {
+        Modifier.size(48.dp).clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+    } else Modifier
     val progress = state as? JioDownloadState.Downloading
     if (progress != null) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
             val fraction = progress.fraction
             if (fraction == null) CircularWavyProgressIndicator(Modifier.size(27.dp))
             else CircularWavyProgressIndicator(progress = { fraction }, modifier = Modifier.size(27.dp))
         }
     } else {
-        IconButton(onClick = onDownload, enabled = state !is JioDownloadState.Saved) {
+        IconButton(onClick = onDownload, enabled = state !is JioDownloadState.Saved, modifier = modifier) {
             when (state) {
                 is JioDownloadState.Saved -> Icon(Icons.Rounded.Check, stringResource(R.string.toneshelf_download_ready))
                 JioDownloadState.Failed -> Icon(Icons.Rounded.Refresh, stringResource(R.string.jio_download_failed))

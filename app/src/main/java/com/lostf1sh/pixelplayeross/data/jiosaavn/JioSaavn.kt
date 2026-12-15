@@ -1,6 +1,12 @@
 package com.lostf1sh.pixelplayeross.data.jiosaavn
 
 import android.content.ContentValues
+import android.provider.OpenableColumns
+import android.provider.DocumentsContract
+import android.graphics.BitmapFactory
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.images.AndroidArtwork
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -74,7 +80,7 @@ internal data class JioTrack(
 
 internal sealed interface JioDownloadState {
     data class Downloading(val fraction: Float?) : JioDownloadState
-    data class Saved(val uri: Uri, val title: String, val artist: String) : JioDownloadState
+    data class Saved(val uri: Uri, val title: String, val artist: String, val bytes: Long = 0L) : JioDownloadState
     data object Failed : JioDownloadState
 }
 
@@ -106,20 +112,31 @@ class JioSaavn @Inject constructor(
         downloadIndex.all.mapNotNull { (id, value) ->
             runCatching {
                 val json = JSONObject(value as String)
-                id to JioDownloadState.Saved(Uri.parse(json.getString("uri")), json.getString("title"), json.getString("artist"))
+                id to JioDownloadState.Saved(Uri.parse(json.getString("uri")), json.getString("title"), json.getString("artist"), json.optLong("bytes"))
             }.getOrNull()
         }.toMap<String, JioDownloadState>()
     )
     internal val downloads = _downloads.asStateFlow()
 
     init {
-        scope.launch { recoverMediaStoreDownloads() }
+        scope.launch(Dispatchers.IO) { recoverMediaStoreDownloads() }
     }
 
     private fun recoverMediaStoreDownloads() {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME)
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE)
         val where = "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
+        val indexed = _downloads.value
+        indexed.forEach { (key, state) ->
+            if (state is JioDownloadState.Saved) {
+                val size = savedSize(state.uri)
+                if (size != null) {
+                    _downloads.update { current ->
+                        if (current[key] == state) current + (key to state.copy(bytes = size)) else current
+                    }
+                }
+            }
+        }
         val recovered = runCatching {
             context.contentResolver.query(collection, columns, where, arrayOf("Music/ToneShelf/JioSaavn/"), null)
                 ?.use { cursor ->
@@ -129,7 +146,7 @@ class JioSaavn @Inject constructor(
                             val filename = cursor.getString(1)?.removeSuffix(".m4a") ?: continue
                             val artist = filename.substringBefore(" - ", "")
                             val title = filename.substringAfter(" - ", filename)
-                            add(JioDownloadState.Saved(uri, title, artist))
+                            add(JioDownloadState.Saved(uri, title, artist, cursor.getLong(2)))
                         }
                     }
                 }.orEmpty()
@@ -148,22 +165,22 @@ class JioSaavn @Inject constructor(
         val uri = Uri.parse(song.contentUriString)
         if (!song.id.startsWith("jiosaavn:") || uri.scheme != "jiosaavn") return
         val media = uri.lastPathSegment?.let(::decodeMediaToken) ?: return
-        download(JioTrack(song.id.removePrefix("jiosaavn:"), song.title, song.displayArtist, song.album, song.duration, media, null))
+        download(JioTrack(song.id.removePrefix("jiosaavn:"), song.title, song.displayArtist, song.album, song.duration, media, null), song.albumArtUriString)
     }
 
     @Synchronized
-    internal fun download(track: JioTrack) {
+    internal fun download(track: JioTrack, coverUri: String? = null) {
         if (_downloads.value[track.id] is JioDownloadState.Downloading ||
             isAlreadyDownloaded(track)
         ) return
         setDownload(track.id, JioDownloadState.Downloading(null))
         scope.launch {
             try {
-                val uri = saveAudio(track) { setDownload(track.id, JioDownloadState.Downloading(it)) }
+                val (uri, bytes) = saveAudio(track, coverUri) { setDownload(track.id, JioDownloadState.Downloading(it)) }
                 downloadIndex.edit().putString(track.id, JSONObject()
-                    .put("uri", uri.toString()).put("title", track.title).put("artist", track.artist)
+                    .put("uri", uri.toString()).put("title", track.title).put("artist", track.artist).put("bytes", bytes)
                     .toString()).apply()
-                setDownload(track.id, JioDownloadState.Saved(uri, track.title, track.artist))
+                setDownload(track.id, JioDownloadState.Saved(uri, track.title, track.artist, bytes))
             } catch (cancelled: CancellationException) {
                 _downloads.update { it - track.id }
                 throw cancelled
@@ -171,6 +188,26 @@ class JioSaavn @Inject constructor(
                 setDownload(track.id, JioDownloadState.Failed)
             }
         }
+    }
+
+    private fun savedSize(uri: Uri): Long? =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+        }.getOrNull()
+
+    internal suspend fun deleteDownload(track: JioDownloadState.Saved) = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val removed = if (DocumentsContract.isDocumentUri(context, track.uri)) {
+            DocumentsContract.deleteDocument(resolver, track.uri)
+        } else {
+            resolver.delete(track.uri, null, null) > 0
+        }
+        check(removed)
+        val edit = downloadIndex.edit()
+        _downloads.value.filterValues { it is JioDownloadState.Saved && it.uri == track.uri }.keys.forEach(edit::remove)
+        edit.apply()
+        _downloads.update { all -> all.filterValues { it !is JioDownloadState.Saved || it.uri != track.uri } }
     }
 
     private fun setDownload(id: String, state: JioDownloadState) {
@@ -304,61 +341,108 @@ class JioSaavn @Inject constructor(
         }
     }
 
-    private suspend fun saveAudio(track: JioTrack, onProgress: (Float) -> Unit): Uri = withContext(Dispatchers.IO) {
+    private suspend fun saveAudio(
+        track: JioTrack,
+        coverUri: String?,
+        onProgress: (Float) -> Unit,
+    ): Pair<Uri, Long> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val rawName = listOf(track.artist, track.title).filter(String::isNotBlank).joinToString(" - ")
         val filename = rawName.map { if (it.isISOControl() || it in "/\\" ) '_' else it }.joinToString("").take(140) + ".m4a"
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, filename)
             put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+            put(MediaStore.Audio.Media.TITLE, track.title)
+            put(MediaStore.Audio.Media.ARTIST, track.artist)
+            put(MediaStore.Audio.Media.ALBUM, track.album)
             put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/ToneShelf/JioSaavn")
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
-        client().newCall(Request.Builder().url(track.media).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Audio request failed")
-            val length = response.body.contentLength()
-            val limit = 150L * 1024 * 1024
-            if (length == 0L || length > limit) throw IOException("Invalid track size")
-            val source = response.body.source()
-            val header = source.readByteArray(12)
-            if (header.decodeToString(4, 8) != "ftyp") throw IOException("Invalid MP4 track")
-            suspend fun copyAudio(output: OutputStream) {
-                output.write(header)
-                var size = header.size.toLong()
-                var reported = -1
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    ensureActive()
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    size += count
-                    if (size > limit) throw IOException("The track exceeded its size limit")
-                    output.write(buffer, 0, count)
-                    if (length > 0) {
-                        val percent = (size * 100 / length).toInt().coerceIn(0, 100)
-                        if (percent != reported) {
-                            reported = percent
-                            onProgress(percent / 100f)
+        val temporary = java.io.File.createTempFile("jio-download-", ".m4a", context.cacheDir)
+        try {
+            client().newCall(Request.Builder().url(track.media).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Audio request failed")
+                val length = response.body.contentLength()
+                val limit = 150L * 1024 * 1024
+                if (length == 0L || length > limit) throw IOException("Invalid track size")
+                val source = response.body.source()
+                val header = source.readByteArray(12)
+                if (header.decodeToString(4, 8) != "ftyp") throw IOException("Invalid MP4 track")
+                suspend fun copyAudio(output: OutputStream) {
+                    output.write(header)
+                    var size = header.size.toLong()
+                    var reported = -1
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        size += count
+                        if (size > limit) throw IOException("The track exceeded its size limit")
+                        output.write(buffer, 0, count)
+                        if (length > 0) {
+                            val percent = (size * 100 / length).toInt().coerceIn(0, 100)
+                            if (percent != reported) {
+                                reported = percent
+                                onProgress(percent / 100f)
+                            }
                         }
                     }
+                    if (length >= 0L && length != size) throw IOException("Incomplete download")
                 }
-                if (length >= 0L && length != size) throw IOException("Incomplete download")
+                temporary.outputStream().buffered().use { copyAudio(it) }
+            }
+
+            val cachedCover = coverUri?.let { Uri.parse(it) }
+                ?.takeIf { it.authority == "${context.packageName}.provider" }
+            val image = cachedCover?.let { uri ->
+                runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            } ?: artwork(track)
+            writeTrackTags(temporary, track, image)
+            val bytes = temporary.length()
+            fun copyTaggedFile(output: OutputStream) {
+                temporary.inputStream().buffered().use { it.copyTo(output) }
             }
             downloadFolders.writeIfSelected(
-                com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource.JIOSAAVN, filename, "audio/mp4", ::copyAudio,
-            )?.let { return@withContext it }
+                com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadSource.JIOSAAVN, filename, "audio/mp4", ::copyTaggedFile,
+            )?.let { return@withContext it to bytes }
 
             val item = resolver.insert(collection, values) ?: throw IOException("Cannot create download")
             try {
-                (resolver.openOutputStream(item) ?: throw IOException("Cannot write download")).use { copyAudio(it) }
+                (resolver.openOutputStream(item) ?: throw IOException("Cannot write download")).use(::copyTaggedFile)
                 check(resolver.update(item, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null) == 1)
-                item
+                item to bytes
             } catch (error: Exception) {
                 resolver.delete(item, null, null)
                 throw error
             }
+        } finally {
+            temporary.delete()
         }
+    }
+
+    private fun writeTrackTags(file: java.io.File, track: JioTrack, image: ByteArray?) {
+        val audio = AudioFileIO.read(file)
+        val tag = audio.tag ?: audio.createDefaultTag().also { audio.tag = it }
+        tag.setField(FieldKey.TITLE, track.title)
+        if (track.artist.isNotBlank()) tag.setField(FieldKey.ARTIST, track.artist)
+        if (track.album.isNotBlank()) tag.setField(FieldKey.ALBUM, track.album)
+        image?.let { bytes ->
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                tag.deleteArtworkField()
+                tag.setField(AndroidArtwork().apply {
+                    binaryData = bytes
+                    mimeType = bounds.outMimeType ?: "image/jpeg"
+                    pictureType = 3
+                    width = bounds.outWidth
+                    height = bounds.outHeight
+                })
+            }
+        }
+        audio.commit()
     }
 
     private fun parseTrack(entry: JSONObject): JioTrack? {

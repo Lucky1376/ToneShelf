@@ -43,8 +43,8 @@ class NavidromeDashboardViewModel @Inject constructor(
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage: StateFlow<String?> = _syncMessage.asStateFlow()
 
-    private val _selectedPlaylistSongs = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
-    val selectedPlaylistSongs: StateFlow<ImmutableList<Song>> = _selectedPlaylistSongs.asStateFlow()
+    private val _selectedPlaylistSongs = MutableStateFlow<ImmutableList<Song>?>(null)
+    val selectedPlaylistSongs: StateFlow<ImmutableList<Song>?> = _selectedPlaylistSongs.asStateFlow()
 
     private val _selectedPlaylistName = MutableStateFlow<String?>(null)
     val selectedPlaylistName: StateFlow<String?> = _selectedPlaylistName.asStateFlow()
@@ -62,6 +62,9 @@ class NavidromeDashboardViewModel @Inject constructor(
     val librarySelectionNeedsSync: StateFlow<Boolean> = _librarySelectionNeedsSync.asStateFlow()
 
     private var selectedPlaylistJob: Job? = null
+
+    val serviceName = repository.serviceName
+    init { viewModelScope.launch { repository.refreshServiceName() } }
 
     val username: String? get() = repository.username
     val serverUrl: String? get() = repository.serverUrl
@@ -147,13 +150,20 @@ class NavidromeDashboardViewModel @Inject constructor(
     }
 
     fun loadPlaylistSongs(playlistId: String, playlistName: String) {
+        clearSelectedPlaylist()
         _selectedPlaylistName.value = playlistName
-        selectedPlaylistJob?.cancel()
         selectedPlaylistJob = viewModelScope.launch {
             repository.getPlaylistSongs(playlistId).collect { songs ->
                 _selectedPlaylistSongs.value = songs.toImmutableList()
             }
         }
+    }
+
+    fun clearSelectedPlaylist() {
+        selectedPlaylistJob?.cancel()
+        selectedPlaylistJob = null
+        _selectedPlaylistName.value = null
+        _selectedPlaylistSongs.value = null
     }
 
     fun deletePlaylist(playlistId: String) {

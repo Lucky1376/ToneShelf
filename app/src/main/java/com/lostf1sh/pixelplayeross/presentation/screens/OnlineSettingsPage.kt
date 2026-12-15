@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -132,13 +134,16 @@ internal fun ToneShelfSettingsField(
 @Composable
 internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesViewModel = hiltViewModel()) {
     var route by remember { mutableStateOf<JioRoute?>(null) }
+    var protocol by remember { mutableStateOf("socks5") }
     var account by remember { mutableStateOf<SoulseekAccount?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         message = onlineSettingsAction(R.string.jio_route_invalid) {
-            route = viewModel.jioSaavn.route()
+            val stored = viewModel.jioSaavn.route()
+            protocol = stored.endpoint.substringBefore("://", "socks5")
+            route = stored.copy(endpoint = stored.endpoint.substringAfter("://"))
         }
         val accountError = onlineSettingsAction(R.string.soulseek_account_error) {
             account = viewModel.soulseek.account()
@@ -149,10 +154,29 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
         route?.let { current ->
             ToneShelfSettingsCard(stringResource(R.string.toneshelf_alternate_connection)) {
                 Text(stringResource(R.string.toneshelf_alternate_connection_description), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.toneshelf_proxy_protocol), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("socks5" to "SOCKS5", "http" to "HTTP").forEach { (value, label) ->
+                        FilterChip(
+                            selected = protocol == value,
+                            onClick = { protocol = value },
+                            label = { Text(label) },
+                            enabled = !busy,
+                        )
+                    }
+                }
                 ToneShelfSettingsField(
-                    value = current.endpoint, onValueChange = { route = current.copy(endpoint = it) },
+                    value = current.endpoint, onValueChange = { input ->
+                        val pastedProtocol = input.substringBefore("://", "").lowercase()
+                        if (pastedProtocol == "socks5" || pastedProtocol == "http") {
+                            protocol = pastedProtocol
+                            route = current.copy(endpoint = input.substringAfter("://"))
+                        } else {
+                            route = current.copy(endpoint = input)
+                        }
+                    },
                     label = { Text(stringResource(R.string.toneshelf_proxy_address)) },
-                    placeholder = { Text("socks5://host:port") },
+                    placeholder = { Text("host:port") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                 )
@@ -174,13 +198,16 @@ internal fun OnlineSettingsPage(onBack: () -> Unit, viewModel: OnlineServicesVie
                     checked = current.bypassWithVpn,
                     enabled = !busy,
                     onCheckedChange = { route = current.copy(bypassWithVpn = it) },
-                    leadingIcon = {},
                 )
                 Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            message = onlineSettingsAction(R.string.jio_route_invalid) { viewModel.jioSaavn.saveRoute(current) }
+                            val address = current.endpoint.trim()
+                            val endpoint = if (address.isEmpty()) "" else "$protocol://$address"
+                            message = onlineSettingsAction(R.string.jio_route_invalid) {
+                                viewModel.jioSaavn.saveRoute(current.copy(endpoint = endpoint))
+                            }
                                 ?: R.string.toneshelf_settings_saved
                         } finally {
                             busy = false
