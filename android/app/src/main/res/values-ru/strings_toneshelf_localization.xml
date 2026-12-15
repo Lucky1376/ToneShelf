@@ -129,4 +129,19 @@
     <string name="ts_remove">Удалить</string>
     <string name="ts_ai_auto_count">Длину выбирает ИИ</string>
     <string name="ts_choose_match">Выбрать текст вручную</string>
+    <string-array name="toneshelf_android_news">
+        <item>Плейлисты и микс дня с ИИ из вашей медиатеки.</item>
+        <item>Стриминг и загрузки JioSaavn, подключение Navidrome.</item>
+    </string-array>
+    <string-array name="toneshelf_android_fixes">
+        <item>Более плавное переключение треков, прокрутка и подсветка слов.</item>
+        <item>Сохранённые тексты можно записать в аудиофайлы из настроек текстов.</item>
+    </string-array>
+    <string name="ts_lyrics_batch_writing">Запись сохранённых текстов…</string>
+    <string name="ts_lyrics_batch_counting">Проверка сохранённых текстов…</string>
+    <string name="ts_lyrics_batch_count">Текстов сохранено вне аудиофайлов: %1$d</string>
+    <string name="ts_lyrics_batch_count_failed">Не удалось проверить сохранённые тексты</string>
+    <string name="ts_lyrics_batch_write">Записать все сохранённые тексты</string>
+    <string name="ts_lyrics_batch_retry">Проверить ещё раз</string>
+    <string name="ts_lyrics_batch_result">Записано: %1$d · Пропущено: %2$d</string>
 </resources>

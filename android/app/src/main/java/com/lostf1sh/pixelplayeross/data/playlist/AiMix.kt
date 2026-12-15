@@ -26,6 +26,8 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal data class AiMixResult(val title: String?, val songs: List<Song>)
+
 internal data class AiPrompt(val name: String, val text: String)
 
 internal data class AiMixConfig(
@@ -163,8 +165,8 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
         count: Int?,
         catalog: List<Song>,
         plays: Map<String, com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestionPlays> = emptyMap(),
-    ): List<Song> = withContext(Dispatchers.Default) {
-        if (catalog.isEmpty()) return@withContext emptyList()
+    ): AiMixResult = withContext(Dispatchers.Default) {
+        if (catalog.isEmpty()) return@withContext AiMixResult(null, emptyList())
         val endpoint = aiMixEndpoint(config.baseUrl) ?: throw IOException("Invalid AI endpoint")
         val candidates = if (plays.isEmpty()) selectCandidates(catalog, "$prompt ${config.instructions}")
         else {
@@ -194,7 +196,9 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
             if (limit == null) append("Choose the playlist length based on the request and relevance. ")
             else append("Select up to $limit different tracks. ")
             append("Use each track at most once. ")
-            append("Return only JSON with an ids array of integer catalog IDs in playback order. ")
+            append("Return only JSON with a title string and an ids array of integer catalog IDs in playback order. ")
+            append("Invent a short, distinctive playlist title reflecting the music, in the language of the request. ")
+            append("Avoid repeating the request verbatim or using generic names like AI Playlist. ")
             if (config.webSearch) append("Use only public artist and track names in web searches. ")
             if (config.instructions.isNotBlank()) append("\nPlaylist instructions: ${config.instructions}")
         }
@@ -239,12 +243,19 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
                 .getJSONObject("message").getString("content").trim()
         }
         val json = answer.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val ids = JSONObject(json).getJSONArray("ids")
-        (0 until ids.length()).asSequence()
+        val playlist = JSONObject(json)
+        val title = (playlist.opt("title") as? String)
+            ?.replace(Regex("""[\p{Cc}\s]+"""), " ")
+            ?.trim()
+            ?.take(60)
+            ?.takeIf(String::isNotBlank)
+        val ids = playlist.getJSONArray("ids")
+        val songs = (0 until ids.length()).asSequence()
             .mapNotNull { candidates.getOrNull(ids.optInt(it) - 1) }
             .distinctBy(Song::id)
             .take(limit ?: candidates.size)
             .toList()
+        AiMixResult(title, songs)
     }
 
     private suspend fun readResponse(request: Request, timeoutSeconds: Int = 120): String = suspendCancellableCoroutine { continuation ->

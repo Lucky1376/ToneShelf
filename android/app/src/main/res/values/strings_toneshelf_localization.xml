@@ -125,4 +125,19 @@
     <string name="ts_remove">Remove</string>
     <string name="ts_ai_auto_count">Length chosen by AI</string>
     <string name="ts_choose_match">Choose a match yourself</string>
+    <string-array name="toneshelf_android_news">
+        <item>AI playlists and Daily Mix from your library.</item>
+        <item>JioSaavn streaming, downloads and Navidrome integration.</item>
+    </string-array>
+    <string-array name="toneshelf_android_fixes">
+        <item>Smoother track changes, scrolling and word-timed lyrics.</item>
+        <item>Write saved lyrics to your audio files from Lyrics settings.</item>
+    </string-array>
+    <string name="ts_lyrics_batch_writing">Writing saved lyrics…</string>
+    <string name="ts_lyrics_batch_counting">Checking saved lyrics…</string>
+    <string name="ts_lyrics_batch_count">Saved lyrics outside audio files: %1$d</string>
+    <string name="ts_lyrics_batch_count_failed">Could not check the saved lyrics</string>
+    <string name="ts_lyrics_batch_write">Write all saved lyrics</string>
+    <string name="ts_lyrics_batch_retry">Check again</string>
+    <string name="ts_lyrics_batch_result">Written: %1$d · Skipped: %2$d</string>
 </resources>

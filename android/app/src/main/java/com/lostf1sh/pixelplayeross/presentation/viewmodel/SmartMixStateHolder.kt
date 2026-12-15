@@ -191,7 +191,7 @@ class SmartMixStateHolder @Inject constructor(
             val thinkingWindow = launch(start = CoroutineStart.UNDISPATCHED) { delay(MIX_MIN_THINKING_MS) }
             val usedAi = _useAi.value
             try {
-                val generated = if (usedAi) {
+                val (generated, aiTitle) = if (usedAi) {
                     val config = aiMixPreferences.read()
                     if (config.model.isBlank()) {
                         _error.value = context.getString(R.string.toneshelf_ai_configure)
@@ -209,9 +209,9 @@ class SmartMixStateHolder @Inject constructor(
                     aiMixClient.generate(
                         if (daily) config.copy(instructions = "") else config,
                         instruction, length, musicRepository.getAllSongsOnce(), plays,
-                    )
+                    ).let { it.songs to it.title }
                 } else {
-                    generator.generate(prompt, length ?: 25, length ?: 25)
+                    generator.generate(prompt, length ?: 25, length ?: 25) to null
                 }
                 val songs = generated.distinctBy { it.id }.take(length ?: generated.size)
                 thinkingWindow.join()
@@ -237,8 +237,12 @@ class SmartMixStateHolder @Inject constructor(
                 _mixPreview.value = MixPreview(
                     requestId = requestId,
                     request = request,
-                    suggestedName = request.replace(WHITESPACE, " ").take(MAX_NAME_LENGTH)
-                        .replaceFirstChar { it.titlecase() },
+                    suggestedName = when {
+                        usedAi && target != SmartMixTarget.DailyMix ->
+                            aiTitle ?: context.getString(R.string.toneshelf_ai_playlist)
+                        else -> request.replace(WHITESPACE, " ").take(MAX_NAME_LENGTH)
+                            .replaceFirstChar { it.titlecase() }
+                    },
                     songs = songs.toImmutableList(),
                     requestedCount = requestedCount,
                     isDailyMix = target == SmartMixTarget.DailyMix,

@@ -282,13 +282,50 @@ class SongMetadataEditor(
         )
     }
 
+    private val lyricsFields = setOf("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "TTML", "USLT", "SYLT")
+
+    private fun readLyricProperties(file: File) =
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            TagLib.getMetadata(it.detachFd())?.propertyMap
+        }
+
+    private fun AbstractID3v2Tag.otherLyricKeys(): List<String> =
+        getFields("TXXX").mapNotNull { frame ->
+            ((frame as? AbstractID3v2Frame)?.body as? FrameBodyTXXX)?.description
+        }.filter { it.uppercase() in lyricsFields }.distinct()
+
+    /** Returns null when the local file can't be inspected. */
+    suspend fun hasEmbeddedLyrics(path: String): Boolean? = withContext(Dispatchers.IO) {
+        try {
+            val file = File(path)
+            if (!file.isFile) return@withContext null
+            if (file.extension.equals("mp3", ignoreCase = true)) {
+                val tag = AudioFileIO.read(file).tag as? AbstractID3v2Tag
+                tag != null && (tag.getFields("USLT").isNotEmpty() ||
+                    tag.getFields("SYLT").isNotEmpty() || tag.otherLyricKeys().isNotEmpty())
+            } else {
+                readLyricProperties(file)?.any { (key, values) ->
+                    key in lyricsFields && values.any(String::isNotBlank)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /** Modify just the lyric fields on a verified copy, using the existing recovery gate. */
-    suspend fun writeLyrics(songId: Long, expectedPath: String, lyrics: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun writeLyrics(
+        songId: Long,
+        expectedPath: String,
+        lyrics: String,
+        onlyIfMissing: Boolean = false,
+    ): Boolean = withContext(Dispatchers.IO) {
         if (songId <= 0 || lyrics.length > MetadataLimits.MAX_LYRICS_LENGTH) return@withContext false
         val path = getFilePathFromMediaStore(songId) ?: return@withContext false
         if (File(path).canonicalPath != File(expectedPath).canonicalPath) return@withContext false
         writeBackGate.writeSong(path = path, refused = { false }) {
-            val fields = setOf("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "TTML", "USLT", "SYLT")
+            if (onlyIfMissing && hasEmbeddedLyrics(path) != false) return@writeSong false
+            val fields = lyricsFields
             // Some encoders write TXXX:lyrics alongside USLT. TagLib only exposes
             // one of these in its property map. Remove every version on the copy.
             if (File(path).extension.equals("mp3", ignoreCase = true)) {
@@ -298,10 +335,7 @@ class SongMetadataEditor(
                     val tag = audio.tag as? AbstractID3v2Tag ?: ID3v24Tag().also { audio.tag = it }
                     tag.removeFrame("USLT")
                     tag.removeFrame("SYLT")
-                    val lyricKeys = tag.getFields("TXXX").mapNotNull { frame ->
-                        ((frame as? AbstractID3v2Frame)?.body as? FrameBodyTXXX)?.description
-                    }.filter { it.uppercase() in fields }.distinct()
-                    lyricKeys.forEach { tag.removeReplayGainId3Field(it) }
+                    tag.otherLyricKeys().forEach { tag.removeReplayGainId3Field(it) }
                     if (lyrics.isNotEmpty()) tag.setField(FieldKey.LYRICS, lyrics)
                     audio.commit()
                     val saved = AudioFileIO.read(temp).tag
@@ -309,10 +343,7 @@ class SongMetadataEditor(
                         lyrics.replace("\r\n", "\n")
                 }
             }
-            fun readTags(file: File) = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
-                TagLib.getMetadata(it.detachFd())?.propertyMap
-            }
-            val tags = HashMap(readTags(File(path)) ?: return@writeSong false)
+            val tags = HashMap(readLyricProperties(File(path)) ?: return@writeSong false)
             if (lyrics.isEmpty() && fields.none(tags::containsKey)) return@writeSong true
             if (lyrics.isNotEmpty() && tags["LYRICS"]?.singleOrNull() == lyrics &&
                 fields.none { it != "LYRICS" && tags.containsKey(it) }
@@ -324,7 +355,7 @@ class SongMetadataEditor(
                 val saved = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_WRITE).use {
                     TagLib.savePropertyMap(it.detachFd(), tags)
                 }
-                val written = readTags(temp)
+                val written = readLyricProperties(temp)
                 saved && written != null && if (lyrics.isEmpty()) {
                     fields.none { !written[it].isNullOrEmpty() }
                 } else {
