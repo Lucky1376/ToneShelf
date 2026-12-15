@@ -259,10 +259,12 @@ fun LyricsSheet(
     playbackPositionFlow: StateFlow<Long>,
     lyricsSearchUiState: LyricsSearchUiState,
     resetLyricsForCurrentSong: () -> Unit,
-    onSearchLyrics: (Boolean) -> Unit,
-    onPickResult: (LyricsSearchResult) -> Unit,
+    clearTrackLyrics: () -> Unit,
+    defaultWrite: Boolean,
+    onSearchLyrics: (Boolean, Boolean) -> Unit,
+    onPickResult: (LyricsSearchResult, Boolean) -> Unit,
     onManualSearch: (String, String?) -> Unit,
-    onImportLyrics: () -> Unit,
+    onImportLyrics: (Boolean) -> Unit,
     onDismissLyricsSearch: () -> Unit,
     lyricsSyncOffset: Int,
     onLyricsSyncOffsetChange: (Int) -> Unit,
@@ -592,6 +594,7 @@ fun LyricsSheet(
             FetchLyricsDialog(
                 uiState = lyricsSearchUiState,
                 currentSong = currentSong,
+                defaultWrite = defaultWrite,
                 onConfirm = onSearchLyrics,
                 onPickResult = onPickResult,
                 onManualSearch = onManualSearch,
@@ -1089,6 +1092,7 @@ fun LyricsSheet(
                 shapes = MaterialTheme.shapes
             ) {
                 LyricsMoreBottomSheet(
+                    songKey = currentSong?.id,
                     onDismissRequest = { showMoreSheet = false },
                     sheetState = moreSheetState,
                     lyrics = lyrics,
@@ -1104,6 +1108,10 @@ fun LyricsSheet(
                             ),
                             lyricsCopiedMessage
                         )
+                    },
+                    onClearTrackLyrics = {
+                        wasResetTriggered = true
+                        clearTrackLyrics()
                     },
                     onResetImportedLyrics = {
                         wasResetTriggered = true

@@ -250,6 +250,7 @@ constructor(
         val ARTIST_LOCAL_IMAGE_FALLBACK = booleanPreferencesKey("artist_local_image_fallback")
         val ARTIST_IMAGE_SOURCE = stringPreferencesKey("artist_image_source")
         val ONLINE_LYRICS_PROVIDERS = stringSetPreferencesKey("online_lyrics_providers")
+        val WRITE_LYRICS = booleanPreferencesKey("write_lyrics_to_audio")
         val SHOW_LYRICS_CAPSULE = booleanPreferencesKey("show_lyrics_capsule")
         val SHOW_LYRICS_ROMANIZATION = booleanPreferencesKey("show_lyrics_romanization")
         val ONLINE_LYRICS_PROVIDER = stringPreferencesKey("online_lyrics_provider")
@@ -749,6 +750,12 @@ constructor(
             preferences[PreferencesKeys.ONLINE_LYRICS_PROVIDERS] =
                 if (enabled) previous + provider.name else previous - provider.name
         }
+    }
+
+    val writeLyricsToAudio = dataStore.data.map { it[PreferencesKeys.WRITE_LYRICS] ?: false }.distinctUntilChanged()
+
+    suspend fun setWriteLyricsToAudio(enabled: Boolean) {
+        dataStore.edit { it[PreferencesKeys.WRITE_LYRICS] = enabled }
     }
 
     val showLyricsCapsuleFlow = dataStore.data.map { it[PreferencesKeys.SHOW_LYRICS_CAPSULE] ?: false }

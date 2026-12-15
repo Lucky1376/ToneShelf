@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -63,7 +64,12 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
         try {
-            form = viewModel.preferences.read()
+            val stored = viewModel.preferences.read()
+            val active = stored.savedPrompts.firstOrNull {
+                it.text == stored.instructions && (stored.selectedPrompt.isBlank() || stored.selectedPrompt == "custom/" + it.name)
+            }
+            promptName = active?.name.orEmpty()
+            form = if (active == null) stored else stored.copy(selectedPrompt = "custom/" + active.name)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -127,17 +133,59 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                     }
                 }
             }
+            ToneShelfSettingsCard(stringResource(R.string.ts_ai_parameters)) {
+                SwitchSettingItem(
+                    title = stringResource(R.string.ts_web_search),
+                    subtitle = stringResource(R.string.ts_web_help),
+                    checked = config.webSearch,
+                    onCheckedChange = { form = config.copy(webSearch = it) }
+                )
+                AnimatedVisibility(visible = !config.webSearch) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SwitchSettingItem(
+                            title = stringResource(R.string.ts_sampling), subtitle = "",
+                            checked = config.sampling,
+                            onCheckedChange = { form = config.copy(sampling = it) }
+                        )
+                        AnimatedVisibility(visible = config.sampling) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AiScale(stringResource(R.string.ts_temperature), config.temperature, 0f..2f, 19) { form = config.copy(temperature = it) }
+                                AiScale("Top P", config.topP, 0f..1f, 19) { form = config.copy(topP = it) }
+                                AiScale(stringResource(R.string.ts_presence), config.presencePenalty, -2f..2f, 39) { form = config.copy(presencePenalty = it) }
+                                AiScale(stringResource(R.string.ts_frequency), config.frequencyPenalty, -2f..2f, 39) { form = config.copy(frequencyPenalty = it) }
+                            }
+                        }
+                    }
+                }
+                AiScale(stringResource(R.string.ts_max_tokens), config.maxTokens.toFloat(), 128f..8192f, 62) {
+                    form = config.copy(maxTokens = kotlin.math.round(it).toInt())
+                }
+                AiScale(stringResource(R.string.ts_timeout), config.timeoutSeconds.toFloat(), 15f..600f, 38) {
+                    form = config.copy(timeoutSeconds = kotlin.math.round(it).toInt())
+                }
+            }
             ToneShelfSettingsCard(stringResource(R.string.toneshelf_prompt_library)) {
                 val templates = listOf(
                     R.string.toneshelf_prompt_balance to R.string.toneshelf_prompt_balance_text,
                     R.string.toneshelf_prompt_discovery to R.string.toneshelf_prompt_discovery_text,
                     R.string.toneshelf_prompt_flow to R.string.toneshelf_prompt_flow_text,
                 )
-                templates.forEach { (nameResource, textResource) ->
+                fun selectPrompt(id: String, name: String, text: String) {
+                    try {
+                        viewModel.preferences.selectPrompt(id, text)
+                        promptName = name
+                        form = config.copy(instructions = text, selectedPrompt = id)
+                    } catch (_: Exception) {
+                        message = R.string.ai_mix_save_error
+                    }
+                }
+                templates.forEachIndexed { index, (nameResource, textResource) ->
                     val template = stringResource(textResource)
                     FilterChip(
-                        selected = promptName.isBlank() && config.instructions == template,
-                        onClick = { promptName = ""; form = config.copy(instructions = template) },
+                        selected = config.selectedPrompt == "preset/$index" ||
+                            (config.selectedPrompt.isBlank() && config.instructions == template),
+                        enabled = !busy,
+                        onClick = { selectPrompt("preset/$index", "", template) },
                         label = { Text(stringResource(nameResource)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -145,19 +193,25 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                 config.savedPrompts.forEach { prompt ->
                     Row(Modifier.fillMaxWidth()) {
                         FilterChip(
-                            selected = promptName == prompt.name && config.instructions == prompt.text,
-                            onClick = { promptName = prompt.name; form = config.copy(instructions = prompt.text) },
+                            selected = config.selectedPrompt == "custom/" + prompt.name,
+                            enabled = !busy,
+                            onClick = { selectPrompt("custom/" + prompt.name, prompt.name, prompt.text) },
                             label = { Text(prompt.name) },
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(onClick = {
-                            form = config.copy(savedPrompts = config.savedPrompts - prompt)
+                            val deletedActive = config.selectedPrompt == "custom/" + prompt.name
+                            form = config.copy(
+                                savedPrompts = config.savedPrompts - prompt,
+                                selectedPrompt = if (deletedActive) "" else config.selectedPrompt,
+                                instructions = if (deletedActive) "" else config.instructions
+                            )
                             if (promptName == prompt.name) promptName = ""
                         }) { Text(stringResource(R.string.toneshelf_remove_prompt)) }
                     }
                 }
                 ToneShelfSettingsField(
-                    value = config.instructions, onValueChange = { form = config.copy(instructions = it.take(4000)) },
+                    value = config.instructions, onValueChange = { form = config.copy(instructions = it.take(4000), selectedPrompt = "") },
                     label = { Text(stringResource(R.string.ai_mix_prompt)) },
                     minLines = 3, modifier = Modifier.fillMaxWidth(),
                 )
@@ -171,7 +225,10 @@ internal fun AiSettingsPage(onBack: () -> Unit, viewModel: AiMixSettingsViewMode
                         (config.savedPrompts.size < 32 || config.savedPrompts.any { it.name == promptName.trim() }),
                     onClick = {
                         val named = AiPrompt(promptName.trim(), config.instructions.trim())
-                        val next = config.copy(savedPrompts = config.savedPrompts.filterNot { it.name == named.name } + named)
+                        val next = config.copy(
+                            savedPrompts = config.savedPrompts.filterNot { it.name == named.name } + named,
+                            instructions = named.text, selectedPrompt = "custom/" + named.name
+                        )
                         busy = true
                         scope.launch {
                             try {
@@ -258,4 +315,13 @@ private fun modelNote(model: String): Int? = when (model.trim().lowercase()) {
     "gpt-6.1-terra" -> R.string.toneshelf_model_terra
     "gpt-6.2-astra" -> R.string.toneshelf_model_astra
     else -> null
+}
+
+@Composable
+private fun AiScale(label: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int, onValue: (Float) -> Unit) {
+    val formatted = if (range.endInclusive > 10f) value.toInt().toString() else "%.2f".format(value)
+    Column {
+        Text("$label · $formatted", style = MaterialTheme.typography.titleSmall)
+        androidx.compose.material3.Slider(value = value, onValueChange = onValue, valueRange = range, steps = steps)
+    }
 }

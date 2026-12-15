@@ -2,7 +2,6 @@ package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.media.AudioMetadataReader
-import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
 import com.lostf1sh.pixelplayeross.data.media.SongMetadataEditor
 import com.lostf1sh.pixelplayeross.data.model.Lyrics
 import com.lostf1sh.pixelplayeross.data.model.LyricsSourcePreference
@@ -74,6 +73,10 @@ class LyricsStateHolder @Inject constructor(
     )
     val songUpdates = _songUpdates.asSharedFlow()
 
+    private val _fileRequests = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Song, String>>()
+    val fileRequests = _fileRequests.asSharedFlow()
+    private val _fileMessages = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    val fileMessages = _fileMessages.asSharedFlow()
     private val _messageEvents = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
@@ -134,6 +137,15 @@ class LyricsStateHolder @Inject constructor(
 
             if (pendingLoad === request) pendingLoad = null
             loadCallback?.onLyricsLoaded(targetSongId, fetchedLyrics)
+            if (fetchedLyrics?.areFromRemote == true && song.id.toLongOrNull()?.let { it > 0 } == true &&
+                userPreferencesRepository.writeLyricsToAudio.first()
+            ) {
+                val synced = fetchedLyrics.synced
+                val raw = if (!synced.isNullOrEmpty()) {
+                    LyricsUtils.toEnhancedLrc(synced, includeWordTimings = synced.any { !it.words.isNullOrEmpty() })
+                } else fetchedLyrics.plain.orEmpty().joinToString("\n")
+                if (raw.isNotBlank()) writeToFileWithAccess(song, raw)
+            }
         }
     }
 
@@ -181,6 +193,7 @@ class LyricsStateHolder @Inject constructor(
         song: Song,
         forcePickResults: Boolean,
         sourcePreference: LyricsSourcePreference,
+        writeToFile: Boolean = false,
         contextHelper: (Int) -> String
     ) {
         loadingJob?.cancel()
@@ -197,6 +210,7 @@ class LyricsStateHolder @Inject constructor(
                     val (lyrics, rawLyrics) = storedLyrics
                     _searchUiState.value = LyricsSearchUiState.Success(lyrics)
                     _songUpdates.emit(song.withPersistedLyrics(rawLyrics, refreshedAlbumArtUri = null) to lyrics)
+                    if (writeToFile) saveToFile(song, rawLyrics)
                     _messageEvents.emit(contextHelper(R.string.lyrics_already_available))
                     return@launch
                 }
@@ -214,7 +228,7 @@ class LyricsStateHolder @Inject constructor(
                 )
             }
 
-            for (sourceCheck in localSourceChecks) {
+            if (!forcePickResults) for (sourceCheck in localSourceChecks) {
                 val result = withContext(Dispatchers.IO) { sourceCheck() }
                 if (result != null) {
                     val (rawLyrics, messageResId) = result
@@ -229,6 +243,7 @@ class LyricsStateHolder @Inject constructor(
                         }
 
                         _songUpdates.emit(song.copy(lyrics = rawLyrics) to lyrics)
+                        if (writeToFile && messageResId == R.string.local_lrc_already_available) saveToFile(song, rawLyrics)
                         _messageEvents.emit(contextHelper(messageResId))
                         return@launch
                     }
@@ -248,8 +263,8 @@ class LyricsStateHolder @Inject constructor(
                 musicRepository.getLyricsFromRemote(song)
                     .onSuccess { (lyrics, rawLyrics) ->
                         _searchUiState.value = LyricsSearchUiState.Success(lyrics)
-                        val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(song, rawLyrics)
-                        val updatedSong = song.withPersistedLyrics(rawLyrics, refreshedAlbumArtUri)
+                        if (writeToFile) saveToFile(song, rawLyrics)
+                        val updatedSong = song.withPersistedLyrics(rawLyrics, null)
                         _songUpdates.emit(updatedSong to lyrics)
                     }
                     .onFailure { error ->
@@ -292,7 +307,7 @@ class LyricsStateHolder @Inject constructor(
     /**
      * Accept a search result.
      */
-    fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song) {
+    fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song, writeToFile: Boolean = false) {
         cancelLoading()
         scope?.launch {
             _searchUiState.value = LyricsSearchUiState.Success(result.lyrics)
@@ -304,8 +319,8 @@ class LyricsStateHolder @Inject constructor(
                 musicRepository.updateLyrics(songId, result.rawLyrics)
             }
 
-            val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, result.rawLyrics)
-            val updatedSong = currentSong.withPersistedLyrics(result.rawLyrics, refreshedAlbumArtUri)
+            if (writeToFile) saveToFile(currentSong, result.rawLyrics)
+            val updatedSong = currentSong.withPersistedLyrics(result.rawLyrics, null)
 
             _songUpdates.emit(updatedSong to result.lyrics)
         }
@@ -314,7 +329,7 @@ class LyricsStateHolder @Inject constructor(
     /**
      * Import from file.
      */
-    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport, currentSong: Song?, writeToFile: Boolean = false) {
         scope?.launch {
             val sanitizedContent = validatedImport.sanitizedContent
             val parsedLyrics = validatedImport.parsedLyrics
@@ -324,11 +339,12 @@ class LyricsStateHolder @Inject constructor(
             else if (currentSong?.id == songId) musicRepository.updateStreamLyrics(currentSong, parsedLyrics)
 
             if (currentSong?.id == songId) {
+                if (writeToFile) saveToFile(currentSong, sanitizedContent)
                 val updatedSong = currentSong.copy(lyrics = sanitizedContent)
                 _songUpdates.emit(updatedSong to parsedLyrics.takeIf(::hasValidLyrics))
             }
 
-            _messageEvents.emit("Lyrics imported successfully!")
+            if (!writeToFile) _fileMessages.emit(R.string.ts_lyrics_imported)
         }
     }
 
@@ -413,36 +429,33 @@ class LyricsStateHolder @Inject constructor(
         }.getOrNull()
     }
 
-    private suspend fun persistLyricsToFileMetadataIfPossible(song: Song, rawLyrics: String): String? {
-        val songId = song.id.toLongOrNull() ?: return null
-        val normalizedLyrics = rawLyrics.trim()
-        if (normalizedLyrics.isBlank()) return null
+    private suspend fun saveToFile(song: Song, rawLyrics: String) {
+        if (rawLyrics.isNotBlank() && (song.id.toLongOrNull() ?: 0L) > 0) _fileRequests.emit(song to rawLyrics)
+    }
 
-        return withContext(Dispatchers.IO) {
-            val existingArtwork = runCatching {
-                AudioMetadataReader.read(File(song.path))?.artwork
-            }.getOrNull()
+    suspend fun writeToFileWithAccess(song: Song, rawLyrics: String) {
+        val id = song.id.toLongOrNull()?.takeIf { it > 0 } ?: return
+        if (rawLyrics.isBlank()) return
+        val saved = try {
+            songMetadataEditor.writeLyrics(id, song.path, rawLyrics.trim())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        _fileMessages.emit(if (saved) R.string.ts_lyrics_written else R.string.ts_lyrics_write_failed)
+    }
 
-            val coverArtUpdate = existingArtwork?.let { artwork ->
-                CoverArtUpdate(
-                    bytes = artwork.bytes,
-                    mimeType = artwork.mimeType ?: "image/jpeg"
-                )
+    fun clearTrackLyrics(song: Song, failureMessage: String) {
+        resetImportedLyrics(failureMessage) {
+            val id = song.id.toLongOrNull()
+            if (id == null) {
+                musicRepository.resetStreamLyrics(song.id)
+            } else {
+                if (id > 0) check(songMetadataEditor.writeLyrics(id, song.path, ""))
+                musicRepository.clearTrackLyrics(id)
             }
-
-            runCatching {
-                songMetadataEditor.editSongMetadata(
-                    songId = songId,
-                    newTitle = song.title,
-                    newArtist = song.artist,
-                    newAlbum = song.album,
-                    newGenre = song.genre ?: "",
-                    newLyrics = normalizedLyrics,
-                    newTrackNumber = song.trackNumber,
-                    newDiscNumber = song.discNumber,
-                    coverArtUpdate = coverArtUpdate
-                )
-            }.getOrNull()?.updatedAlbumArtUri
+            song.id
         }
     }
 

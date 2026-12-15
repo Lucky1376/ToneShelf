@@ -68,6 +68,9 @@ class SmartMixStateHolder @Inject constructor(
     val target: StateFlow<SmartMixTarget?> = _target.asStateFlow()
     private val _useAi = MutableStateFlow(false)
     val useAi = _useAi.asStateFlow()
+    private val _parameters = MutableStateFlow<AiRequestParameters?>(null)
+    val parameters = _parameters.asStateFlow()
+    private var parametersJob: kotlinx.coroutines.Job? = null
 
     private val _isGenerating = MutableStateFlow(false)
     val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
@@ -101,9 +104,22 @@ class SmartMixStateHolder @Inject constructor(
         if (_mixActionInProgress.value) return
         if (!(useAi && target == SmartMixTarget.DailyMix)) refreshMixSuggestions()
         resetMixPreview()
+        parametersJob?.cancel()
+        _parameters.value = null
+        if (useAi && target != SmartMixTarget.DailyMix) {
+            parametersJob = scope.launch {
+                try {
+                    _parameters.value = aiMixPreferences.read().requestParameters(daily = false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    _error.value = context.getString(R.string.ai_mix_save_error)
+                }
+            }
+        }
         _useAi.value = useAi
         _target.value = target
-        if (useAi && target == SmartMixTarget.DailyMix) generate("", 30)
+        if (useAi && target == SmartMixTarget.DailyMix) generate("", null)
     }
 
     fun dismiss() {
@@ -159,14 +175,11 @@ class SmartMixStateHolder @Inject constructor(
         _isGenerating.value = false
     }
 
-    /**
-     * Generates a preview of up to [maxSongs] songs. The length is an upper bound filled with
-     * every match: both bounds are [maxSongs], so an artist request is not cut to a random few.
-     */
-    fun generate(prompt: String, maxSongs: Int) {
+    /** A null AI limit leaves the number of matches to the model. */
+    fun generate(prompt: String, maxSongs: Int?) {
         if ((!_useAi.value && prompt.isBlank()) || _isGenerating.value || _mixActionInProgress.value) return
         val target = _target.value ?: return
-        val length = maxSongs.coerceIn(1, MAX_MIX_LENGTH)
+        val length = maxSongs?.coerceIn(1, MAX_MIX_LENGTH)
         val requestId = ++mixRequestId
         _mixPreview.value = null
         _isGenerating.value = true
@@ -185,6 +198,8 @@ class SmartMixStateHolder @Inject constructor(
                         return@launch
                     }
                     val daily = target == SmartMixTarget.DailyMix
+                    parametersJob?.cancel()
+                    _parameters.value = config.requestParameters(daily)
                     val plays = if (daily) dailyMixManager.getAllEngagementStats()
                         .mapValues { (_, stats) -> MixSuggestionPlays(stats.playCount, stats.lastPlayedTimestamp) }
                     else emptyMap()
@@ -196,9 +211,9 @@ class SmartMixStateHolder @Inject constructor(
                         instruction, length, musicRepository.getAllSongsOnce(), plays,
                     )
                 } else {
-                    generator.generate(prompt, length, length)
+                    generator.generate(prompt, length ?: 25, length ?: 25)
                 }
-                val songs = generated.distinctBy { it.id }.take(length)
+                val songs = generated.distinctBy { it.id }.take(length ?: generated.size)
                 thinkingWindow.join()
                 if (requestId != mixRequestId) return@launch
                 if (songs.isEmpty()) {
@@ -208,7 +223,7 @@ class SmartMixStateHolder @Inject constructor(
                 val request = prompt.replace(DIRECTIVE, " ").trim().ifBlank {
                     context.getString(if (target == SmartMixTarget.DailyMix) R.string.toneshelf_ai_daily else R.string.toneshelf_ai_playlist)
                 }
-                val requestedCount = REQUESTED_LENGTH.find(prompt)?.groupValues?.get(1)?.toIntOrNull()
+                val requestedCount = if (usedAi) length else REQUESTED_LENGTH.find(prompt)?.groupValues?.get(1)?.toIntOrNull()
                 // Remembered only once it produced a mix, so suggestions never offer a dead end.
                 scope.launch {
                     try {
@@ -234,7 +249,11 @@ class SmartMixStateHolder @Inject constructor(
                 thinkingWindow.join()
                 if (requestId == mixRequestId) {
                     Timber.tag(TAG).e("Mix preview failed (%s)", error.javaClass.simpleName)
-                    _error.value = context.getString(if (usedAi) R.string.ai_mix_request_error else R.string.mix_no_matches)
+                    _error.value = context.getString(when {
+                        !usedAi -> R.string.mix_no_matches
+                        _parameters.value?.webSearch == true -> R.string.ts_web_failed
+                        else -> R.string.ai_mix_request_error
+                    })
                 }
             } finally {
                 if (requestId == mixRequestId) _isGenerating.value = false
@@ -338,3 +357,21 @@ class SmartMixStateHolder @Inject constructor(
         val WHITESPACE = Regex("\\s+")
     }
 }
+
+data class AiRequestParameters(
+    val model: String,
+    val instructions: String,
+    val webSearch: Boolean,
+    val sampling: String?,
+    val maxTokens: Int,
+    val timeoutSeconds: Int,
+)
+
+private fun com.lostf1sh.pixelplayeross.data.playlist.AiMixConfig.requestParameters(daily: Boolean) =
+    AiRequestParameters(
+        model, if (daily) "" else instructions, webSearch,
+        if (sampling && !webSearch) {
+            "T %.2f · Top P %.2f · Presence %.2f · Frequency %.2f".format(temperature, topP, presencePenalty, frequencyPenalty)
+        } else null,
+        maxTokens, timeoutSeconds,
+    )

@@ -1,6 +1,15 @@
 package com.lostf1sh.pixelplayeross.presentation.components.subcomps
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +36,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,15 +70,20 @@ import kotlinx.collections.immutable.ImmutableList
 fun FetchLyricsDialog(
     uiState: LyricsSearchUiState,
     currentSong: Song?,
-    onConfirm: (Boolean) -> Unit,
-    onPickResult: (LyricsSearchResult) -> Unit,
+    defaultWrite: Boolean,
+    onConfirm: (Boolean, Boolean) -> Unit,
+    onPickResult: (LyricsSearchResult, Boolean) -> Unit,
     onManualSearch: (String, String?) -> Unit,
     onDismiss: () -> Unit,
-    onImport: () -> Unit
+    onImport: (Boolean) -> Unit
 ) {
     if (uiState is LyricsSearchUiState.Success) return
 
-    var forcePickResults by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("lyrics_search", 0) }
+    var forcePickResults by rememberSaveable { mutableStateOf(preferences.getBoolean("pick_results", false)) }
+    val local = (currentSong?.id?.toLongOrNull() ?: -1L) > 0L
+    var writeToFile by rememberSaveable(currentSong?.id, defaultWrite) { mutableStateOf(local && defaultWrite) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -87,47 +98,63 @@ fun FetchLyricsDialog(
             tonalElevation = 6.dp
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                when (uiState) {
-                    LyricsSearchUiState.Idle -> {
-                        IdleContent(
-                            currentSong = currentSong,
-                            forcePickResults = forcePickResults,
-                            onToggleForcePickResults = { forcePickResults = it },
-                            onSearch = { onConfirm(forcePickResults) },
-                            onImport = onImport,
-                            onCancel = onDismiss
-                        )
-                    }
-                    LyricsSearchUiState.Loading -> {
-                        LoadingContent()
-                    }
-                    is LyricsSearchUiState.PickResult -> {
-                        PickResultContent(
-                            results = uiState.results,
-                            isSearching = uiState.isSearching,
-                            onPickResult = onPickResult,
-                            onCancel = onDismiss
-                        )
-                    }
-                    is LyricsSearchUiState.NotFound -> {
-                        NotFoundContent(
-                            message = uiState.message,
-                            initialTitle = currentSong?.title.orEmpty(),
-                            initialArtist = currentSong?.displayArtist,
-                            onManualSearch = { title, artist ->
-                                onManualSearch(title, artist)
-                            },
-                            onCancel = onDismiss
-                        )
-                    }
-                    is LyricsSearchUiState.Error -> {
-                        ErrorContent(
-                            message = uiState.message,
-                            onDismiss = onDismiss
-                        )
+                AnimatedContent(
+                    targetState = uiState,
+                    contentKey = { it::class },
+                    label = "lyricsSearchStage"
+                ) { stage ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        when (stage) {
+                            is LyricsSearchUiState.Success -> Unit
+                            LyricsSearchUiState.Idle -> {
+                                Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    IdleContent(
+                                        currentSong = currentSong,
+                                        forcePickResults = forcePickResults,
+                                        onToggleForcePickResults = {
+                                            forcePickResults = it
+                                            preferences.edit().putBoolean("pick_results", it).apply()
+                                        },
+                                        writeToFile = writeToFile,
+                                        onToggleWrite = if (local) { checked -> writeToFile = checked } else null,
+                                        onSearch = { onConfirm(forcePickResults, writeToFile) },
+                                        onImport = { onImport(writeToFile) },
+                                        onCancel = onDismiss
+                                    )
+                                }
+                            }
+                            LyricsSearchUiState.Loading -> {
+                                LoadingContent()
+                            }
+                            is LyricsSearchUiState.PickResult -> {
+                                PickResultContent(
+                                    results = stage.results,
+                                    isSearching = stage.isSearching,
+                                    onPickResult = { onPickResult(it, writeToFile) },
+                                    onCancel = onDismiss
+                                )
+                            }
+                            is LyricsSearchUiState.NotFound -> {
+                                NotFoundContent(
+                                    message = stage.message,
+                                    initialTitle = currentSong?.title.orEmpty(),
+                                    initialArtist = currentSong?.displayArtist,
+                                    onManualSearch = { title, artist ->
+                                        onManualSearch(title, artist)
+                                    },
+                                    onCancel = onDismiss
+                                )
+                            }
+                            is LyricsSearchUiState.Error -> {
+                                ErrorContent(
+                                    message = stage.message,
+                                    onDismiss = onDismiss
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -140,13 +167,15 @@ private fun IdleContent(
     currentSong: Song?,
     forcePickResults: Boolean,
     onToggleForcePickResults: (Boolean) -> Unit,
+    writeToFile: Boolean,
+    onToggleWrite: ((Boolean) -> Unit)?,
     onSearch: () -> Unit,
     onImport: () -> Unit,
     onCancel: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(46.dp)
             .clip(RoundedStarShape(
                 sides = 8,
                 curve = 0.1,
@@ -158,12 +187,12 @@ private fun IdleContent(
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(26.dp),
             tint = MaterialTheme.colorScheme.onSecondaryContainer
         )
     }
 
-    Spacer(modifier = Modifier.height(20.dp))
+    Spacer(modifier = Modifier.height(10.dp))
 
     if (currentSong != null) {
         Text(
@@ -197,45 +226,27 @@ private fun IdleContent(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
-    Spacer(modifier = Modifier.height(32.dp))
+    Spacer(modifier = Modifier.height(14.dp))
 
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
+    com.lostf1sh.pixelplayeross.presentation.screens.SwitchSettingItem(
+        title = stringResource(R.string.fetch_lyrics_show_options_title),
+        subtitle = stringResource(R.string.ts_choose_match),
+        checked = forcePickResults,
+        onCheckedChange = onToggleForcePickResults,
+        modifier = Modifier.clickable { onToggleForcePickResults(!forcePickResults) }
+    )
+    Spacer(Modifier.height(6.dp))
+    if (onToggleWrite != null) {
+        com.lostf1sh.pixelplayeross.presentation.screens.SwitchSettingItem(
+            title = stringResource(R.string.ts_write_file),
+            subtitle = stringResource(R.string.ts_keep_app).takeUnless { writeToFile }.orEmpty(),
+            checked = writeToFile,
+            onCheckedChange = onToggleWrite,
+            modifier = Modifier.animateContentSize(tween(270)).clickable { onToggleWrite(!writeToFile) }
         )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.fetch_lyrics_show_options_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Text(
-                    text = stringResource(R.string.fetch_lyrics_show_options_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
-                )
-            }
-            Switch(
-                checked = forcePickResults,
-                onCheckedChange = onToggleForcePickResults,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                )
-            )
-        }
+    } else {
+        Text(stringResource(R.string.ts_keep_app), style = MaterialTheme.typography.bodyMedium)
     }
-
     Spacer(modifier = Modifier.height(16.dp))
 
     Column(
@@ -308,9 +319,8 @@ private fun PickResultContent(
         modifier = Modifier.fillMaxWidth()
     )
 
-    if (isSearching) {
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+    AnimatedVisibility(visible = isSearching) {
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
     }
     Spacer(modifier = Modifier.height(16.dp))
 
@@ -320,7 +330,9 @@ private fun PickResultContent(
         contentPadding = PaddingValues(bottom = 8.dp)
     ) {
         items(results, key = { "${it.provider.name}:${it.record.id}:${it.rawLyrics.hashCode()}" }) { result ->
-            ResultItemCard(result = result, onClick = { onPickResult(result) })
+            Box(Modifier.animateItem()) {
+                ResultItemCard(result = result, onClick = { onPickResult(result) })
+            }
         }
 
     }

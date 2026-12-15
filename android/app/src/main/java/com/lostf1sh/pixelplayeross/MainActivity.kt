@@ -381,8 +381,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(showSetupScreen) {
-                if (showSetupScreen == false) {
+            var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
+            // Avoid publishing a full library refresh during the opening animation.
+            LaunchedEffect(showSetupScreen, showAnimatedSplash) {
+                if (showSetupScreen == false && !showAnimatedSplash) {
                      LogUtils.i(this, "Setup complete/skipped and permissions valid. Starting sync.")
                      mainViewModel.startSync()
                 }
@@ -401,23 +403,9 @@ class MainActivity : ComponentActivity() {
                 themePreset = themePreset,
                 interfaceAppearance = interfaceAppearance
             ) {
-                var contentVisible by remember { mutableStateOf(false) }
-                val contentAlpha by animateFloatAsState(
-                    targetValue = if (contentVisible) 1f else 0f,
-                    animationSpec = tween(600, easing = LinearOutSlowInEasing),
-                    label = "AppContentAlpha"
-                )
-
-                LaunchedEffect(Unit) {
-                    delay(100)
-                    contentVisible = true
-                }
-
-                var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
-
                 Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
-                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
+                        modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
                         if (showSetupScreen == null) {
@@ -458,7 +446,7 @@ class MainActivity : ComponentActivity() {
 
                     if (showAnimatedSplash) {
                         PixelPlayerSplash(
-                            systemSplashGone = systemSplashGone.value,
+                            systemSplashGone = systemSplashGone.value && showSetupScreen != null,
                             onFinished = { showAnimatedSplash = false }
                         )
                     }

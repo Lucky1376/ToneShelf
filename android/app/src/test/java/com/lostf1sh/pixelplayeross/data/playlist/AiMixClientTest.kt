@@ -1,0 +1,78 @@
+package com.lostf1sh.pixelplayeross.data.playlist
+
+import com.lostf1sh.pixelplayeross.data.model.Song
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+
+class AiMixClientTest {
+    private val catalog = (1..110).map { Song.emptySong().copy(id = "$it", title = "Track $it") }
+    private val config = AiMixConfig(model = "test", baseUrl = "https://example.invalid/v1", instructions = "Test prompt")
+    private lateinit var path: String
+    private lateinit var body: JSONObject
+
+    private fun client(answer: JSONObject) = AiMixClient(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            path = request.url.encodedPath
+            body = JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(answer.toString().toResponseBody()).build()
+        }.build()
+    )
+
+    @Test
+    fun hundredDistinctTracksWithSamplingAndSavedPrompt() = runBlocking {
+        val content = JSONObject().put("ids", JSONArray(listOf(0, 999, 100) + (100 downTo 1).toList()))
+        val answer = JSONObject().put("choices", JSONArray().put(
+            JSONObject().put("message", JSONObject().put("content", content.toString()))
+        ))
+        val result = client(answer).generate(config.copy(sampling = true, temperature = .25f), "Подбери 100 треков", null, catalog)
+        assertEquals("/v1/chat/completions", path)
+        assertEquals(.25, body.getDouble("temperature"), .001)
+        val instructions = body.getJSONArray("messages").getJSONObject(0).getString("content")
+        assertTrue(instructions.contains("Choose the playlist length"))
+        assertFalse(instructions.contains("100"))
+        assertTrue(body.getJSONArray("messages").getJSONObject(1).getString("content").contains("Подбери 100 треков"))
+        assertTrue(instructions.contains(config.instructions))
+        assertEquals((100 downTo 1).map { it.toString() }, result.map { it.id })
+    }
+
+    @Test
+    fun autoAcceptsShortAnswersAndOnlyAnExplicitLimitTrimsThem() = runBlocking {
+        val content = JSONObject().put("ids", JSONArray(listOf(5, 4, 3)))
+        val answer = JSONObject().put("choices", JSONArray().put(
+            JSONObject().put("message", JSONObject().put("content", content.toString()))
+        ))
+        val result = client(answer).generate(config, "100 треков", null, catalog)
+        assertEquals(listOf("5", "4", "3"), result.map { it.id })
+        assertEquals(2, client(answer).generate(config, "", 2, catalog).size)
+    }
+
+    @Test
+    fun webRequiresEvidenceOfCompletedSearch() = runBlocking {
+        val web = config.copy(webSearch = true, sampling = true)
+        val message = JSONObject().put("content", JSONArray().put(
+            JSONObject().put("type", "output_text").put("text", """{"ids":[2,1]}""")
+        ))
+        val output = JSONArray().put(message)
+        val answer = JSONObject().put("output", output)
+        val failure = runCatching { client(answer).generate(web, "test", 2, catalog) }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        output.put(JSONObject().put("type", "web_search_call").put("status", "completed"))
+        val result = client(answer).generate(web, "test", 2, catalog)
+        assertEquals("/v1/responses", path)
+        assertEquals("required", body.getString("tool_choice"))
+        assertEquals("web_search", body.getJSONArray("tools").getJSONObject(0).getString("type"))
+        assertFalse(body.has("temperature"))
+        assertEquals(listOf("2", "1"), result.map { it.id })
+    }
+}

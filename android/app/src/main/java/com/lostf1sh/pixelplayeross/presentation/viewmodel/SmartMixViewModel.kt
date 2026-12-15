@@ -16,6 +16,7 @@ class SmartMixViewModel @Inject constructor(
 ) : ViewModel() {
     val target = holder.target
     val useAi = holder.useAi
+    val parameters = holder.parameters
     val isGenerating = holder.isGenerating
     val error = holder.error
     val mixPreview = holder.mixPreview
@@ -28,7 +29,7 @@ class SmartMixViewModel @Inject constructor(
     fun dismiss() = holder.dismiss()
     fun editMixRequest() = holder.editMixRequest()
     fun clearError() = holder.clearError()
-    fun generate(prompt: String, maxSongs: Int) = holder.generate(prompt, maxSongs)
+    fun generate(prompt: String, maxSongs: Int?) = holder.generate(prompt, maxSongs)
     fun saveMixPreview(name: String) = holder.saveMixPreview(name)
     fun takeMixPreviewForPlayback(): MixPreview? = holder.takeMixPreviewForPlayback()
     fun applyMixPreviewForToday() = holder.applyMixPreviewForToday()

@@ -1,5 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
@@ -226,19 +227,25 @@ internal fun JioDownloadButton(state: JioDownloadState?, filled: Boolean = false
         Modifier.size(48.dp).clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.secondaryContainer)
     } else Modifier
-    val progress = state as? JioDownloadState.Downloading
-    if (progress != null) {
-        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            val fraction = progress.fraction
-            if (fraction == null) CircularWavyProgressIndicator(Modifier.size(27.dp))
-            else CircularWavyProgressIndicator(progress = { fraction }, modifier = Modifier.size(27.dp))
-        }
-    } else {
-        IconButton(onClick = onDownload, enabled = state !is JioDownloadState.Saved, modifier = modifier) {
-            when (state) {
-                is JioDownloadState.Saved -> Icon(Icons.Rounded.Check, stringResource(R.string.toneshelf_download_ready))
-                JioDownloadState.Failed -> Icon(Icons.Rounded.Refresh, stringResource(R.string.jio_download_failed))
-                else -> Icon(Icons.Rounded.Download, stringResource(R.string.jio_download))
+    AnimatedContent(
+        targetState = state,
+        contentKey = { it?.let { download -> download::class } },
+        label = "downloadStatus",
+    ) { status ->
+        val progress = status as? JioDownloadState.Downloading
+        if (progress != null) {
+            Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                val fraction = progress.fraction
+                if (fraction == null) CircularWavyProgressIndicator(Modifier.size(27.dp))
+                else CircularWavyProgressIndicator(progress = { fraction }, modifier = Modifier.size(27.dp))
+            }
+        } else {
+            IconButton(onClick = onDownload, enabled = status !is JioDownloadState.Saved, modifier = modifier) {
+                when (status) {
+                    is JioDownloadState.Saved -> Icon(Icons.Rounded.Check, stringResource(R.string.toneshelf_download_ready))
+                    JioDownloadState.Failed -> Icon(Icons.Rounded.Refresh, stringResource(R.string.jio_download_failed))
+                    else -> Icon(Icons.Rounded.Download, stringResource(R.string.jio_download))
+                }
             }
         }
     }

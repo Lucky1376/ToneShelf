@@ -326,6 +326,7 @@ interface MusicRepository {
     suspend fun updateStreamLyrics(song: Song, lyrics: Lyrics)
     suspend fun resetStreamLyrics(songId: String)
     suspend fun resetLyrics(songId: Long)
+    suspend fun clearTrackLyrics(songId: Long)
 
     suspend fun resetAllLyrics()
 

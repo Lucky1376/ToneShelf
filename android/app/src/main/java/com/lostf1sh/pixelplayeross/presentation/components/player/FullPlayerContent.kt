@@ -1,5 +1,7 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -108,6 +110,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -117,6 +121,9 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Cloud
@@ -302,6 +309,9 @@ fun FullPlayerContent(
     var totalDrag by remember { mutableStateOf(0f) }
 
     val context = LocalContext.current
+    val defaultWrite by playerViewModel.writeLyricsToAudio.collectAsStateWithLifecycle(initialValue = false)
+    var writeImport by rememberSaveable { mutableStateOf(false) }
+    var importingSong by rememberSaveable { mutableStateOf<String?>(null) }
     val fileImportScope = rememberCoroutineScope()
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -320,13 +330,13 @@ fun FullPlayerContent(
                             }
                         }
 
-                        val currentSongId = currentSong?.id
-                        if (currentSongId == null) {
+                        val currentSongId = importingSong
+                        if (currentSongId == null || currentSongId != currentSong?.id) {
                             playerViewModel.sendToast("No song selected for lyrics import.")
                             return@launch
                         }
 
-                        playerViewModel.importLyricsFromFile(currentSongId, validatedImport)
+                        playerViewModel.importLyricsFromFile(currentSongId, validatedImport, writeImport)
                         showFetchLyricsDialog = false
                         showLyricsSheet = true
                     } catch (e: Exception) {
@@ -338,6 +348,11 @@ fun FullPlayerContent(
         }
     )
 
+    val importLyrics: (Boolean) -> Unit = { write ->
+        writeImport = write
+        importingSong = currentSong?.id
+        filePickerLauncher.launch(com.lostf1sh.pixelplayeross.utils.LyricsImportSecurity.pickerMimeTypes())
+    }
     val totalDurationValue = totalDurationProvider()
 
     val playerOnBaseColor = LocalMaterialTheme.current.onPrimaryContainer
@@ -396,12 +411,9 @@ fun FullPlayerContent(
             FetchLyricsDialog(
                 uiState = lyricsSearchUiState,
                 currentSong = song,
-                onConfirm = { forcePick ->
-                    playerViewModel.fetchLyricsForCurrentSong(forcePick)
-                },
-                onPickResult = { result ->
-                    playerViewModel.acceptLyricsSearchResultForCurrentSong(result)
-                },
+                defaultWrite = defaultWrite,
+                onConfirm = playerViewModel::fetchLyricsForCurrentSong,
+                onPickResult = playerViewModel::acceptLyricsSearchResultForCurrentSong,
                 onManualSearch = { title, artist ->
                     playerViewModel.searchLyricsManually(title, artist)
                 },
@@ -409,9 +421,7 @@ fun FullPlayerContent(
                     showFetchLyricsDialog = false
                     playerViewModel.resetLyricsSearchState()
                 },
-                onImport = {
-                    filePickerLauncher.launch(com.lostf1sh.pixelplayeross.utils.LyricsImportSecurity.pickerMimeTypes())
-                }
+                onImport = importLyrics
             )
         }
     }
@@ -635,6 +645,7 @@ fun FullPlayerContent(
             repeatModeProvider = repeatModeProvider,
             isFavoriteProvider = isFavoriteProvider,
             showFavorite = jioTrack == null,
+            collapsible = showLyricsCapsule && !useTwoPaneLayout,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
             onFavoriteToggle = onFavoriteToggle
@@ -899,7 +910,11 @@ fun FullPlayerContent(
                             }
                         }
                     )
-                    if (showLyricsCapsule) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showLyricsCapsule,
+                        enter = expandVertically(tween(320), expandFrom = Alignment.Top) + fadeIn(tween(240)),
+                        exit = shrinkVertically(tween(280), shrinkTowards = Alignment.Top) + fadeOut(tween(180))
+                    ) {
                         PlayerLyricsCapsule(
                             songTitle = song.title,
                             lyrics = lyricsProvider(),
@@ -983,7 +998,8 @@ fun FullPlayerContent(
                                         onExpand = { showLyricsSheet = true },
                                         onClose = { foldableRightPane = null },
                                         onSearchLyrics = { showFetchLyricsDialog = true },
-                                        onImportLyrics = { filePickerLauncher.launch(com.lostf1sh.pixelplayeross.utils.LyricsImportSecurity.pickerMimeTypes()) },
+                                        onImportLyrics = { importLyrics(defaultWrite) },
+                                        onClearTrackLyrics = playerViewModel::clearTrackLyrics,
                                         onResetLyrics = { playerViewModel.resetLyricsForCurrentSong() },
                                         onSaveLyricsToFile = playerViewModel::saveLyricsToFile,
                                         isShuffleEnabled = isShuffleEnabled,
@@ -1039,10 +1055,15 @@ fun FullPlayerContent(
                 showLyricsSheet = false
                 playerViewModel.resetLyricsForCurrentSong()
             },
-            onSearchLyrics = { forcePick -> playerViewModel.fetchLyricsForCurrentSong(forcePick) },
-            onPickResult = { playerViewModel.acceptLyricsSearchResultForCurrentSong(it) },
+            clearTrackLyrics = {
+                showLyricsSheet = false
+                playerViewModel.clearTrackLyrics()
+            },
+            defaultWrite = defaultWrite,
+            onSearchLyrics = playerViewModel::fetchLyricsForCurrentSong,
+            onPickResult = playerViewModel::acceptLyricsSearchResultForCurrentSong,
             onManualSearch = { title, artist -> playerViewModel.searchLyricsManually(title, artist) },
-            onImportLyrics = { filePickerLauncher.launch(com.lostf1sh.pixelplayeross.utils.LyricsImportSecurity.pickerMimeTypes()) },
+            onImportLyrics = importLyrics,
             onDismissLyricsSearch = { playerViewModel.resetLyricsSearchState() },
             lyricsSyncOffset = lyricsSyncOffset,
             onLyricsSyncOffsetChange = { currentSong?.id?.let { songId -> playerViewModel.setLyricsSyncOffset(songId, it) } },
@@ -1135,7 +1156,7 @@ private fun FullPlayerAlbumCoverSection(
         }
         val baseCarouselHeight = maxWidth * pageWidthFraction
         val carouselHeight = if (maxHeight != Dp.Infinity && maxHeight > 0.dp) {
-            minOf(baseCarouselHeight, maxHeight * 0.85f)
+            minOf(baseCarouselHeight, maxHeight)
         } else {
             baseCarouselHeight
         }
@@ -1227,11 +1248,21 @@ private fun FullPlayerControlsSection(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     showFavorite: Boolean,
+    collapsible: Boolean,
     onFavoriteToggle: () -> Unit
 ) {
     val stableControlAnimationSpec = remember {
         tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
     }
+    var expanded by rememberSaveable(collapsible) { mutableStateOf(false) }
+    val showActions = !collapsible || expanded
+    // The cover occupies the space the controls leave. Drive both with one timeline.
+    val progress by animateFloatAsState(
+        targetValue = if (showActions) 1f else 0f,
+        animationSpec = tween(if (showActions) 360 else 300, easing = FastOutSlowInEasing),
+        label = "playerActions"
+    )
+    val controlHeight = if (collapsible) 136.dp + 70.dp * progress else 182.dp
     val shouldDelay = loadingTweaks.delayAll || loadingTweaks.delayControls
 
     DelayedContent(
@@ -1240,7 +1271,7 @@ private fun FullPlayerControlsSection(
         applyPlaceholderDelayOnClose = loadingTweaks.applyPlaceholdersOnClose,
         switchOnDragRelease = loadingTweaks.switchOnDragRelease,
         isSheetDragGestureActive = isSheetDragGestureActive,
-        sharedBoundsModifier = Modifier.fillMaxWidth().height(182.dp),
+        sharedBoundsModifier = Modifier.fillMaxWidth().height(controlHeight),
         expansionFractionProvider = expansionFractionProvider,
         isExpandedOverride = currentSheetState == PlayerSheetState.EXPANDED,
         normalStartThreshold = 0.42f,
@@ -1248,7 +1279,7 @@ private fun FullPlayerControlsSection(
         delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
         placeholder = {
             if (loadingTweaks.transparentPlaceholders) {
-                Box(Modifier.fillMaxWidth().height(182.dp))
+                Box(Modifier.fillMaxWidth().height(controlHeight))
             } else {
                 ControlsPlaceholder(placeholderColor, placeholderOnColor)
             }
@@ -1277,23 +1308,73 @@ private fun FullPlayerControlsSection(
                 tintNextIcon = transportSkipColors.content
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            BottomToggleRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 66.dp, max = 86.dp)
-                    .padding(horizontal = 26.dp, vertical = 0.dp)
-                    .padding(bottom = 6.dp),
-                isShuffleEnabled = isShuffleEnabledProvider(),
-                isShuffleTransitionInProgress = shuffleTransitionInProgress,
-                repeatMode = repeatModeProvider(),
-                isFavoriteProvider = isFavoriteProvider,
-                showFavorite = showFavorite,
-                onShuffleToggle = onShuffleToggle,
-                onRepeatToggle = onRepeatToggle,
-                onFavoriteToggle = onFavoriteToggle
-            )
+            if (collapsible) {
+                val label = stringResource(if (expanded) R.string.ts_collapse_actions else R.string.ts_expand_actions)
+                Box(
+                    Modifier.width(96.dp).height(40.dp)
+                        .semantics { contentDescription = label }
+                        .pointerInput(Unit) {
+                            // Own motion before the parent queue's 4 dp activation threshold.
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var distance = 0f
+                                val finished = drag(down.id) { change ->
+                                    distance += change.positionChange().y
+                                    if (kotlin.math.abs(distance) > 2.dp.toPx()) change.consume()
+                                }
+                                if (finished && kotlin.math.abs(distance) > 10.dp.toPx()) {
+                                    expanded = distance < 0f
+                                }
+                            }
+                        }
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = label) { expanded = !expanded },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.width(64.dp + 12.dp * progress).height(28.dp)
+                            .background(transportSkipColors.container, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandLess,
+                            contentDescription = null,
+                            tint = transportSkipColors.content,
+                            modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = 180f * progress }
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(14.dp))
+            }
+            if (progress > 0f) {
+                Box(
+                    Modifier.fillMaxWidth().height(if (collapsible) 70.dp * progress else 72.dp)
+                        .clipToBounds(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BottomToggleRow(
+                        modifier = Modifier.fillMaxWidth()
+                            .requiredHeight(70.dp)
+                            .graphicsLayer {
+                                alpha = progress
+                                scaleX = 0.93f + 0.07f * progress
+                                scaleY = scaleX
+                                translationY = 12.dp.toPx() * (1f - progress)
+                            }
+                            .padding(horizontal = 26.dp, vertical = 0.dp)
+                            .padding(bottom = 6.dp),
+                        isShuffleEnabled = isShuffleEnabledProvider(),
+                        isShuffleTransitionInProgress = shuffleTransitionInProgress,
+                        repeatMode = repeatModeProvider(),
+                        isFavoriteProvider = isFavoriteProvider,
+                        showFavorite = showFavorite,
+                        onShuffleToggle = onShuffleToggle,
+                        onRepeatToggle = onRepeatToggle,
+                        onFavoriteToggle = onFavoriteToggle
+                    )
+                }
+            }
         }
     }
 }

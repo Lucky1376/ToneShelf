@@ -63,6 +63,7 @@ fun SmartMixHost(
         MixComposerSheet(
             isDailyMix = currentTarget == SmartMixTarget.DailyMix,
             useAi = useAi,
+            parameters = smartMixViewModel.parameters.collectAsStateWithLifecycle().value,
             preview = preview,
             isGenerating = isGenerating,
             isSaving = isSaving,

@@ -1070,6 +1070,11 @@ class MusicRepositoryImpl @Inject constructor(
         lyricsRepository.resetLyrics(songId)
     }
 
+    override suspend fun clearTrackLyrics(songId: Long) {
+        lyricsRepository.resetLyrics(songId)
+        musicDao.resetLyrics(songId)
+    }
+
     override suspend fun resetAllLyrics() {
         lyricsRepository.resetAllLyrics()
     }

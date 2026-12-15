@@ -568,6 +568,7 @@ class PlayerViewModel @Inject constructor(
     val activeTimerDurationMinutes: StateFlow<Int?> = sleepTimerStateHolder.activeTimerDurationMinutes
     val playCount: StateFlow<Float> = sleepTimerStateHolder.playCount
 
+    val writeLyricsToAudio = userPreferencesRepository.writeLyricsToAudio
     val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
     fun hideLyricsCapsule() {
         viewModelScope.launch { userPreferencesRepository.setShowLyricsCapsule(false) }
@@ -953,6 +954,12 @@ class PlayerViewModel @Inject constructor(
             }
             .launchIn(viewModelScope)
 
+        viewModelScope.launch {
+            lyricsStateHolder.fileMessages.collect { sendToast(context.getString(it)) }
+        }
+        viewModelScope.launch {
+            lyricsStateHolder.fileRequests.collect { (song, text) -> requestLyricEdit(song, text) }
+        }
         viewModelScope.launch {
             lyricsStateHolder.songUpdates.collect { update: Pair<com.lostf1sh.pixelplayeross.data.model.Song, com.lostf1sh.pixelplayeross.data.model.Lyrics?> ->
                 val song = update.first
@@ -2795,14 +2802,8 @@ class PlayerViewModel @Inject constructor(
                             playerCtrl.currentPosition.coerceAtLeast(0L)
                         )
 
-                        song?.let { currentSongValue ->
-                            launch {
-                                val uri = currentSongValue.albumArtUriString?.toUri()
-                                val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
-                                themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
-                            }
-                            loadLyricsForCurrentSong()
-                        }
+                        // The artwork collector owns palette updates and cancels skipped requests.
+                        if (song != null) loadLyricsForCurrentSong()
                     } ?: run {
                         lyricsStateHolder.cancelLoading()
                         playbackStateHolder.updateStablePlayerState {
@@ -4707,7 +4708,15 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private var pendingLyricEdit: Pair<Song, String?>? = null
+
     private fun dispatchWritePermissionResult(granted: Boolean) {
+        pendingLyricEdit?.let { (song, text) ->
+            pendingLyricEdit = null
+            if (granted) applyLyricEdit(song, text)
+            else viewModelScope.launch { sendToast(context.getString(R.string.player_permission_denied_save_lyrics)) }
+            return
+        }
         val batchMetadata = pendingBatchMetadataEdit
         if (batchMetadata != null) {
             pendingBatchMetadataEdit = null
@@ -4815,7 +4824,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun otherWriteRequestPending(): Boolean =
         pendingMetadataEdit != null || pendingBatchMetadataEdit != null ||
-            pendingBatchGenreEdit != null || pendingLyricsSave != null
+            pendingBatchGenreEdit != null || pendingLyricsSave != null || pendingLyricEdit != null
 
     private fun onInterruptedSaveRestorePermissionResult(granted: Boolean) {
         pendingInterruptedSaveRestore = false
@@ -5024,15 +5033,41 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Fetches the lyrics for the current song from the remote service.
-     */
-    /**
-     * Fetches the lyrics for the current song from the remote service.
-     */
-    fun fetchLyricsForCurrentSong(forcePickResults: Boolean = false) {
+    fun clearTrackLyrics() {
+        val song = stablePlayerState.value.currentSong ?: return
+        requestLyricEdit(song, null)
+    }
+
+    // A null payload clears the selected track. Retain its identity across the permission dialog.
+    private fun requestLyricEdit(song: Song, text: String?) {
+        viewModelScope.launch {
+            val id = song.id.toLongOrNull() ?: 0L
+            val sender = if (id > 0) withContext(Dispatchers.IO) {
+                if (java.io.File(song.path).canWrite()) null
+                else com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper.createWriteRequestForSong(context, id)
+            } else null
+            if (sender == null) {
+                applyLyricEdit(song, text)
+            } else if (otherWriteRequestPending() || pendingInterruptedSaveRestore) {
+                sendToast(context.getString(R.string.metadata_edit_write_still_pending))
+            } else {
+                pendingLyricEdit = song to text
+                _writePermissionRequest.emit(sender)
+            }
+        }
+    }
+
+    private fun applyLyricEdit(song: Song, text: String?) {
+        if (text == null) {
+            lyricsStateHolder.clearTrackLyrics(song, context.getString(R.string.ts_lyrics_clear_failed))
+        } else {
+            viewModelScope.launch { lyricsStateHolder.writeToFileWithAccess(song, text) }
+        }
+    }
+
+    fun fetchLyricsForCurrentSong(forcePickResults: Boolean = false, writeToFile: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong ?: return
-        lyricsStateHolder.fetchLyricsForSong(currentSong, forcePickResults, lyricsSourcePreference.value) { resId ->
+        lyricsStateHolder.fetchLyricsForSong(currentSong, forcePickResults, lyricsSourcePreference.value, writeToFile) { resId ->
             context.getString(resId)
         }
     }
@@ -5044,9 +5079,9 @@ class PlayerViewModel @Inject constructor(
         lyricsStateHolder.searchLyricsManually(title, artist)
     }
 
-    fun acceptLyricsSearchResultForCurrentSong(result: LyricsSearchResult) {
+    fun acceptLyricsSearchResultForCurrentSong(result: LyricsSearchResult, writeToFile: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong ?: return
-        lyricsStateHolder.acceptLyricsSearchResult(result, currentSong)
+        lyricsStateHolder.acceptLyricsSearchResult(result, currentSong, writeToFile)
     }
 
     fun resetLyricsForCurrentSong() {
@@ -5065,9 +5100,9 @@ class PlayerViewModel @Inject constructor(
      * @param songId The ID of the song the lyrics are being imported for.
      * @param lyricsContent The lyrics content as a String.
      */
-    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport) {
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport, writeToFile: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong
-        lyricsStateHolder.importLyricsFromFile(songId, validatedImport, currentSong)
+        lyricsStateHolder.importLyricsFromFile(songId, validatedImport, currentSong, writeToFile)
     }
 
 

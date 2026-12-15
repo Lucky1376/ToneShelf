@@ -187,7 +187,13 @@ fun LyricsSettingsScreen(
                         subtitle = stringResource(R.string.toneshelf_lyrics_capsule_description),
                         checked = showLyricsCapsule,
                         onCheckedChange = settingsViewModel::setShowLyricsCapsule,
-                        leadingIcon = {},
+                    )
+                    val writeLyrics by settingsViewModel.writeLyricsToAudio.collectAsStateWithLifecycle(initialValue = false)
+                    SwitchSettingItem(
+                        title = stringResource(R.string.ts_write_lyrics_auto),
+                        subtitle = stringResource(R.string.ts_write_lyrics_help),
+                        checked = writeLyrics,
+                        onCheckedChange = settingsViewModel::setWriteLyricsToAudio,
                     )
                     SwitchSettingItem(
                         title = stringResource(R.string.toneshelf_romanization),

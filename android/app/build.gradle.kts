@@ -78,7 +78,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.toneshelf"
+        val pixelQa = providers.gradleProperty("toneshelf.pixelQa").orNull == "true"
+        applicationId = if (pixelQa) "org.toneshelf.qa" else "org.toneshelf"
+        manifestPlaceholders["launcherLabel"] = if (pixelQa) "ToneShelf QA" else "@string/app_name"
         minSdk = 30
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
@@ -99,6 +101,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Profile the QA package without JDWP or debug-only logging.
+            if (providers.gradleProperty("toneshelf.pixelQa").orNull == "true") isDebuggable = false
+        }
         release {
             if (hasReleaseSigningConfig) {
                 signingConfig = signingConfigs.getByName("release")
