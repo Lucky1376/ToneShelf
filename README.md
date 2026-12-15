@@ -1,100 +1,41 @@
-[Russian](README.ru.md) | **English**
+[Русский](README.ru.md) · **English**
 
-<p align="center">
-  <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf illustrated logo with a record sleeve">
-</p>
+# ToneShelf for Windows
 
-<p align="center">A music player for your local collection and music servers on Linux, built on PixelPlayerOSS.</p>
+Developer guide for the `windows-v0.5.0` branch. The desktop project uses Kotlin/JVM, Compose Multiplatform, SQLite and FFmpeg.
 
-[Download for Linux](#download) · [All releases](https://github.com/Lucky1376/ToneShelf/releases)
+## Run and test
 
-![ToneShelf on Linux with Daily Mix and albums from a demo library](docs/toneshelf-linux.webp)
+Install JDK 21 and run these commands from the repository root.
 
-## Download
+```powershell
+.\gradlew.bat -p desktop run
+.\gradlew.bat -p desktop test
+.\gradlew.bat -p desktop test --tests '*StandaloneDownloadsTest'
+```
 
-Linux packages for amd64 and arm64 will be available from the first shared stable release. Each release includes `SHA256SUMS`. All Linux packages include the Java runtime and FFmpeg.
+Gradle resolves media dependencies for development. Check packaging on Windows x64 and use the normal application launch to review UI changes.
 
-| Package | How to use it |
+## Code map
+
+| Path | Purpose |
 | --- | --- |
-| DEB | Install with APT on Debian or Ubuntu. |
-| RPM | Install with DNF on Fedora. |
-| ZIP | Extract the archive and run `ToneShelf/bin/ToneShelf`. |
-| AppImage | Make the file executable and run it. Use `--appimage-extract-and-run` if FUSE is unavailable. |
+| [`ui/`](desktop/src/main/kotlin/pixelplayer/desktop/ui/) | Compose screens, theme, player, lists and dialogs. |
+| [`PlayerModel.kt`](desktop/src/main/kotlin/pixelplayer/desktop/PlayerModel.kt) | Library, queue, playback and coordination between screens and services. |
+| [`online/`](desktop/src/main/kotlin/pixelplayer/desktop/online/) | Media servers, lyrics, online sources and downloads. |
+| [`platform/`](desktop/src/main/kotlin/pixelplayer/desktop/platform/) | Credential storage and OS integration. |
+| [`src/test/`](desktop/src/test/) | Logic, downloads, server and update tests. |
 
-Choose **amd64** for Intel or AMD PCs and **arm64** for 64-bit ARM. In AppImage filenames these are **x86_64** and **aarch64**.
+## Packaging
 
-Use your desktop settings to select an audio device. For the tray icon, use a panel that supports StatusNotifierItem and choose **Settings → Appearance → Minimize window → To the system tray**. Press **Ctrl+M** to minimize the player. For saved credentials, enable a Secret Service provider and install `secret-tool` (`libsecret-tools` on Debian or Ubuntu and `libsecret` on Fedora or Arch).
-
-## Updates
-
-Open **Settings → About → Check for updates** to find and download a compatible stable update. You can also enable startup notifications there. Open a verified DEB or RPM in the system installer or use the displayed APT or DNF command. For ZIP, open the download folder and extract the archive to a folder of your choice.
-
-For AppImage, choose **Run new version**. ToneShelf saves the new AppImage under its versioned release filename and keeps the previous file available for rollback. If you manage your own launcher, update it to the new path shown in About.
-
-If you are using `0.5.0-linux.4`, download and install or extract the first compatible stable build with the updater manually. Keep your user profile to retain your library and settings. It is stored in `$XDG_DATA_HOME/toneshelf`, which defaults to `~/.local/share/toneshelf`. [GitHub Releases](https://github.com/Lucky1376/ToneShelf/releases)
-
-## Features
-
-### Home and library
-
-- Start or shuffle the **Daily Mix** from Home. Its collage uses five album covers. With an AI provider configured, you can optionally generate today's mix from your library.
-- Browse artists, playlists and genres as cards or lists. Play or shuffle directly from a playlist card or its detail page. Cards show a collage of track covers and a short artist list. You can also import or export M3U playlists.
-- Explore releases by year. Set your own artist image or choose Deezer or MusicBrainz–Wikimedia Commons as a photo source.
-
-### Playback and lyrics
-
-- Put the player on either side of the window, switch to the full-window player or resize to use the mini-player. The main and compact controls animate when pressed. Drag the cover sideways and release to change tracks. Use gapless playback, crossfade, a ten-band equalizer and system audio output.
-- Search up to seven lyrics sources. Choose providers individually and see which have finished, where each result came from and whether it has timing. Open embedded lyrics, LRC and TTML, edit timings, or write saved lyrics to supported audio files in one pass.
-- Hold **Ctrl** and scroll over the lyrics to resize them. Choose how close stronger blur starts and whether the small record spins. Animated notes appear during the intro and instrumental gaps identified by timed lyrics.
-
-### Online search
-
-- Search your library, Soulseek and JioSaavn from the same screen. Enable each service separately and use **Ctrl + mouse wheel** to resize search results.
-- Play JioSaavn results as a queue, see when a track buffers and download it from the player. Cover art in search has its own switch.
-- Choose download folders in **Settings → Online services**. Soulseek and JioSaavn can use a SOCKS5 or HTTP proxy.
-
-### Music servers and AI playlists
-
-- Stream or download from Navidrome, Subsonic and Jellyfin. Local music and the library index are available offline.
-- Build a playlist from a description using local tracks and tracks indexed from your servers. Choose OpenAI or an OpenAI-compatible connection and set the endpoint, model, timeout and system prompt. Save your own prompts or use a preset. Web search is optional and requires a model and endpoint that support the Responses API `web_search` tool.
-- The playlist dialog shows the selected destination and data types before you send the request. Detailed mode can include up to 2,400 characters of saved or embedded lyrics **per track**. Economy mode selects a smaller group of candidates and omits the lyrics.
-
-ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom accents and tray controls. The interface is available in English, Russian and Simplified Chinese.
-
-## Build from source
-
-Clone the `linux-v0.5.0` branch on amd64 or arm64 with JDK 21.
-
-```bash
-git clone --branch linux-v0.5.0 https://github.com/Lucky1376/ToneShelf.git
-cd ToneShelf
-./gradlew -p desktop test
-./gradlew -p desktop run
-./gradlew -p desktop packagePortableZip
+```powershell
+.\gradlew.bat -p desktop "-PwixToolsetDir=C:\path\to\WiX" packageExe packageMsi
 ```
 
-The outputs are under `desktop/build/compose/binaries/main/`. The desktop module uses Kotlin/JVM, Compose Multiplatform, FFmpeg and SQLite.
+EXE and MSI packaging needs the WiX tools supported by the packaging JDK. Use `packagePortableZip` for the portable build. CI options and artifact names are in the [workflow](.github/workflows/desktop-build.yml).
 
-## License and credits
+## Contributing
 
-ToneShelf is a fork of PixelPlayerOSS, maintained upstream by lostf1sh. Aureal designed the original PixelPlayerOSS logo. [Upstream project](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [lostf1sh](https://github.com/lostf1sh) · [Aureal](https://github.com/NPSummers)
+Use the BMad ticket when project tasks are available in your checkout. Exercise the affected flow in the application and include the relevant test results in your PR. For shared code, list each platform you checked.
 
-The project is distributed under the GNU General Public License, version 3 or later (`GPL-3.0-or-later`). [License](LICENSE) · [Third-party notices](desktop/THIRD_PARTY_NOTICES.md)
-
-```
-PixelPlayerOSS
-Copyright (C) 2026 Theo Vilardo
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-```
+Maintained by **rizza**. [License](LICENSE) · [Third-party notices](desktop/THIRD_PARTY_NOTICES.md)
