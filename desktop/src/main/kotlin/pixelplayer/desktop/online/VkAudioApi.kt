@@ -857,7 +857,7 @@ private fun vkMediaUri(url: String): URI? {
     val uri = runCatching { URI(url) }.getOrNull() ?: return null
     val host = uri.host?.lowercase() ?: return null
     val cdn = listOf(
-        "userapi.com", "vkuser.net", "vkuseraudio.net", "vkuserphoto.ru", "vkuserphoto.com",
+        "userapi.com", "vkuser.net", "vkuseraudio.net", "vkuseraudio.ru", "vkuserphoto.ru", "vkuserphoto.com",
         "vkcdn.ru", "vk-cdn.net", "mycdn.me", "vk.com", "vk.ru",
     )
     return uri.takeIf {
