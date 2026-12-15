@@ -438,6 +438,15 @@ class LyricsRepositoryImpl @Inject constructor(
         return@withContext null
     }
 
+    override suspend fun storedLocalLyricsIds(): Set<Long> = withContext(Dispatchers.IO) {
+        buildSet {
+            lyricsDao.getAll().forEach { if (it.content.isNotBlank()) add(it.songId) }
+            File(context.filesDir, "lyrics").listFiles()?.forEach { file ->
+                if (file.extension == "json") file.nameWithoutExtension.toLongOrNull()?.let { add(it) }
+            }
+        }
+    }
+
     override suspend fun getStoredLyrics(song: Song): Pair<Lyrics, String>? = withContext(Dispatchers.IO) {
         val cacheKey = generateCacheKey(song.id)
         loadStoredLyrics(song, cacheKey, includeMemoryCache = true)?.also { stored ->

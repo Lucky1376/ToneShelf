@@ -1,5 +1,11 @@
 package com.lostf1sh.pixelplayeross.presentation.screens
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -93,6 +99,21 @@ fun LyricsSettingsScreen(
     highlightKey: String? = null
 ) {
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val savedLyrics by settingsViewModel.savedLyricsWriteState.collectAsStateWithLifecycle()
+    val savedLyricsPermission by settingsViewModel.savedLyricsPermission.collectAsStateWithLifecycle()
+    val savedLyricsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        settingsViewModel.onSavedLyricsPermissionResult(it.resultCode == Activity.RESULT_OK)
+    }
+    LaunchedEffect(settingsViewModel) { settingsViewModel.refreshSavedLyricsCount() }
+    LaunchedEffect(savedLyricsPermission) {
+        val sender = savedLyricsPermission ?: return@LaunchedEffect
+        settingsViewModel.savedLyricsPermissionLaunched()
+        try {
+            savedLyricsPermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } catch (_: Exception) {
+            settingsViewModel.onSavedLyricsPermissionResult(false)
+        }
+    }
     var fontSizeDraft by remember(uiState.lyricsFontSizeSp) { mutableFloatStateOf(uiState.lyricsFontSizeSp) }
     var blurStrengthDraft by remember(uiState.animatedLyricsBlurStrength) {
         mutableFloatStateOf(uiState.animatedLyricsBlurStrength)
@@ -195,6 +216,39 @@ fun LyricsSettingsScreen(
                         checked = writeLyrics,
                         onCheckedChange = settingsViewModel::setWriteLyricsToAudio,
                     )
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            when {
+                                savedLyrics.writing -> stringResource(R.string.ts_lyrics_batch_writing)
+                                savedLyrics.checking -> stringResource(R.string.ts_lyrics_batch_counting)
+                                savedLyrics.count != null -> stringResource(R.string.ts_lyrics_batch_count, savedLyrics.count ?: 0)
+                                else -> stringResource(R.string.ts_lyrics_batch_count_failed)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (savedLyrics.checking || savedLyrics.writing) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                if (savedLyrics.count == null) settingsViewModel.refreshSavedLyricsCount()
+                                else settingsViewModel.writeSavedLyrics()
+                            },
+                            enabled = !savedLyrics.checking && !savedLyrics.writing && savedLyrics.count != 0,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(if (savedLyrics.count == null) R.string.ts_lyrics_batch_retry else R.string.ts_lyrics_batch_write))
+                        }
+                        savedLyrics.completed?.let { written ->
+                            Text(
+                                stringResource(R.string.ts_lyrics_batch_result, written, savedLyrics.skipped),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                     SwitchSettingItem(
                         title = stringResource(R.string.toneshelf_romanization),
                         subtitle = stringResource(R.string.toneshelf_romanization_summary),

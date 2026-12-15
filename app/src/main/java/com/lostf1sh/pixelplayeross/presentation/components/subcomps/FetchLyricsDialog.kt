@@ -312,39 +312,42 @@ private fun PickResultContent(
     onPickResult: (LyricsSearchResult) -> Unit,
     onCancel: () -> Unit
 ) {
-    Text(
-        text = stringResource(R.string.found_n_matches_format).format(results.size),
-        style = MaterialTheme.typography.headlineSmall,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
+    Column(Modifier.fillMaxWidth().height(430.dp)) {
+        Text(
+            text = stringResource(R.string.found_n_matches_format).format(results.size),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
 
-    AnimatedVisibility(visible = isSearching) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-    }
-    Spacer(modifier = Modifier.height(16.dp))
-
-    LazyColumn(
-        modifier = Modifier.heightIn(max = 350.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 8.dp)
-    ) {
-        items(results, key = { "${it.provider.name}:${it.record.id}:${it.rawLyrics.hashCode()}" }) { result ->
-            Box(Modifier.animateItem()) {
-                ResultItemCard(result = result, onClick = { onPickResult(result) })
+        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(visible = isSearching) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
 
-    }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp)
+        ) {
+            items(results, key = { "${it.provider.name}:${it.record.id}:${it.rawLyrics.hashCode()}" }) { result ->
+                Box(Modifier.animateItem()) {
+                    ResultItemCard(result = result, onClick = { onPickResult(result) })
+                }
+            }
 
-    Spacer(modifier = Modifier.height(16.dp))
+        }
 
-    TextButton(
-        onClick = onCancel,
-        modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
-    ) {
-        Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(modifier = Modifier.height(16.dp))
+
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        ) {
+            Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

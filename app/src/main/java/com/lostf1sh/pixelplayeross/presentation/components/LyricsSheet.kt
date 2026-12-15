@@ -1994,7 +1994,7 @@ internal fun normalizeWordEndTime(
 }
 
 @Composable
-private fun rememberInterpolatedPlaybackPosition(
+internal fun rememberInterpolatedPlaybackPosition(
     sampledPosition: State<Long>,
     isPlaying: Boolean,
     playbackSpeed: Float,

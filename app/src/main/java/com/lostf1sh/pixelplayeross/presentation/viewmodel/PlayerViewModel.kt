@@ -568,6 +568,7 @@ class PlayerViewModel @Inject constructor(
     val activeTimerDurationMinutes: StateFlow<Int?> = sleepTimerStateHolder.activeTimerDurationMinutes
     val playCount: StateFlow<Float> = sleepTimerStateHolder.playCount
 
+    val playbackSpeed = userPreferencesRepository.playbackSpeedFlow
     val writeLyricsToAudio = userPreferencesRepository.writeLyricsToAudio
     val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
     fun hideLyricsCapsule() {

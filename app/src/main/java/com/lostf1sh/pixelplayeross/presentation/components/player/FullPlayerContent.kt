@@ -918,7 +918,10 @@ fun FullPlayerContent(
                         PlayerLyricsCapsule(
                             songTitle = song.title,
                             lyrics = lyricsProvider(),
-                            positionProvider = currentPositionProvider,
+                            playbackPosition = playerViewModel.currentPlaybackPosition,
+                            isPlaying = isPlayingProvider(),
+                            playbackSpeed = playerViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f).value,
+                            colors = LocalMaterialTheme.current,
                             offsetMs = lyricsSyncOffset.toLong(),
                             onOpenLyrics = { showLyricsSheet = true },
                             onAudioOutput = { showAudioOutputSheet = true },

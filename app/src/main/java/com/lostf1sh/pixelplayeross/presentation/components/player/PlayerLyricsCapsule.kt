@@ -1,5 +1,13 @@
 package com.lostf1sh.pixelplayeross.presentation.components.player
 
+import android.animation.ValueAnimator
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.draw.clipToBounds
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lostf1sh.pixelplayeross.presentation.components.rememberInterpolatedPlaybackPosition
+import com.lostf1sh.pixelplayeross.utils.BubblesLine
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,7 +54,10 @@ import com.lostf1sh.pixelplayeross.data.model.Lyrics
 internal fun PlayerLyricsCapsule(
     songTitle: String,
     lyrics: Lyrics?,
-    positionProvider: () -> Long,
+    playbackPosition: StateFlow<Long>,
+    isPlaying: Boolean,
+    playbackSpeed: Float,
+    colors: ColorScheme,
     offsetMs: Long,
     onOpenLyrics: () -> Unit,
     onAudioOutput: () -> Unit,
@@ -64,20 +75,33 @@ internal fun PlayerLyricsCapsule(
         )
     }
     val lines = lyrics?.synced.orEmpty()
+    val hasWordTiming = remember(lines) { lines.any { !it.words.isNullOrEmpty() } }
+    val animate = ValueAnimator.areAnimatorsEnabled()
+    val position = rememberInterpolatedPlaybackPosition(
+        sampledPosition = playbackPosition.collectAsStateWithLifecycle(),
+        isPlaying = animate && isPlaying && hasWordTiming,
+        playbackSpeed = playbackSpeed,
+        positionOverrideMs = null,
+    )
+    val positionProvider: () -> Long = remember(position, offsetMs) {
+        { (position.value + offsetMs).coerceAtLeast(0L) }
+    }
+    val shiftedPlayback = remember(playbackPosition, offsetMs) {
+        playbackPosition.map { (it + offsetMs).coerceAtLeast(0L) }
+    }
     val lineIndex by remember(lines, positionProvider, offsetMs) {
         derivedStateOf {
-            val index = lines.binarySearchBy(positionProvider() + offsetMs) { it.time.toLong() }
+            val index = lines.binarySearchBy(positionProvider()) { it.time.toLong() }
             if (index >= 0) index else -index - 2
         }
     }
     val line = lines.getOrNull(lineIndex)
-    val end = lines.getOrNull(lineIndex + 1)?.time?.toLong()
     val fallback = lyrics?.plain?.firstOrNull(String::isNotBlank) ?: songTitle
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
     ) {
         Row(
             Modifier.padding(start = 4.dp, end = 4.dp),
@@ -88,7 +112,7 @@ internal fun PlayerLyricsCapsule(
                 Icon(painterResource(R.drawable.rounded_lyrics_24), stringResource(R.string.presentation_batch_g_player_cd_lyrics))
             }
             Box(
-                Modifier.weight(1f).height(48.dp)
+                Modifier.weight(1f).height(48.dp).clipToBounds()
                     .combinedClickable(onClick = onOpenLyrics, onLongClick = { showHidePrompt = true }),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -101,8 +125,23 @@ internal fun PlayerLyricsCapsule(
                     label = "lyric_line",
                 ) { active ->
                     val clusters = remember(active) { buildLyricClusters(active?.words) }
-                    if (clusters.isNullOrEmpty()) {
-                        Text(active?.line?.takeIf(String::isNotBlank) ?: fallback,
+                    val end = remember(lines, active) {
+                        active?.let { current -> lines.firstOrNull { it.time > current.time }?.time }
+                    }
+                    if (active != null && active.line.isBlank() && clusters.isNullOrEmpty() &&
+                        active.background?.text.isNullOrBlank()
+                    ) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            BubblesLine(
+                                positionFlow = shiftedPlayback,
+                                time = active.time,
+                                nextTime = end ?: Int.MAX_VALUE,
+                                color = LocalContentColor.current,
+                                animate = animate && isPlaying,
+                            )
+                        }
+                    } else if (clusters.isNullOrEmpty()) {
+                        Text(active?.line?.takeIf(String::isNotBlank) ?: active?.background?.text ?: fallback,
                             style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     } else {
                         val pages = remember(clusters) {
@@ -114,24 +153,31 @@ internal fun PlayerLyricsCapsule(
                             }
                             groups
                         }
-                        val page by remember(pages, offsetMs, positionProvider) {
+                        val page by remember(pages, positionProvider) {
                             derivedStateOf {
-                                val time = positionProvider() + offsetMs
+                                val time = positionProvider()
                                 pages.indexOfLast { it.first().startTimeMs <= time }.coerceAtLeast(0)
                             }
                         }
-                        val words = pages[page]
-                        SyncedWordFlow(
-                            clusters = words, positionProvider = { positionProvider() + offsetMs },
-                            rangeStartMs = words.first().startTimeMs,
-                            rangeEndMs = pages.getOrNull(page + 1)?.first()?.startTimeMs ?: end
-                                ?: words.last().words.last().endTime?.toLong() ?: (words.last().startTimeMs + 1000),
-                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                            reserveBoldWidth = false, highlightedColor = LocalContentColor.current,
-                            unhighlightedColor = LocalContentColor.current.copy(alpha = 0.45f),
-                            highlightStyle = LyricsWordHighlightStyle.WIPE, emphasisEnabled = false,
-                            lyricsAlignment = "left"
-                        )
+                        AnimatedContent(
+                            targetState = page,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "lyricPage",
+                        ) { pageIndex ->
+                            val words = pages[pageIndex]
+                            SyncedWordFlow(
+                                clusters = words, positionProvider = positionProvider,
+                                rangeStartMs = words.first().startTimeMs,
+                                rangeEndMs = pages.getOrNull(pageIndex + 1)?.first()?.startTimeMs ?: end?.toLong()
+                                    ?: words.last().words.last().endTime?.toLong() ?: (words.last().startTimeMs + 1000),
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                                reserveBoldWidth = false, highlightedColor = LocalContentColor.current,
+                                unhighlightedColor = LocalContentColor.current.copy(alpha = 0.45f),
+                                highlightStyle = if (animate) LyricsWordHighlightStyle.WIPE else LyricsWordHighlightStyle.CLASSIC,
+                                emphasisEnabled = false,
+                                lyricsAlignment = "left"
+                            )
+                        }
                     }
                 }
             }

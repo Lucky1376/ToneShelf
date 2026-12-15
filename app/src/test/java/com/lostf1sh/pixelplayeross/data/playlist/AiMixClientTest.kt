@@ -31,11 +31,12 @@ class AiMixClientTest {
 
     @Test
     fun hundredDistinctTracksWithSamplingAndSavedPrompt() = runBlocking {
-        val content = JSONObject().put("ids", JSONArray(listOf(0, 999, 100) + (100 downTo 1).toList()))
+        val content = JSONObject().put("title", "  Тихий\nгород  ").put("ids", JSONArray(listOf(0, 999, 100) + (100 downTo 1).toList()))
         val answer = JSONObject().put("choices", JSONArray().put(
             JSONObject().put("message", JSONObject().put("content", content.toString()))
         ))
         val result = client(answer).generate(config.copy(sampling = true, temperature = .25f), "Подбери 100 треков", null, catalog)
+        assertEquals("Тихий город", result.title)
         assertEquals("/v1/chat/completions", path)
         assertEquals(.25, body.getDouble("temperature"), .001)
         val instructions = body.getJSONArray("messages").getJSONObject(0).getString("content")
@@ -43,7 +44,7 @@ class AiMixClientTest {
         assertFalse(instructions.contains("100"))
         assertTrue(body.getJSONArray("messages").getJSONObject(1).getString("content").contains("Подбери 100 треков"))
         assertTrue(instructions.contains(config.instructions))
-        assertEquals((100 downTo 1).map { it.toString() }, result.map { it.id })
+        assertEquals((100 downTo 1).map { it.toString() }, result.songs.map { it.id })
     }
 
     @Test
@@ -53,15 +54,15 @@ class AiMixClientTest {
             JSONObject().put("message", JSONObject().put("content", content.toString()))
         ))
         val result = client(answer).generate(config, "100 треков", null, catalog)
-        assertEquals(listOf("5", "4", "3"), result.map { it.id })
-        assertEquals(2, client(answer).generate(config, "", 2, catalog).size)
+        assertEquals(listOf("5", "4", "3"), result.songs.map { it.id })
+        assertEquals(2, client(answer).generate(config, "", 2, catalog).songs.size)
     }
 
     @Test
     fun webRequiresEvidenceOfCompletedSearch() = runBlocking {
         val web = config.copy(webSearch = true, sampling = true)
         val message = JSONObject().put("content", JSONArray().put(
-            JSONObject().put("type", "output_text").put("text", """{"ids":[2,1]}""")
+            JSONObject().put("type", "output_text").put("text", """{"title":"Test mix","ids":[2,1]}""")
         ))
         val output = JSONArray().put(message)
         val answer = JSONObject().put("output", output)
@@ -69,10 +70,11 @@ class AiMixClientTest {
         assertTrue(failure is IOException)
         output.put(JSONObject().put("type", "web_search_call").put("status", "completed"))
         val result = client(answer).generate(web, "test", 2, catalog)
+        assertEquals("Test mix", result.title)
         assertEquals("/v1/responses", path)
         assertEquals("required", body.getString("tool_choice"))
         assertEquals("web_search", body.getJSONArray("tools").getJSONObject(0).getString("type"))
         assertFalse(body.has("temperature"))
-        assertEquals(listOf("2", "1"), result.map { it.id })
+        assertEquals(listOf("2", "1"), result.songs.map { it.id })
     }
 }

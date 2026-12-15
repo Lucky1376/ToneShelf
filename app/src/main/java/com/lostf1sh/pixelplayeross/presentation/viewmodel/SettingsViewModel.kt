@@ -1,5 +1,10 @@
 package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
+import android.content.IntentSender
+import com.lostf1sh.pixelplayeross.data.media.SongMetadataEditor
+import com.lostf1sh.pixelplayeross.utils.MediaStorePermissionHelper
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -209,6 +214,7 @@ class SettingsViewModel @Inject constructor(
     private val colorSchemeProcessor: ColorSchemeProcessor,
     private val syncManager: SyncManager,
     private val lyricsRepository: LyricsRepository,
+    private val songMetadataEditor: SongMetadataEditor,
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
     private val folderArtworkSettingsCoordinator: FolderArtworkSettingsCoordinator,
@@ -857,6 +863,125 @@ class SettingsViewModel @Inject constructor(
 
     fun setOnlineLyricsProviderEnabled(provider: LyricsProvider, enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setOnlineLyricsProviderEnabled(provider, enabled) }
+    }
+
+    data class SavedLyricsWriteState(
+        val count: Int? = null,
+        val checking: Boolean = false,
+        val writing: Boolean = false,
+        val completed: Int? = null,
+        val skipped: Int = 0,
+    )
+
+    private data class SavedLyric(val song: Song, val id: Long, val original: String)
+
+    private val _savedLyricsWriteState = MutableStateFlow(SavedLyricsWriteState())
+    val savedLyricsWriteState = _savedLyricsWriteState.asStateFlow()
+    private val _savedLyricsPermission = MutableStateFlow<IntentSender?>(null)
+    val savedLyricsPermission = _savedLyricsPermission.asStateFlow()
+    private var savedLyricsPermissionResult: CompletableDeferred<Boolean>? = null
+
+    fun savedLyricsPermissionLaunched() {
+        _savedLyricsPermission.value = null
+    }
+
+    fun onSavedLyricsPermissionResult(granted: Boolean) {
+        savedLyricsPermissionResult?.complete(granted)
+    }
+
+    private suspend fun savedLyricsForWriting(): List<SavedLyric> = withContext(Dispatchers.IO) {
+        val knownIds = lyricsRepository.storedLocalLyricsIds()
+        musicRepository.getAllSongsOnce().mapNotNull { song ->
+            val id = song.id.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            if (song.path.isBlank() || (id !in knownIds && song.lyrics.isNullOrBlank())) return@mapNotNull null
+            val raw = lyricsRepository.getStoredLyrics(song)?.second ?: return@mapNotNull null
+            if (songMetadataEditor.hasEmbeddedLyrics(song.path) != false) return@mapNotNull null
+            SavedLyric(song, id, raw.trim())
+        }
+    }
+
+    fun refreshSavedLyricsCount() {
+        val previous = _savedLyricsWriteState.value
+        if (previous.checking || previous.writing) return
+        _savedLyricsWriteState.value = previous.copy(checking = true)
+        viewModelScope.launch {
+            try {
+                _savedLyricsWriteState.value = previous.copy(count = savedLyricsForWriting().size)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _savedLyricsWriteState.value = previous.copy(count = null)
+            } finally {
+                _savedLyricsWriteState.update { it.copy(checking = false) }
+            }
+        }
+    }
+
+    fun writeSavedLyrics() {
+        val previous = _savedLyricsWriteState.value
+        if (previous.checking || previous.writing || (previous.count ?: 0) == 0) return
+        _savedLyricsWriteState.value = previous.copy(writing = true, completed = null, skipped = 0)
+        viewModelScope.launch {
+            var written = 0
+            var skipped = 0
+            var count: Int? = previous.count
+            try {
+                val candidates = savedLyricsForWriting()
+                count = candidates.size
+                for (batch in candidates.chunked(100)) {
+                    val (direct, needsPermission) = withContext(Dispatchers.IO) {
+                        batch.partition { java.io.File(it.song.path).canWrite() }
+                    }
+                    val granted = requestSavedLyricsWrite(needsPermission)
+                    val allowed = if (granted) batch else direct
+                    skipped += batch.size - allowed.size
+                    for (entry in allowed) {
+                        val success = try {
+                            lyricsRepository.getStoredLyrics(entry.song)?.second?.trim() == entry.original &&
+                                songMetadataEditor.writeLyrics(
+                                    entry.id, entry.song.path, entry.original, onlyIfMissing = true
+                                )
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (success) written++ else skipped++
+                    }
+                    if (!granted) {
+                        skipped += candidates.size - written - skipped
+                        break
+                    }
+                }
+                count = savedLyricsForWriting().size
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                skipped = ((count ?: 0) - written).coerceAtLeast(skipped)
+                count = count?.let { (it - written).coerceAtLeast(0) }
+            } finally {
+                _savedLyricsWriteState.value = SavedLyricsWriteState(
+                    count = count, completed = written, skipped = skipped,
+                )
+            }
+        }
+    }
+
+    private suspend fun requestSavedLyricsWrite(batch: List<SavedLyric>): Boolean {
+        if (batch.isEmpty()) return true
+        val sender = withContext(Dispatchers.IO) {
+            val uris = batch.mapNotNull { MediaStorePermissionHelper.getMediaStoreUri(context, it.id) }
+            MediaStorePermissionHelper.createWriteRequestIntentSender(context, uris)
+        } ?: return false
+        val result = CompletableDeferred<Boolean>()
+        savedLyricsPermissionResult = result
+        _savedLyricsPermission.value = sender
+        return try {
+            result.await()
+        } finally {
+            _savedLyricsPermission.value = null
+            savedLyricsPermissionResult = null
+        }
     }
 
     val writeLyricsToAudio = userPreferencesRepository.writeLyricsToAudio

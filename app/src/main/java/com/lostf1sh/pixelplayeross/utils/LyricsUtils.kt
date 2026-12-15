@@ -16,6 +16,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -1346,26 +1347,24 @@ fun BubblesLine(
     color: Color,
     nextTime: Int,
     modifier: Modifier = Modifier,
+    animate: Boolean = true,
 ) {
-    val position by positionFlow.collectAsStateWithLifecycle(initialValue = 0L)
-    val isCurrent = position in time until nextTime
-    val transition = rememberInfiniteTransition(label = "bubbles_transition")
-
-    val animatedValue by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "bubble_animation_progress"
-    )
-
-    var show by remember { mutableStateOf(false) }
-    LaunchedEffect(isCurrent) {
-        show = isCurrent
+    val position = positionFlow.collectAsStateWithLifecycle(initialValue = 0L)
+    val isCurrent by remember(position, time, nextTime) {
+        derivedStateOf { position.value in time until nextTime }
     }
+    val animation = if (isCurrent && animate) {
+        rememberInfiniteTransition(label = "bubbles_transition").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ), label = "bubble_animation_progress"
+        )
+    } else null
 
-    if (show) {
+    if (isCurrent) {
         val density = LocalDensity.current
         val bubbleRadius = remember(density) { with(density) { 4.dp.toPx() } }
 
@@ -1382,7 +1381,7 @@ fun BubblesLine(
             val bubbleColor = color.copy(alpha = 0.7f)
 
             for (i in 0 until bubbleCount) {
-                val progress = (animatedValue + i * (1f / bubbleCount)) % 1f
+                val progress = ((animation?.value ?: 0f) + i * (1f / bubbleCount)) % 1f
                 val yOffset = sin(progress * 2 * PI).toFloat() * 8.dp.toPx()
 
                 val morphProgress = when {
