@@ -22,8 +22,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -101,11 +103,27 @@ import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.existingJioSaavnDownloads
 import pixelplayer.desktop.online.OnlineServiceProxy
 import pixelplayer.desktop.online.isJioSaavnStream
+import pixelplayer.desktop.online.VkAudioClient
+import pixelplayer.desktop.online.VkMusicAccount
+import pixelplayer.desktop.online.VkStreamProxy
+import pixelplayer.desktop.online.VkTrack
+import pixelplayer.desktop.online.MAX_VK_REFRESH_SECONDS
+import pixelplayer.desktop.online.downloadId
+import pixelplayer.desktop.online.existingVkDownloads
+import pixelplayer.desktop.online.existingVkDownloadFiles
+import pixelplayer.desktop.online.DownloadService
+import pixelplayer.desktop.online.StandaloneDownload
+import pixelplayer.desktop.online.downloadAttributes
+import pixelplayer.desktop.online.scanStandaloneDownloads
+import pixelplayer.desktop.online.saveVkDownload
+import pixelplayer.desktop.online.isVkStream
+import pixelplayer.desktop.online.vkImageUri
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 private const val SERVER_TRACK_PREFIX = "pixelplayer:server-track:"
 
@@ -153,6 +171,19 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var jioSaavnDownloadJob: Job? = null
     @Volatile private var jioSaavnSearchMatches = emptyMap<String, JioSaavnMatch>()
     @Volatile private var jioSaavnPlayingMatches = emptyMap<String, JioSaavnMatch>()
+    @Volatile private var vkMusicAccount: VkMusicAccount? = null
+    private var vkAudio: VkAudioClient? = null
+    private var vkProxy: VkStreamProxy? = null
+    @Volatile private var vkPlayingMatches = emptyMap<String, VkTrack>()
+    private val vkLocalFiles = ConcurrentHashMap<String, Path>()
+    private val vkPlayDir = dataDir.resolve("vk-play")
+    private val vkCacheLocks = Array(32) { Mutex() }
+    private val vkTransfer = MutableStateFlow<VkDownloadTransfer?>(null)
+    internal val vkDownload = vkTransfer.asStateFlow()
+    private var vkDownloadJob: Job? = null
+    private var standaloneScanJob: Job? = null
+    @Volatile private var lastVkSource: String? = null
+    private var vkPlayJob: Job? = null
     private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
@@ -164,6 +195,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         when {
             downloaded != null -> downloaded.path
             isJioSaavnStream(source) -> serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source
+            isVkStream(source) -> vkLocalOrDownload(source)
             else -> source
         }
     })
@@ -171,6 +203,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
     val state = mutable.asStateFlow()
+    // Position ticks have dedicated UI consumers. Keep the full state for playback and system media controls.
+    internal val displayState = state.distinctUntilChanged { previous, next ->
+        previous.audio == next.audio.copy(positionMs = previous.audio.positionMs) &&
+            previous == next.copy(audio = previous.audio)
+    }
     private val seeks = MutableSharedFlow<Long>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     internal val seekEvents = seeks.asSharedFlow()
     internal var libraryGroups = LibraryGroups(emptyList(), emptyList(), emptyMap())
@@ -199,6 +236,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     init {
         scope.launch {
+            // хвосты незавершённых закачек от прошлых запусков не нужны
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    Files.createDirectories(vkPlayDir)
+                    Files.list(vkPlayDir).use { files -> files.forEach { Files.deleteIfExists(it) } }
+                }
+            }
+        }
+        scope.launch {
             while (true) {
                 withContext(Dispatchers.IO) { engine.refreshOutputs() }
                 delay(2_000)
@@ -208,6 +254,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             engine.state.collect { audio ->
                 if (audio.source != null && audio.source == ui.current?.path) {
                     mutable.update { it.copy(audio = audio) }
+                    // при автопереходе состав «предстоящих» сменился — догружаем следующие
+                    if (audio.source != lastVkSource) {
+                        lastVkSource = audio.source
+                        if (isVkStream(audio.source) || vkPlayingMatches.containsKey(audio.source)) prefetchVkUpcoming()
+                    }
                 }
             }
         }
@@ -217,6 +268,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     is AudioEvent.Ended -> if (ui.current?.path == event.source) nextTrack(true)
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
                         error(if (isJioSaavnStream(event.source)) tr("Не удалось воспроизвести аудио JioSaavn.")
+                            else if (isVkStream(event.source)) tr("Не удалось воспроизвести трек VK.")
                             else tr("Не удалось воспроизвести «{0}». {1}", ui.current?.title, event.message))
                         mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
                     }
@@ -254,6 +306,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 val prefs = withContext(disk) { storage.read() }
                 mutable.update { it.copy(navidromeRemembered = prefs.navidromeRemembered) }
                 applyPreferences(prefs)
+                refreshVkDownloads()
                 ready = true
                 if (prefs.navidromeRemembered) restoreNavidrome()
                 refreshDailyMix()
@@ -476,7 +529,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     private fun loadFileInfo(track: Track) {
         fileInfoJob?.cancel()
-        if (track.path in remote || isJioSaavnStream(track.path)) return
+        // VK-треки (прокси и локальные копии) не зондируем: метаданных в скачанном файле нет
+        if (track.path in remote || isJioSaavnStream(track.path) || isVkStream(track.path) || track.path in vkPlayingMatches) return
         fileInfoJob = scope.launch {
             val info = withContext(Dispatchers.IO) { runCatching { probeFileInfo(Path.of(track.path)) }.getOrNull() }
             if (ui.current?.path == track.path) mutable.update { it.copy(fileInfo = info) }
@@ -621,6 +675,10 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             try {
                 when {
                     isJioSaavnStream(track.path) -> onlineArtwork?.let { jioSaavn.artwork(it, serviceProxy) }
+                    // VK играет и прокси-URL, и локальную копию — обложка в обоих случаях
+                    // из VK-метаданных (в скачанном файле тегов нет)
+                    vkPlayingMatches[track.path]?.thumb != null -> vkPlayingMatches[track.path]?.thumb
+                        ?.takeIf { vkImageUri(it) != null }?.let(ArtworkFetch::read)
                     remoteTrack != null -> downloadedTrack(remoteTrack.downloadKey)?.let(library::artwork)
                         ?: remoteTrack.artworkUrl?.let(ArtworkFetch::read)
                     else -> library.artwork(track)
@@ -816,6 +874,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal fun setSoulseekDownloadFolder(folder: Path?) {
         mutable.update { it.copy(soulseekDownloadFolder = folder?.toAbsolutePath()?.normalize()?.toString()) }
+        refreshStandaloneDownloads()
         persistAsync()
     }
 
@@ -837,12 +896,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     }
                 }
                 notify(tr("Трек сохранён: {0}", file.fileName.toString()))
-                val libraryFolder = ui.folders.asSequence().map(Path::of)
-                    .filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
-                if (libraryFolder != null) {
-                    withContext(disk) { library.scan(libraryFolder) }
-                    refreshLibrary()
-                }
+                refreshStandaloneDownloads()
+                indexOnlineDownload(file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -925,6 +980,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         mutable.update { it.copy(jioSaavnDownloadFolder = directory, jioSaavnDownloaded = emptySet()) }
         val matches = (jioSaavnPlayingMatches + jioSaavnSearchMatches).values
         scope.launch { refreshJioDownloads(matches) }
+        refreshStandaloneDownloads()
         persistAsync()
     }
 
@@ -959,6 +1015,198 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         play(match.track, results.map(JioSaavnMatch::track), shuffle = false)
     }
 
+    internal fun installVkBrowser(account: VkMusicAccount) {
+        scope.launch { account.installBrowser() }
+    }
+
+    internal fun removeVkBrowser(account: VkMusicAccount) {
+        scope.launch { account.removeBrowser() }
+    }
+
+    internal fun attachVkMusic(account: VkMusicAccount) {
+        if (vkMusicAccount === account) return
+        vkMusicAccount = account
+        vkAudio = null
+        vkProxy?.close()
+        vkProxy = null
+        vkPlayingMatches = emptyMap()
+    }
+
+    private fun vkAudioClient(): VkAudioClient = vkAudio
+        ?: VkAudioClient(checkNotNull(vkMusicAccount) { "VK account is not attached" }).also { vkAudio = it }
+
+    private fun vkStreamProxy(): VkStreamProxy =
+        vkProxy ?: VkStreamProxy(vkAudioClient(), playbackCache).also { vkProxy = it }
+
+    /** Convert a VK track to the app model with a stable loopback stream URL. */
+    internal fun rememberVkTrack(track: VkTrack): Track? {
+        if (vkMusicAccount == null) return null
+        val proxy = vkStreamProxy()
+        val converted = Track(proxy.trackUrl(track), track.title, track.artist, track.album, track.durationMs)
+        vkPlayingMatches = vkPlayingMatches + (converted.path to track)
+        return converted
+    }
+
+    internal fun playVk(track: VkTrack, list: List<VkTrack>, shuffle: Boolean = false) {
+        val first = rememberVkTrack(track) ?: return
+        if (ui.current?.path == first.path && vkLocalFiles[first.path] != null) {
+            togglePlayback()
+            return
+        }
+        // прошлые клики отменяем, чтобы вайпы и докачки не гоняли параллельно
+        vkPlayJob?.cancel()
+        vkPlayJob = scope.launch {
+            // Локальная копия даёт мгновенную перемотку (стрим через прокси ffmpeg
+            // перематывает со сбросом соединения). Пока качаем — тихо; при неудаче
+            // остаётся потоковый путь через прокси.
+            val local = runCatching { withTimeout(20_000) { ensureVkLocal(track) } }
+                .getOrNull()?.takeIf { Files.exists(it) }
+            if (local == null) vkMusicAccount?.debug("playVk: локальная копия не скачалась — играем через прокси: ${track.ownerId}_${track.id}")
+            val queue = list.mapNotNull(::rememberVkTrack)
+            val playable = local?.let { file -> first.copy(path = file.toString()) } ?: first
+            if (local != null) vkPlayingMatches = vkPlayingMatches + (playable.path to track)
+            play(playable, queue.map { if (it.path == first.path) playable else it }, shuffle)
+            // чистим старое ТОЛЬКО теперь: очередь уже знает про новый трек.
+            // (Раньше чистка была до play() и по устаревшей очереди — стирала свежескачанный файл.)
+            cleanupVkLocal(playable.path)
+            prefetchVkUpcoming()
+        }
+    }
+
+    /** Чистка: держим текущий файл и файлы предстоящих треков очереди. */
+    private fun cleanupVkLocal(currentLocalPath: String) {
+        val currentProxy = vkLocalFiles.entries.firstOrNull { it.value.toString() == currentLocalPath }?.key
+        val keep = queue.upcoming.toSet() + setOfNotNull(currentLocalPath, currentProxy)
+        for ((url, file) in vkLocalFiles) {
+            if (url in keep || file.toString() == currentLocalPath) continue
+            // A reloaded VK URL can refer to the same local track file.
+            if (keep.any { vkLocalFiles[it] == file }) continue
+            val lock = vkCacheLock(file)
+            if (!lock.tryLock()) continue
+            try {
+                if (runCatching { Files.deleteIfExists(file) }.isSuccess) vkLocalFiles.remove(url, file)
+            } finally {
+                lock.unlock()
+            }
+        }
+    }
+
+    /** Предзагрузка реальных следующих треков очереди — для мгновенной перемотки и перехода. */
+    private fun prefetchVkUpcoming() {
+        scope.launch {
+            for (path in queue.upcoming) {
+                val track = vkPlayingMatches[path] ?: continue
+                if (vkLocalFiles[path] != null) continue
+                runCatching { withTimeout(30_000) { ensureVkLocal(track) } }
+            }
+        }
+    }
+
+    /** Локальная копия для VK-пути; если предзагрузка не успела — докачиваем на месте. */
+    private fun vkLocalOrDownload(source: String): String {
+        vkLocalFiles[source]?.let { file ->
+            if (Files.exists(file)) return file.toString()
+            vkLocalFiles.remove(source, file)
+        }
+        val track = vkPlayingMatches[source] ?: return source
+        val file = runCatching { runBlocking { withTimeout(20_000) { ensureVkLocal(track) } } }.getOrNull()
+        return file?.toString() ?: source
+    }
+
+    private fun vkCacheLock(file: Path): Mutex =
+        vkCacheLocks[(file.hashCode() and Int.MAX_VALUE) % vkCacheLocks.size]
+
+    private suspend fun ensureVkLocal(track: VkTrack): Path? {
+        val stream = vkProxy?.trackUrl(track) ?: return null
+        return withVkLocal(track, stream) { it }
+    }
+
+    private suspend fun <T> withVkLocal(
+        track: VkTrack,
+        stream: String,
+        onProgress: (Float) -> Unit = {},
+        use: suspend (Path?) -> T,
+    ): T {
+        val path = vkPlayDir.resolve("${track.downloadId}.audio")
+        return vkCacheLock(path).withLock {
+            val cached = withContext(Dispatchers.IO) { Files.isRegularFile(path) }
+            val file = path.takeIf { cached || vkAudioClient().downloadTrack(track, path, onProgress) }
+            if (file != null) vkLocalFiles[stream] = file
+            use(file)
+        }
+    }
+
+    internal fun vkTrack(path: String?) = vkPlayingMatches[path]
+
+    internal fun setVkDownloadFolder(folder: Path?) {
+        val directory = folder?.toAbsolutePath()?.normalize()?.toString()
+        mutable.update { it.copy(vkDownloadFolder = directory, vkDownloaded = emptySet()) }
+        refreshVkDownloads()
+        refreshStandaloneDownloads()
+        persistAsync()
+    }
+
+    internal fun setVkRefreshSeconds(seconds: Int) {
+        mutable.update { it.copy(vkRefreshSeconds = seconds.coerceIn(0, MAX_VK_REFRESH_SECONDS)) }
+        persistAsync()
+    }
+
+    internal fun refreshVkDownloads() {
+        val folder = ui.vkDownloadFolder ?: return
+        val previouslySaved = ui.vkDownloaded
+        scope.launch {
+            val saved = withContext(disk) {
+                runCatching { existingVkDownloads(Path.of(folder)) }.getOrDefault(emptySet())
+            }
+            mutable.update {
+                if (it.vkDownloadFolder != folder) it else
+                    it.copy(vkDownloaded = saved + (it.vkDownloaded - previouslySaved))
+            }
+        }
+    }
+
+    internal fun downloadVk(track: VkTrack) {
+        val folder = ui.vkDownloadFolder ?: return error(downloadFolderMessage("VK Music"))
+        val id = track.downloadId
+        if (vkTransfer.value != null || id in ui.vkDownloaded || vkMusicAccount == null) return
+        vkTransfer.value = VkDownloadTransfer(track)
+        vkDownloadJob = scope.launch {
+            try {
+                val directory = Path.of(folder)
+                if (!withContext(disk) { Files.isDirectory(directory) }) {
+                    error(tr("Папка загрузок VK Music недоступна."))
+                    return@launch
+                }
+                val stream = vkStreamProxy().trackUrl(track)
+                val saved = withTimeout(120_000L) {
+                    withVkLocal(track, stream, { fraction -> vkTransfer.value = VkDownloadTransfer(track, fraction) }) { cached ->
+                        if (cached == null) null else saveVkDownload(track, directory, cached, stream)
+                    } ?: saveVkDownload(track, directory, null, stream)
+                }
+                mutable.update {
+                    if (it.vkDownloadFolder != folder) it else it.copy(vkDownloaded = it.vkDownloaded + id)
+                }
+                notify(tr("Трек сохранён: {0}", saved.fileName.toString()))
+                refreshStandaloneDownloads()
+                indexOnlineDownload(saved)
+            } catch (_: TimeoutCancellationException) {
+                error(tr("Не удалось скачать аудио VK Music."))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error(tr("Не удалось скачать аудио VK Music."))
+            } finally {
+                vkTransfer.value = null
+            }
+        }
+    }
+
+    internal fun cancelVkDownload() {
+        vkDownloadJob?.cancel()
+    }
+
+    internal fun isVkTrack(path: String): Boolean = isVkStream(path) || path in vkPlayingMatches
+
     internal fun downloadJioSaavn(match: JioSaavnMatch) {
         val folder = ui.jioSaavnDownloadFolder ?: return error(downloadFolderMessage("JioSaavn"))
         if (jioSaavnTransfer.value != null || match.id in ui.jioSaavnDownloaded) return
@@ -977,12 +1225,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                     it.copy(jioSaavnDownloaded = it.jioSaavnDownloaded + match.id)
                 }
                 notify(tr("Трек сохранён: {0}", file.fileName.toString()))
-                val libraryFolder = ui.folders.asSequence().map(Path::of)
-                    .filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
-                if (libraryFolder != null) {
-                    withContext(disk) { library.scan(libraryFolder) }
-                    refreshLibrary()
-                }
+                refreshStandaloneDownloads()
+                indexOnlineDownload(file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -995,6 +1239,96 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal fun cancelJioSaavnDownload() {
         jioSaavnDownloadJob?.cancel()
+    }
+
+    private suspend fun indexOnlineDownload(file: Path) {
+        val libraryFolder = ui.folders.asSequence().map(Path::of)
+            .filter { file.startsWith(it) }.maxByOrNull { it.nameCount } ?: return
+        withContext(disk) { library.scan(libraryFolder) }
+        refreshLibrary()
+    }
+
+    private fun standaloneFolders() = mapOf(
+        DownloadService.Soulseek to ui.soulseekDownloadFolder,
+        DownloadService.JioSaavn to ui.jioSaavnDownloadFolder,
+        DownloadService.VkMusic to ui.vkDownloadFolder,
+    ).mapNotNull { (service, folder) -> folder?.let { service to Path.of(it) } }.toMap()
+
+    internal fun refreshStandaloneDownloads() {
+        standaloneScanJob?.cancel()
+        val folders = standaloneFolders()
+        standaloneScanJob = scope.launch {
+            val files = withContext(disk) { scanStandaloneDownloads(folders) }.map { download ->
+                val track = known[download.file.track.path]
+                if (track == null) download else download.copy(file = download.file.copy(track = track))
+            }
+            mutable.update { it.copy(standaloneDownloads = files) }
+        }
+    }
+
+    internal fun removeVkDownload(track: VkTrack) = libraryAction(false) {
+        val folder = ui.vkDownloadFolder ?: return@libraryAction
+        val files = withContext(disk) {
+            existingVkDownloadFiles(Path.of(folder)).filterValues { it == track.downloadId }.keys
+        }
+        if (ui.vkDownloadFolder == folder) deleteStandaloneFiles(files)
+    }
+
+    internal fun removeStandaloneDownload(download: StandaloneDownload) = libraryAction(false) {
+        val path = Path.of(download.file.track.path)
+        val folders = standaloneFolders()
+        val stillSelected = withContext(disk) {
+            download.services.any { service ->
+                val root = folders[service] ?: return@any false
+                runCatching { root.toRealPath() == path.parent }.getOrDefault(false)
+            }
+        }
+        if (!stillSelected || folders != standaloneFolders()) return@libraryAction
+        deleteStandaloneFiles(setOf(path), download)
+        if (DownloadService.JioSaavn in download.services) {
+            refreshJioDownloads((jioSaavnPlayingMatches + jioSaavnSearchMatches).values)
+        }
+    }
+
+    private suspend fun deleteStandaloneFiles(files: Set<Path>, expected: StandaloneDownload? = null) {
+        val paths = files.mapTo(hashSetOf(), Path::toString)
+        if (ui.current?.path in paths) stopPlayback()
+        val removed = linkedSetOf<String>()
+        try {
+            withContext(disk) {
+                for (file in files) {
+                    if (file.parent.toRealPath() != file.parent) continue
+                    val attributes = downloadAttributes(file) ?: continue
+                    if (expected != null && (attributes.size() != expected.file.bytes ||
+                            attributes.lastModifiedTime().toMillis() != expected.file.modifiedAt)) {
+                        throw IOException(tr("Файл изменился. Открой удаление ещё раз."))
+                    }
+                    if (Files.deleteIfExists(file)) removed.add(file.toString())
+                }
+            }
+        } finally {
+            refreshStandaloneDownloads()
+            refreshVkDownloads()
+            if (removed.isNotEmpty()) {
+                queue.remap { it.takeUnless(removed::contains) }
+                removed.forEach { path ->
+                    external.remove(path)
+                    known.remove(path)
+                }
+                mutable.update {
+                    if (it.current?.path in removed) it.copy(
+                        current = null, lyricsText = "", lyrics = emptyList(), lyricsOffsetMs = 0, fileInfo = null,
+                    ) else it
+                }
+                rebuildQueue()
+                persistAsync()
+            }
+        }
+        val libraryFolders = ui.folders.map(Path::of).filter { folder -> files.any { it.startsWith(folder) } }
+        if (libraryFolders.isNotEmpty()) {
+            withContext(disk) { libraryFolders.forEach(library::scan) }
+            refreshLibrary()
+        }
     }
 
     internal suspend fun searchSoulseek(user: String, query: String) = soulseekSession.withLock {
@@ -2214,6 +2548,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 jioSaavnSearchArtwork = prefs.jioSaavnSearchArtwork,
                 searchScale = prefs.searchScale.takeIf(Float::isFinite)?.coerceIn(.85f, 1.55f) ?: 1.15f,
                 jioSaavnDownloadFolder = prefs.jioSaavnDownloadFolder?.takeIf(String::isNotBlank),
+                vkDownloadFolder = prefs.vkDownloadFolder?.takeIf(String::isNotBlank),
+                vkRefreshSeconds = prefs.vkRefreshSeconds.coerceIn(0, MAX_VK_REFRESH_SECONDS),
                 onlineServiceProxy = proxy?.uri?.toString(),
                 onlineServiceProxyUsername = configuredProxy?.credentials?.username.orEmpty(),
                 onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
@@ -2283,6 +2619,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             jioSaavnSearchArtwork = state.jioSaavnSearchArtwork,
             searchScale = state.searchScale,
             jioSaavnDownloadFolder = state.jioSaavnDownloadFolder,
+            vkDownloadFolder = state.vkDownloadFolder,
+            vkRefreshSeconds = state.vkRefreshSeconds,
             onlineServiceProxy = state.onlineServiceProxy,
             onlineServiceProxyUsername = state.onlineServiceProxyUsername,
             useOnlineServiceProxy = state.useOnlineServiceProxy,
@@ -2314,6 +2652,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         scope.cancel()
         engine.close()
         if (jioSaavnService.isInitialized()) jioSaavn.close()
+        vkProxy?.close()
         server?.close()
         if (ready) runCatching { storage.write(snapshot()) }
         runCatching {
@@ -2328,6 +2667,9 @@ private class NavidromeLogin(val url: String, val user: String, val password: St
 
 internal data class SoulseekTransfer(val match: SoulseekMatch, val received: Long?)
 internal data class JioSaavnTransfer(val match: JioSaavnMatch, val progress: Float? = null)
+internal data class VkDownloadTransfer(val track: VkTrack, val progress: Float? = null) {
+    val id get() = track.downloadId
+}
 
 private object ArtworkFetch {
     private val client = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()

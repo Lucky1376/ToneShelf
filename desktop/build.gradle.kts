@@ -34,17 +34,25 @@ val previousPreviewProductCodes = listOf(
     "15661779-EAD9-423E-A6C9-8F1050B493C3",
 )
 val replacePublishedPreview = playerVersion == "0.1.0"
+// Public client ID assigned to ToneShelf in the VK ID developer console.
+val vkIdAppId = providers.gradleProperty("vkIdAppId").map(String::trim).orElse("")
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
 val writeDesktopVersion = tasks.register("writeDesktopVersion") {
     inputs.property("desktopVersion", playerVersion)
     inputs.property("windowsUpgradeCode", windowsUpgradeCode)
+    inputs.property("vkIdAppId", vkIdAppId)
     outputs.dir(versionResources)
     doLast {
+        val clientId = vkIdAppId.get()
+        require(clientId.isEmpty() || Regex("[1-9][0-9]{0,15}").matches(clientId)) {
+            "vkIdAppId must be the numeric client ID assigned to ToneShelf."
+        }
         versionResources.get().file("version.txt").asFile.apply {
             parentFile.mkdirs()
             writeText(playerVersion)
         }
         versionResources.get().file("windows-upgrade-code.txt").asFile.writeText(windowsUpgradeCode)
+        versionResources.get().file("vk-app-id.txt").asFile.writeText(clientId)
     }
 }
 
@@ -60,6 +68,7 @@ dependencies {
     implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    implementation("me.friwi:jcefmaven:135.0.20")
     implementation("org.commonmark:commonmark:0.30.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.30.0")
     implementation("org.commonmark:commonmark-ext-gfm-strikethrough:0.30.0")

@@ -1,13 +1,30 @@
 ﻿package pixelplayer.desktop.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import java.awt.Color
 import java.awt.image.BufferedImage
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.library.LyricLine
+
+@Composable
+internal fun PlayerModel.collectPlaybackPosition(trackPath: String?): State<Long> {
+    val position = remember(this, trackPath) {
+        state.map { if (it.current?.path == trackPath) it.audio.positionMs else 0L }.distinctUntilChanged()
+    }
+    return key(position) {
+        val initial = state.value
+        position.collectAsState(if (initial.current?.path == trackPath) initial.audio.positionMs else 0L)
+    }
+}
 
 internal fun lyricIndex(timestamps: List<Long>, position: Long): Int {
     var start = 0

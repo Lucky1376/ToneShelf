@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.online.VkMusicAccount
+
 import pixelplayer.desktop.i18n.tr
 
 import androidx.compose.animation.AnimatedContent
@@ -85,6 +87,8 @@ internal fun SettingsPage(
     onInstallerStarted: (ProcessBuilder?) -> Unit,
     resetKey: Int = 0,
     initialSection: SettingsSection? = null,
+    vkMusic: VkMusicAccount,
+    openVkMusic: () -> Unit,
     openOfflinePlaylist: (String) -> Unit = {},
 ) {
     var section by rememberSaveable(resetKey) { mutableStateOf(initialSection) }
@@ -198,6 +202,17 @@ internal fun SettingsPage(
                                 item { SoulseekDownloadOptions(state, model) }
                             }
                             OnlineSettingsTab.JioSaavn -> item { JioSaavnOptions(state, model) }
+                            OnlineSettingsTab.VkMusic -> {
+                                item {
+                                    VkMusicSettings(
+                                        vkMusic,
+                                        installBrowser = { model.installVkBrowser(vkMusic) },
+                                        removeBrowser = { model.removeVkBrowser(vkMusic) },
+                                        openMusic = openVkMusic,
+                                    )
+                                }
+                                item { VkMusicLibrarySettings(state, model) }
+                            }
                             OnlineSettingsTab.Proxy -> item { OnlineProxyOptions(state, model) }
                         }
                     }
@@ -731,9 +746,13 @@ internal fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T
 }
 
 private enum class OnlineSettingsTab {
-    Soulseek, JioSaavn, Proxy;
+    Soulseek, JioSaavn, VkMusic, Proxy;
 
-    fun label() = if (this == Proxy) tr("Подключение") else name
+    fun label() = when (this) {
+        Proxy -> tr("Подключение")
+        VkMusic -> "VK Music"
+        else -> name
+    }
 }
 
 @Composable

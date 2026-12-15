@@ -231,7 +231,7 @@ jobs:
             found && /^## / { exit }
             found { print; if (NF) content = 1 }
             END { if (!content) exit 1 }
-          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md" || {
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-changelog.md" || {
             echo "::error::Missing release notes for $VERSION in CHANGELOG.md."
             exit 1
           }
@@ -251,6 +251,9 @@ jobs:
           source_archive="ToneShelf-$VERSION-source.tar.gz"
           git -C "$GITHUB_WORKSPACE" archive --prefix="ToneShelf-$VERSION/" --format=tar.gz -o "$PWD/$source_archive" "$GITHUB_SHA"
           sha256sum "${packages[@]}" "$source_archive" > SHA256SUMS
+          python3 "$GITHUB_WORKSPACE/.github/scripts/render_release_notes.py" \
+            "$GITHUB_REPOSITORY" "$VERSION" "$RUNNER_TEMP/release-changelog.md" "$RUNNER_TEMP/release-notes.md" \
+            "${packages[@]}" "$source_archive" SHA256SUMS
           if [[ "$state" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS --clobber
           else

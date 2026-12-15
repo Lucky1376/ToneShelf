@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -37,8 +38,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.async
-import pixelplayer.desktop.audio.isNetworkAudio
 import kotlin.math.abs
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.ArtworkQuality
@@ -65,12 +64,14 @@ internal fun rememberArtwork(
     revision: Long = LocalArtworkRevision.current,
     size: ArtworkSize = ArtworkSize.THUMBNAIL,
     quality: ArtworkQuality = LocalArtworkQuality.current,
+    onLoaded: (() -> Unit)? = null,
 ): CoverData? {
     val key = track?.let { ArtworkKey(it.path, revision, artistFallback, size, quality) }
     var cover by remember(model, key) { mutableStateOf(key?.let(artworkLoader::preview)) }
+    val onArtworkLoaded by rememberUpdatedState(onLoaded)
     LaunchedEffect(model, key) {
-        if (key == null) return@LaunchedEffect
-        cover = loadArtwork(model, track, key)
+        if (key != null) cover = loadArtwork(model, track, key)
+        onArtworkLoaded?.invoke()
     }
     return cover
 }
@@ -117,27 +118,6 @@ internal suspend fun loadArtistArtwork(
         ?: fallback?.let { model.artwork(it) }?.let { ArtistImage(it) }
 }
 
-internal suspend fun warmInitialCovers(model: PlayerModel) = kotlinx.coroutines.coroutineScope {
-    val snapshot = model.state.value
-    snapshot.current?.let { track ->
-        async {
-            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.HERO, ArtworkQuality.ORIGINAL))
-        }
-    }
-    val cardTracks = (snapshot.dailyMix.take(5) + snapshot.recentTracks.take(6)).distinctBy(Track::path)
-    cardTracks.filterNot { it.path.isNetworkAudio() }.forEach { track ->
-        async {
-            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.CARD, snapshot.appearance.artworkQuality))
-        }
-    }
-    snapshot.tracks.take(10).forEach { track ->
-        async {
-            loadArtwork(model, track, ArtworkKey(track.path, snapshot.artworkRevision, null, ArtworkSize.THUMBNAIL, snapshot.appearance.artworkQuality))
-        }
-    }
-    Unit
-}
-
 @Composable
 internal fun Cover(
     data: CoverData?,
@@ -156,7 +136,9 @@ internal fun Cover(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+                // обложки VK приходят 300×300 и растягиваются до размера обложки сцены —
+                // High даёт более гладкую интерполяцию при апскейле
+                filterQuality = FilterQuality.High,
             )
         } else {
             Box(

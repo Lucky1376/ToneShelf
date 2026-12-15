@@ -776,6 +776,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Выбери папку загрузок в настройках JioSaavn.	Choose a download folder in JioSaavn settings.	请在 JioSaavn 设置中选择下载文件夹。
 Папка загрузок JioSaavn недоступна.	The JioSaavn download folder is unavailable.	JioSaavn 下载文件夹不可用。
 Не удалось скачать аудио JioSaavn.	Unable to download JioSaavn audio.	无法下载 JioSaavn 音频。
+Папка загрузок VK Music недоступна.	The VK Music download folder is unavailable.	VK Music 下载文件夹不可用。
+Не удалось скачать аудио VK Music.	Unable to download VK Music audio.	无法下载 VK Music 音频。
 Не удалось воспроизвести аудио JioSaavn.	Unable to play JioSaavn audio.	无法播放 JioSaavn 音频。
 Введи хотя бы 3 символа для поиска в JioSaavn.	Enter at least 3 characters to search JioSaavn.	请输入至少 3 个字符以搜索 JioSaavn。
 Каталог JioSaavn недоступен.	The JioSaavn catalog is unavailable.	JioSaavn 曲库不可用。
@@ -836,8 +838,9 @@ Soulseek отклонил вход. Проверь имя пользовател
 Доскачать	Download remaining tracks	下载剩余曲目
 Обновить загрузку	Update download	更新下载
 Удалить загрузку	Remove download	移除下载
-Состав загрузки изменился. Открой удаление ещё раз.	The downloaded tracks have changed. Open the removal dialog again.	下载的曲目已更改。请重新打开移除对话框。
 Удалить скачанный файл «{0}»?	Remove downloaded file “{0}”?	移除下载的文件“{0}”？
+Удалить сохранённый плейлист «{0}»?	Remove saved playlist “{0}”?	移除已保存的歌单“{0}”？
+Состав загрузки изменился. Открой удаление ещё раз.	The downloaded tracks have changed. Open the removal dialog again.	下载的曲目已更改。请重新打开移除对话框。
 Удалить с диска все скачанные треки плейлиста «{0}»?	Delete all tracks downloaded from “{0}” from disk?	从磁盘移除歌单“{0}”中全部已下载的曲目？
 Общие треки также исчезнут из офлайна других плейлистов.	Shared tracks will also become unavailable offline in other playlists.	其他歌单中的共用曲目也将无法离线播放。
 Удалить и общие треки	Delete shared tracks too	同时删除共用曲目
@@ -858,6 +861,11 @@ Soulseek отклонил вход. Проверь имя пользовател
 В выбранной папке создаётся подпапка ToneShelf-Offline.	A ToneShelf-Offline subfolder is created inside the selected folder.	将在所选文件夹中创建 ToneShelf-Offline 子文件夹。
 Файлы, скачанные из поиска Soulseek.	Files downloaded from Soulseek search results.	从 Soulseek 搜索结果下载的文件。
 Треки, скачанные из поиска JioSaavn.	Tracks downloaded from JioSaavn search results.	从 JioSaavn 搜索结果下载的曲目。
+Треки, скачанные из VK Music.	Tracks downloaded from VK Music.	从 VK Music 下载的曲目。
+Медиатека VK Music	VK Music library	VK Music 曲库
+Интервал обновления медиатеки	Library refresh interval	曲库刷新间隔
+При каждом открытии раздела	Every time a section opens	每次打开版块时
+{0} сек.	{0} sec	{0} 秒
 Автозагрузка	Automatic downloads	自动下载
 Скачивать избранное	Download favorites	下载收藏
 Сохранять треки с музыкального сервера при добавлении в избранное.	Save tracks from the music server when you favorite them.	收藏音乐服务器上的曲目时自动保存。
@@ -865,6 +873,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Сначала новые	Newest first	最新优先
 Размер файла	File size	文件大小
 Очистить загрузки	Clear downloads	清除下载
+Очистить загрузки сервера	Clear music server downloads	清除音乐服务器下载
+Файл изменился. Открой удаление ещё раз.	The file has changed. Open the delete dialog again.	文件已发生变化。请重新打开删除对话框。
 Повторить неудавшиеся	Retry failed downloads	重试失败的下载
 Сначала выбери папку загрузок.	Choose a download folder first.	请先选择下载文件夹。
 Папка загрузок недоступна.	The download folder is unavailable.	下载文件夹不可用。
@@ -897,3 +907,77 @@ MP3 · до {0} кбит/с	MP3 · up to {0} kbit/s	MP3 · 最高 {0} kbit/s
 офлайн	offline	离线
 очередь	queue	队列
 скачать	download	下载
+VK Music	VK Music	VK Music
+Музыка	Music	音乐
+Вход в VK пока недоступен в этой сборке.	VK sign-in is currently unavailable in this build.	此版本暂不支持 VK 登录。
+Войти через VK ID	Sign in with VK ID	使用 VK ID 登录
+Заверши вход в браузере по умолчанию.	Finish signing in in your default browser.	请在默认浏览器中完成登录。
+Вход в VK ID отменён.	VK ID sign-in was canceled.	VK ID 登录已取消。
+Время ожидания входа в VK ID истекло.	VK ID sign-in timed out.	VK ID 登录超时。
+Не удалось войти в VK ID.	Could not sign in with VK ID.	无法使用 VK ID 登录。
+VK ID не вернул данные профиля.	VK ID did not return a profile.	VK ID 未返回用户资料。
+VK ID отклонил запрос. Проверь ID приложения и адрес возврата.	VK ID rejected the request. Check the app ID and callback URL.	VK ID 拒绝了请求。请检查应用 ID 和回调地址。
+VK ID вернул неожиданный ответ.	VK ID returned an unexpected response.	VK ID 返回了意外的响应。
+Не удалось удалить локальный профиль VK.	Could not remove the local VK profile.	无法移除本地 VK 用户资料。
+Для загрузки плейлистов нужен доступ к VK Музыке.	VK Music access is required to load playlists.	加载播放列表需要 VK Music 访问权限。
+Для загрузки треков и поиска нужен доступ к VK Музыке.	VK Music access is required to load and search tracks.	加载和搜索曲目需要 VK Music 访问权限。
+Без названия	Untitled	无标题
+В VK совпадений нет	No matches in VK	VK 中没有匹配项
+В медиатеке VK пока нет треков	No tracks in your VK library yet	VK 曲库中还没有曲目
+В плейлисте нет треков	This playlist has no tracks	播放列表中没有曲目
+Введи запрос, чтобы искать в VK	Type a query to search VK	输入关键词以搜索 VK
+Войди в VK в настройках, чтобы слушать музыку.	Sign in to VK in settings to listen to music.	请在设置中登录 VK 以收听音乐。
+Загружаем ещё…	Loading more…	正在加载更多…
+Загружаем медиатеку VK…	Loading your VK library…	正在加载 VK 曲库…
+Загружаем плейлисты VK…	Loading VK playlists…	正在加载 VK 播放列表…
+Загружаем треки плейлиста…	Loading playlist tracks…	正在加载播放列表曲目…
+Играет	Playing	正在播放
+Ищем в VK…	Searching VK…	正在搜索 VK…
+Не удалось воспроизвести трек VK.	Failed to play a VK track.	无法播放 VK 曲目。
+Не удалось прочитать ответ VK.	Failed to parse the VK response.	无法解析 VK 响应。
+Не удалось связаться с VK.	Failed to contact VK.	无法联系 VK。
+Плейлистов в VK пока нет	No VK playlists yet	还没有 VK 播放列表
+Прослушиваний · {0}	{0} plays	播放量 · {0}
+Сессия VK истекла. Войди заново в настройках.	VK session expired. Sign in again in settings.	VK 会话已过期。请在设置中重新登录。
+Трек недоступен в VK.	This track is unavailable on VK.	该曲目在 VK 上不可用。
+У приложения VK нет доступа к музыке. Проверь ID приложения и его права.	This VK app has no music access. Check the app ID and its permissions.	此 VK 应用没有音乐访问权限。请检查应用 ID 和权限。
+Что искать в VK?	Search VK	在 VK 中搜索
+VK ID не вернул токен доступа.	VK ID did not return an access token.	VK ID 未返回访问令牌。
+VK ответил с ошибкой HTTP {0}	VK responded with HTTP error {0}	VK 返回 HTTP 错误 {0}
+VK вернул слишком большой ответ.	VK returned an unexpectedly large response.	VK 返回了过大的响应。
+VK: {0}	VK: {0}	VK：{0}
+Ошибка VK API	VK API error	VK API 错误
+Входим…	Signing in…	正在登录…
+Проверяем Chromium…	Checking Chromium…	正在检查 Chromium…
+Для входа в VK Music установи Chromium.	Install Chromium to sign in to VK Music.	请安装 Chromium 以登录 VK Music。
+Установить Chromium	Install Chromium	安装 Chromium
+Повторить установку	Retry installation	重试安装
+Скачиваем Chromium…	Downloading Chromium…	正在下载 Chromium…
+Скачиваем Chromium… {0}%	Downloading Chromium… {0}%	正在下载 Chromium… {0}%
+Распаковываем Chromium…	Extracting Chromium…	正在解压 Chromium…
+Устанавливаем Chromium…	Installing Chromium…	正在安装 Chromium…
+Не удалось установить Chromium.	Could not install Chromium.	无法安装 Chromium。
+Не удалось запустить Chromium.	Could not start Chromium.	无法启动 Chromium。
+Удалить Chromium	Remove Chromium	移除 Chromium
+Удаляем Chromium…	Removing Chromium…	正在移除 Chromium…
+Chromium будет удалён при следующем запуске ToneShelf.	Chromium will be removed the next time ToneShelf starts.	Chromium 将在 ToneShelf 下次启动时移除。
+Не удалось удалить Chromium.	Could not remove Chromium.	无法移除 Chromium。
+Повторить удаление	Retry removal	重试移除
+Войти через браузер (QR)	Sign in through the browser (QR)	通过浏览器登录（二维码）
+Войди в VK через браузер в настройках.	Sign in to VK through the browser in Settings.	请在设置中通过浏览器登录 VK。
+Не удалось войти через браузер.	Could not sign in through the browser.	无法通过浏览器登录。
+Введите код двухфакторной проверки.	Enter the two-factor code.	请输入两步验证码。
+Не удалось начать вход в VK ID. Попробуй ещё раз.	Failed to start VK ID sign-in. Try again.	无法开始 VK ID 登录。请重试。
+Не удалось определить ID пользователя VK.	Failed to determine your VK user ID.	无法确定你的 VK 用户 ID。
+Показать ещё	Show more	显示更多
+Пройди проверку капчи.	Solve the captcha.	请完成验证码。
+VK ID отклонил вход. Проверь логин и пароль.	VK ID rejected the sign-in. Check your login and password.	VK ID 拒绝了登录。请检查登录名和密码。
+VK вернул слишком большой плейлист.	VK returned an unexpectedly large playlist.	VK 返回了过大的播放列表。
+VK вернул слишком большую страницу.	VK returned an unexpectedly large page.	VK 返回了过大的页面。
+VK закрыл доступ к музыке для этой сессии. Попробуй войти заново.	VK denied music access for this session. Try signing in again.	VK 拒绝了此会话的音乐访问。请尝试重新登录。
+Не удалось выполнить вход через QR. Попробуй ещё раз.	QR sign-in failed. Try again.	Не удалось выполнить вход через QR. Попробуй ещё раз.
+Не удалось завершить вход через QR.	Failed to finish the QR sign-in.	Не удалось завершить вход через QR.
+Не удалось начать вход через QR. Попробуй ещё раз.	Failed to start QR sign-in. Try again.	Не удалось начать вход через QR. Попробуй ещё раз.
+Подтвердить	Confirm	确认
+VK не вернул данные QR-входа.	VK did not return the QR sign-in data.	VK не вернул данные QR-входа.
+VK не вернул ID пользователя.	VK did not return the user ID.	VK не вернул ID пользователя.

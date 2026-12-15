@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.Density
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
@@ -55,6 +58,7 @@ import pixelplayer.desktop.library.AlbumGroup
 import pixelplayer.desktop.library.AlbumKey
 import pixelplayer.desktop.library.ArtistGroup
 import pixelplayer.desktop.library.LibraryQuery
+import pixelplayer.desktop.library.LibrarySearchResults
 import pixelplayer.desktop.library.Playlist
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
@@ -76,6 +80,7 @@ internal fun HomePage(
     showSettings: () -> Unit,
     edit: (Track) -> Unit,
     openLibrary: (LibraryDestination) -> Unit = { showLibrary() },
+    onHeroArtworkReady: (() -> Unit)? = null,
 ) {
 
     val tracks = state.tracks
@@ -105,7 +110,7 @@ internal fun HomePage(
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(17.dp),
         contentPadding = PaddingValues(bottom = 16.dp)) {
         item("home-main") {
-            HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model)
+            HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
         }
         item("home-shortcuts") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,13 +154,14 @@ internal fun HomePage(
 }
 
 @Composable
-private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
+private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, onArtworkReady: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val current = state.current
     val playing = state.audio.playing
     val populated = state.tracks.isNotEmpty()
     val cover = rememberArtwork(model, artTrack, size = ArtworkSize.CARD,
-        quality = if (current != null) ArtworkQuality.ORIGINAL else LocalArtworkQuality.current)
+        quality = if (current != null) ArtworkQuality.ORIGINAL else LocalArtworkQuality.current,
+        onLoaded = onArtworkReady)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(38.dp)).background(colors.primaryContainer)) {
         val wide = maxWidth >= 500.dp
         val artwork = (maxWidth * (if (wide) .37f else .39f)).coerceIn(106.dp, 238.dp)
@@ -188,8 +194,9 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (current != null && state.audio.durationMs > 0) {
                         val duration = state.audio.durationMs
+                        val position by model.collectPlaybackPosition(current.path)
                         LinearProgressIndicator(
-                            progress = { (state.audio.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
+                            progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                             color = colors.onPrimaryContainer, trackColor = colors.onPrimaryContainer.copy(alpha = .18f),
                         )
@@ -1207,13 +1214,21 @@ private fun SearchContents(
     }
     LaunchedEffect(focus, autofocus) { if (autofocus) focus.requestFocus() }
     val catalog = model.libraryGroups
-    val results = remember(query, catalog, state.tracks, state.serverTracks) {
-        searchLibrary(query, state.tracks + state.serverTracks, catalog)
+    // This state belongs to this query and catalog revision. Outdated work cannot publish into it.
+    val resultState = remember(query, catalog, state.tracks, state.serverTracks) {
+        mutableStateOf<LibrarySearchResults?>(null)
     }
+    LaunchedEffect(resultState) {
+        if (query.isBlank()) return@LaunchedEffect
+        resultState.value = withContext(Dispatchers.Default) {
+            searchLibrary(query, state.tracks + state.serverTracks, catalog) { ensureActive() }
+        }
+    }
+    val results = resultState.value
     val remotePaths = remember(state.serverTracks) { state.serverTracks.mapTo(hashSetOf(), Track::path) }
-    val tracks = results.tracks.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
-    val albums = results.albums.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
-    val artists = results.artists.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
+    val tracks = results?.tracks?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
+    val albums = results?.albums?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
+    val artists = results?.artists?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
     val songQuery = query.trim().take(512).takeIf { it.length >= 3 }
     val sharedSearch = selected == SearchResultTab.All || selected == SearchResultTab.Tracks
     val soulseekQuery = songQuery.takeIf { soulseekUser != null && (sharedSearch || selected == SearchResultTab.Soulseek) }
@@ -1308,7 +1323,9 @@ private fun SearchContents(
                 TextButton(onClick = model::cancelJioSaavnDownload) { Text(tr("Отмена")) }
             }
         }
-        if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
+        val localPending = query.isNotBlank() && results == null && selected in
+            listOf(SearchResultTab.All, SearchResultTab.Tracks, SearchResultTab.Albums, SearchResultTab.Artists)
+        if (!localPending && tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
             val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
             val detail = when {
                 query.isBlank() -> tr("Введи название композиции, альбома или исполнителя.")
