@@ -9,14 +9,14 @@ concurrency: toneshelf-readme-badges
 
 jobs:
   refresh:
-    if: github.repository == 'Lucky1376/ToneShelf' && github.ref == 'refs/heads/windows'
+    if: github.repository == 'Lucky1376/ToneShelf' && github.ref == 'refs/heads/toneshelf'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: windows
+          ref: toneshelf
       - name: Fetch GitHub counts and render badges
         run: python3 .github/scripts/refresh_readme_badges.py
         env:
@@ -30,4 +30,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Refresh README badges"
-          git push origin HEAD:windows
+          git push origin HEAD:toneshelf

@@ -8,12 +8,14 @@
 <p align="center">A Material 3 Expressive music library and player for Windows, Linux and Android.</p>
 
 <!-- badges:top -->
+
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/latest"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-release.svg" height="32" alt="Latest release"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-downloads.svg" height="32" alt="Downloads"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-stars.svg" height="32" alt="Stars"></a>
-  <a href="LICENSE"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-license.svg" height="32" alt="License"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0"><img src="docs/badges/badge-release.svg" alt="Release: 1.0.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg" alt="Downloads: 54"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg" alt="Stars: 3"></a>
+  <a href="LICENSE"><img src="docs/badges/badge-license.svg" alt="License: GPL-3.0+"></a>
 </p>
+
 <!-- /badges:top -->
 
 <p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Browse releases</a> · <a href="#system">System requirements</a></p>

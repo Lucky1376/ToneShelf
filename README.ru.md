@@ -8,12 +8,14 @@
 <p align="center">Музыкальная медиатека и плеер в стиле Material 3 Expressive для Windows, Linux и Android.</p>
 
 <!-- badges:top -->
+
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases/latest"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-release.ru.svg" height="32" alt="Последний релиз"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-downloads.ru.svg" height="32" alt="Скачивания"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-stars.ru.svg" height="32" alt="Звёзды"></a>
-  <a href="LICENSE"><img src="https://raw.githubusercontent.com/Lucky1376/ToneShelf/windows/docs/badges/badge-license.ru.svg" height="32" alt="Лицензия"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0"><img src="docs/badges/badge-release.ru.svg" alt="Релиз: 1.0.0"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg" alt="Скачивания: 54"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg" alt="Звёзды: 3"></a>
+  <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg" alt="Лицензия: GPL-3.0+"></a>
 </p>
+
 <!-- /badges:top -->
 
 <p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Открыть релизы</a> · <a href="#system">Системные требования</a></p>

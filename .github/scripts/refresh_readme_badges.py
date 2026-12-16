@@ -100,14 +100,20 @@ def refresh(root, releases, stars, repo="Lucky1376/ToneShelf"):
     project_url = f"https://github.com/{repo}"
     (root / "docs/badges").mkdir(parents=True, exist_ok=True)
 
+    readmes = {
+        suffix: (root / f"README{suffix}.md").read_text(encoding="utf-8")
+        for suffix in LABELS
+    }
+    package_marker = "<!-- badges:packages -->"
     packages = []
-    for kind, extension, label, en, ru in PACKAGES:
-        asset = next((asset for asset in assets
-                      if asset["name"].lower().startswith("toneshelf-")
-                      and asset["name"].lower().endswith(extension)), None)
-        if asset:
-            link = badge_link(root, kind, label, asset["download_count"], asset["browser_download_url"])
-            packages.append((link, en, ru))
+    if any(package_marker in readme for readme in readmes.values()):
+        for kind, extension, label, en, ru in PACKAGES:
+            asset = next((asset for asset in assets
+                          if asset["name"].lower().startswith("toneshelf-")
+                          and asset["name"].lower().endswith(extension)), None)
+            if asset:
+                link = badge_link(root, kind, label, asset["download_count"], asset["browser_download_url"])
+                packages.append((link, en, ru))
 
     for suffix, labels in LABELS.items():
         top = [
@@ -120,17 +126,18 @@ def refresh(root, releases, stars, repo="Lucky1376/ToneShelf"):
             ), strict=True)
         ]
         top_html = "<p align=\"center\">\n  " + "\n  ".join(top) + "\n</p>"
-        rows = (["| Пакет | Как использовать |"] if suffix else ["| Package | How to use it |"])
-        rows.append("| --- | --- |")
-        for link, en, ru in packages:
-            rows.append(f"| {link} | {ru if suffix else en} |")
-        if suffix:
-            rows.append(f'| [ZIP с исходниками]({latest["html_url"]}) | Скачайте исходники релиза. |')
-        else:
-            rows.append(f'| [Source ZIP]({latest["html_url"]}) | Download the source for that release. |')
+        readme = replace_block(readmes[suffix], "top", top_html)
+        if package_marker in readme:
+            rows = (["| Пакет | Как использовать |"] if suffix else ["| Package | How to use it |"])
+            rows.append("| --- | --- |")
+            for link, en, ru in packages:
+                rows.append(f"| {link} | {ru if suffix else en} |")
+            if suffix:
+                rows.append(f'| [ZIP с исходниками]({latest["html_url"]}) | Скачайте исходники релиза. |')
+            else:
+                rows.append(f'| [Source ZIP]({latest["html_url"]}) | Download the source for that release. |')
+            readme = replace_block(readme, "packages", "\n".join(rows))
         path = root / f"README{suffix}.md"
-        readme = replace_block(path.read_text(encoding="utf-8"), "top", top_html)
-        readme = replace_block(readme, "packages", "\n".join(rows))
         path.write_text(readme, encoding="utf-8", newline="\n")
 
 
