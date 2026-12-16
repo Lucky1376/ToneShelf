@@ -12,7 +12,7 @@
 
 ## Скачать
 
-Пакеты Linux для amd64 и arm64 появятся в первом общем стабильном релизе. К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
+Пакеты Linux для amd64 и arm64 доступны на [странице релиза](https://github.com/Lucky1376/ToneShelf/releases/latest). К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
 
 | Пакет | Как запустить |
 | --- | --- |
@@ -63,10 +63,10 @@ ToneShelf использует Material 3 Expressive, поддерживает �
 
 ## Сборка из исходников
 
-Клонируйте ветку `linux-v0.5.0` на amd64 или arm64 с JDK 21.
+Клонируйте ветку `linux` на amd64 или arm64 с JDK 21.
 
 ```bash
-git clone --branch linux-v0.5.0 https://github.com/Lucky1376/ToneShelf.git
+git clone --branch linux https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 ./gradlew -p desktop test
 ./gradlew -p desktop run
