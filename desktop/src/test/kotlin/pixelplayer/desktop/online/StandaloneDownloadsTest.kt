@@ -23,8 +23,8 @@ class StandaloneDownloadsTest {
 
     @Test
     fun `counts completed files from each service once and omits partial files`() {
-        val shared = Files.createDirectory(root.resolve("Shared"))
-        val vk = Files.createDirectory(root.resolve("VK"))
+        val shared = Files.createDirectory(root.resolve("Shared")).toRealPath()
+        val vk = Files.createDirectory(root.resolve("VK")).toRealPath()
         val soulseekFile = Files.write(shared.resolve("Artist - Soulseek.flac"), ByteArray(9))
         val jioFile = Files.write(shared.resolve("Artist - JioSaavn.m4a"), byteArrayOf(0, 0, 0, 12) + "ftypM4A ".encodeToByteArray())
         val vkFile = Files.write(vk.resolve("Artist - VK track [VK -10_25].mp3"), ByteArray(15))
