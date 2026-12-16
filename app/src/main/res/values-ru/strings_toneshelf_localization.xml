@@ -112,7 +112,7 @@
     <string name="ts_ai_defaults">Параметры модели</string>
     <string name="ts_ai_details">Параметры запроса</string>
     <string name="ts_ai_count">До %1$d треков</string>
-    <string name="ts_ai_catalog">Из выборки до 240 треков медиатеки. Модель получает названия, исполнителей, альбомы, жанры и годы.</string>
+    <string name="ts_ai_catalog">Для подбора используется вся медиатека. Если она большая, треки отправляются частями. Модель получает названия, исполнителей, альбомы, жанры и годы выпуска.</string>
     <string name="ts_ai_history">Учитываются число и даты последних прослушиваний.</string>
     <string name="ts_expand_actions">Показать действия плеера</string>
     <string name="ts_collapse_actions">Скрыть действия плеера</string>

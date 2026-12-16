@@ -108,7 +108,7 @@
     <string name="ts_ai_defaults">Model defaults</string>
     <string name="ts_ai_details">Request settings</string>
     <string name="ts_ai_count">Up to %1$d tracks</string>
-    <string name="ts_ai_catalog">From up to 240 library tracks. The provider receives titles, artists, albums, genres and years.</string>
+    <string name="ts_ai_catalog">All tracks in your library are considered. For large libraries, tracks are sent in batches. The model receives titles, artists, albums, genres, and release years.</string>
     <string name="ts_ai_history">Listening counts and last play dates are included.</string>
     <string name="ts_expand_actions">Show player controls</string>
     <string name="ts_collapse_actions">Hide player controls</string>

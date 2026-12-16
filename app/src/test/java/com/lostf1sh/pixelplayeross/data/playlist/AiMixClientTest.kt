@@ -77,4 +77,34 @@ class AiMixClientTest {
         assertFalse(body.has("temperature"))
         assertEquals(listOf("2", "1"), result.songs.map { it.id })
     }
+
+    @Test
+    fun largeCatalogIsFullyEvaluatedAndContextErrorsSplitRequests() = runBlocking {
+        val tracks = (1..725).map { Song.emptySong().copy(id = "$it", title = "Track $it") }
+        val seen = linkedSetOf<String>()
+        val client = AiMixClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val payload = JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8())
+            val messages = payload.getJSONArray("messages")
+            val candidates = JSONObject(messages.getJSONObject(1).getString("content"))
+                .getJSONArray("tracks")
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+            if (candidates.length() > 350) {
+                response.code(400).message("Bad Request")
+                    .body("""{"error":{"code":"context_length_exceeded"}}""".toResponseBody()).build()
+            } else {
+                val last = candidates.getJSONObject(candidates.length() - 1).getInt("id")
+                repeat(candidates.length()) { seen += candidates.getJSONObject(it).getString("title") }
+                val content = JSONObject().put("title", "Test").put("ids", JSONArray(listOf(last)))
+                val answer = JSONObject().put("choices", JSONArray().put(
+                    JSONObject().put("message", JSONObject().put("content", content.toString()))
+                ))
+                response.code(200).message("OK").body(answer.toString().toResponseBody()).build()
+            }
+        }.build())
+
+        val result = client.generate(config, "test", 1, tracks)
+        assertEquals(tracks.map(Song::title).toSet(), seen)
+        assertEquals(listOf("725"), result.songs.map(Song::id))
+    }
 }
