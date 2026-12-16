@@ -42,15 +42,19 @@ import kotlinx.serialization.json.Json
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioEngine
 import pixelplayer.desktop.audio.AudioEvent
+import pixelplayer.desktop.audio.AudioOutputProvider
 import pixelplayer.desktop.audio.AudioState
 import pixelplayer.desktop.audio.FfmpegDecoder
+import pixelplayer.desktop.audio.SystemAudioOutputs
 import pixelplayer.desktop.audio.isNetworkAudio
 import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.library.LyricsLocation
 import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.TrackStats
 import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.TrackEdits
 import pixelplayer.desktop.library.parseLyrics
+import pixelplayer.desktop.library.DailyMixCatalog
 import pixelplayer.desktop.library.dailyMix
 import pixelplayer.desktop.library.LibraryGroups
 import pixelplayer.desktop.library.artistCredits
@@ -132,7 +136,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val SERVER_TRACK_PREFIX = "pixelplayer:server-track:"
 
-class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoCloseable {
+class PlayerModel internal constructor(
+    private val dataDir: Path,
+    initialInput: Path?,
+    outputProvider: AudioOutputProvider,
+) : AutoCloseable {
+    constructor(dataDir: Path, initialInput: Path? = null) : this(dataDir, initialInput, SystemAudioOutputs)
+
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Swing)
     private val disk = Dispatchers.IO.limitedParallelism(1)
@@ -203,7 +213,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             isVkStream(source) -> vkLocalOrDownload(source)
             else -> source
         }
-    })
+    }, outputProvider)
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
@@ -226,6 +236,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var retryServerAction: (suspend () -> Unit)? = null
     private var serverJob: Job? = null
     @Volatile private var remote = emptyMap<String, RemoteTrack>()
+    private var remoteByKey = emptyMap<String, RemoteTrack>()
     private var statsDays = 30
     private var restoredPosition: Long? = null
     private val lyricsOffsets = mutableMapOf<String, Long>()
@@ -237,6 +248,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var ready = false
     private var dailyMixDate: LocalDate? = null
     private var dailyMixLibrary: List<Track>? = null
+    private var savedAiMixPaths = emptyList<String>()
     private var closed = false
 
     init {
@@ -354,7 +366,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun play(track: Track, context: List<Track> = emptyList(), shuffle: Boolean = ui.shuffle) {
-        startQueue(track, context, shuffle)
+        val playable = resolveListeningTrack(track) ?: return
+        startQueue(playable, context.mapNotNull(::resolveListeningTrack), shuffle)
     }
 
     private fun startQueue(track: Track, context: List<Track>, shuffle: Boolean, occurrence: Int? = null) {
@@ -400,7 +413,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
 
     internal fun stopPlayback() {
         if (ui.current == null) return
-        sampleListening()
+        storeListening()
         previousPosition = null
         restoredPosition = 0
         engine.stop()
@@ -532,6 +545,19 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         loadFileInfo(track)
     }
 
+    internal fun trackLocation(track: Track): String {
+        val path = track.path
+        remote[path]?.let { remoteTrack ->
+            return downloadedTrack(remoteTrack.downloadKey)?.path ?: ui.serverLabel ?: tr("Музыкальный сервер")
+        }
+        return when {
+            isJioSaavnStream(path) -> "JioSaavn"
+            isVkStream(path) || path in vkPlayingMatches -> "VK Music"
+            path.isNetworkAudio() -> tr("Онлайн-поток")
+            else -> path
+        }
+    }
+
     private fun loadFileInfo(track: Track) {
         fileInfoJob?.cancel()
         // VK-треки (прокси и локальные копии) не зондируем: метаданных в скачанном файле нет
@@ -596,6 +622,13 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     fun createPlaylist(name: String, paths: List<String> = emptyList()) = libraryAction {
+        createNamedPlaylist(name, paths)
+    }
+
+    internal suspend fun saveAiPlaylist(name: String, tracks: List<Track>) =
+        createNamedPlaylist(name, tracks.map(Track::path))
+
+    private suspend fun createNamedPlaylist(name: String, paths: List<String>) {
         val entries = paths.map(::playlistEntry)
         val id = withContext(disk) { library.createPlaylist(name, entries) }
         mutable.update { it.copy(selectedPlaylist = id) }
@@ -702,7 +735,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         val photo = try {
             when (state.artistPhotoSource) {
                 ArtistPhotoSource.DEEZER -> runInterruptible(Dispatchers.IO) {
-                    DeezerArtistArt.lookup(name, dataDir.resolve("artist-art"))?.let { ArtistImage(Files.readAllBytes(it)) }
+                    DeezerArtistArt.lookup(name, dataDir.resolve("artist-art"), serviceProxy)?.let { ArtistImage(Files.readAllBytes(it)) }
                 }
                 ArtistPhotoSource.WIKIMEDIA -> {
                     val normalized = normalizedArtistName(name)
@@ -715,7 +748,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                             .toSet()
                     }
                     if (ids.size > 1) null else runInterruptible(Dispatchers.IO) {
-                        WikimediaArtistArt.lookup(name, ids.singleOrNull(), dataDir.resolve("artist-art-wikimedia"))
+                        WikimediaArtistArt.lookup(name, ids.singleOrNull(), dataDir.resolve("artist-art-wikimedia"), serviceProxy)
                     }
                 }
             }
@@ -758,19 +791,27 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         if (track.path == ui.current?.path) loadLyrics(track)
     }
 
+    private var lyricsRequest = 0L
+
     private fun loadLyrics(track: Track) = libraryAction(false) { readLyrics(track) }
 
     private suspend fun readLyrics(track: Track) {
         val source = lyricsSource(track)
+        if (ui.current?.path != track.path) return
+        val request = ++lyricsRequest
         val text = withContext(disk) { library.lyrics(source) }.orEmpty()
-        if (ui.current?.path == track.path) showLyrics(text)
+        showLyrics(track, text, request)
     }
 
     private fun lyricsSource(track: Track): Track =
         remote[track.path]?.let { track.copy(path = it.localKey) } ?: track
 
-    private fun showLyrics(text: String) {
-        mutable.update { it.copy(lyricsText = text, lyrics = parseLyrics(text)) }
+    private suspend fun showLyrics(track: Track, text: String, request: Long = ++lyricsRequest) {
+        if (request != lyricsRequest || ui.current?.path != track.path) return
+        val lines = if (text.isEmpty()) emptyList() else withContext(Dispatchers.Default) { parseLyrics(text) }
+        if (request == lyricsRequest && ui.current?.path == track.path) {
+            mutable.update { it.copy(lyricsText = text, lyrics = lines) }
+        }
     }
 
     fun updateTags(track: Track, changes: TrackEdits) = libraryAction {
@@ -1406,39 +1447,57 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             connection?.configured == true && runCatching { storedAiToken(provider, connection.url) }.getOrNull() != null
         }
 
-    internal suspend fun generateAiPlaylist(provider: AiProvider, wish: String, progress: (Int) -> Unit): AiPlaylist =
-        generateAiSelection(provider, wish, forDailyMix = false, progress)
+    internal suspend fun generateAiPlaylist(
+        provider: AiProvider, wish: String, trackLimit: Int? = null, progress: (Int) -> Unit,
+    ): AiPlaylist = generateAiSelection(provider, wish, forDailyMix = false, trackLimit, progress)
 
-    internal suspend fun generateAiDailyMix(provider: AiProvider, progress: (Int) -> Unit) {
+    internal suspend fun generateAiDailyMix(provider: AiProvider, progress: (Int) -> Unit): List<Track> =
+        useAiDailyMix(previewAiDailyMix(provider, progress))
+
+    internal suspend fun previewAiDailyMix(provider: AiProvider, progress: (Int) -> Unit): List<Track> {
         val day = LocalDate.now()
         val selection = generateAiSelection(provider,
             tr("Составь микс дня до 30 треков из медиатеки. Чередуй исполнителей и подбери порядок для цельного прослушивания."),
-            forDailyMix = true, progress)
+            forDailyMix = true, trackLimit = 30, progress)
         check(LocalDate.now() == day) { tr("День сменился. Запусти подборку для нового дня.") }
-        val library = ui.tracks.associateBy(Track::path)
-        val mix = selection.tracks.mapNotNull { library[it.path] }.distinctBy(Track::path).take(30)
+        return playableDailyMix(selection.tracks)
+    }
+
+    private fun playableDailyMix(tracks: List<Track>): List<Track> {
+        val catalog = ui.dailyMixCatalog
+        val library = catalog.tracks.associateBy(Track::path)
+        return tracks.mapNotNull(::resolveListeningTrack).map(catalog::representative)
+            .mapNotNull { library[it.path] }.distinctBy(Track::path).take(30)
+    }
+
+    internal fun useAiDailyMix(tracks: List<Track>): List<Track> {
+        val mix = playableDailyMix(tracks)
         check(mix.isNotEmpty()) { tr("ИИ не нашёл подходящих треков.") }
-        dailyMixDate = day
-        dailyMixLibrary = ui.tracks
+        dailyMixDate = LocalDate.now()
+        dailyMixLibrary = ui.dailyMixCatalog.tracks
+        savedAiMixPaths = mix.map { playlistEntry(it.path) }
         mutable.update { it.copy(dailyMix = mix, dailyMixFromAi = true) }
         persistAsync()
+        return mix
     }
 
     private suspend fun generateAiSelection(
-        provider: AiProvider, wish: String, forDailyMix: Boolean, progress: (Int) -> Unit,
+        provider: AiProvider, wish: String, forDailyMix: Boolean, trackLimit: Int?, progress: (Int) -> Unit,
     ): AiPlaylist {
         val state = ui
-        val catalog = if (forDailyMix) state.tracks else state.aiCatalog
+        val mixCatalog = if (forDailyMix) state.dailyMixCatalog else null
+        val catalog = mixCatalog?.tracks ?: state.aiCatalog
         check(catalog.isNotEmpty()) { tr("Сначала добавь музыку в медиатеку.") }
         val settings = state.aiSettings.copy(provider = provider).let {
             if (forDailyMix) it.copy(prompt = PlaylistPrompt.CUSTOM, systemPrompt = "", customPromptId = null) else it
         }
         val connection = settings.connection
         check(connection.model.isNotBlank()) { tr("Выбери модель в настройках ИИ.") }
-        val candidates = settings.candidates(wish, catalog, state.dailyMix)
+        val preferred = if (mixCatalog != null && settings.economy) rankedDailyMix(state, mixCatalog, LocalDate.now()) else state.dailyMix
+        val candidates = settings.candidates(wish, catalog, preferred)
         val serverKeys = remote.mapValues { it.value.localKey }
         val playlist = openAiClient(provider, connection.url, "", settings.requestTimeoutSeconds).generate(
-            connection.model, wish, candidates, progress, settings,
+            connection.model, wish, candidates, progress, settings, trackLimit,
         ) { batch ->
             withContext(disk) {
                 batch.mapNotNull { track ->
@@ -1562,7 +1621,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             library.removeLyrics(source, locations)
             library.lyrics(source).orEmpty()
         }
-        if (ui.current?.path == track.path) showLyrics(remaining)
+        if (ui.current?.path == track.path) showLyrics(track, remaining)
         notify(tr("Текст удалён."))
     }
 
@@ -1576,7 +1635,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
                 library.saveLyrics(source, text)
             }
         }
-        if (ui.current?.path == track.path) showLyrics(text)
+        if (ui.current?.path == track.path) showLyrics(track, text)
         notify(if (embed) tr("Текст записан в аудиофайл") else tr("Текст сохранён в плеере"))
     }
 
@@ -1699,6 +1758,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
         val entry = ui.current?.path?.let(oldRemote::get)
         if (entry != null) {
+            storeListening()
             val local = downloadedTrack(entry.downloadKey)
             val audio = engine.state.value.takeIf { it.source == ui.current?.path } ?: ui.audio
             val position = restoredPosition ?: audio.positionMs
@@ -1718,13 +1778,18 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             }
         }
         remote = emptyMap()
+        remoteByKey = emptyMap()
         oldRemote.keys.forEach { known.remove(it) }
         server?.close()
         server = null
         liveCatalogConnection = null
-        mutable.update { it.copy(serverLabel = null, serverTracks = emptyList(), serverPlaylists = emptyList()) }
+        mutable.update { it.copy(serverLabel = null, serverKind = null, serverTracks = emptyList(), serverPlaylists = emptyList()) }
         publishOffline()
-        libraryAction(false) { refreshCollections() }
+        libraryAction(false) {
+            refreshCollections()
+            refreshStats()
+            refreshDailyMix()
+        }
         rebuildQueue()
         persistAsync()
     }
@@ -2303,6 +2368,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private fun replaceRemote(connection: MusicServer, tracks: List<RemoteTrack>, lists: List<RemotePlaylist>) {
         val previous = remote.keys
         remote = tracks.associateBy(RemoteTrack::streamUrl)
+        remoteByKey = tracks.associateBy(RemoteTrack::downloadKey)
         val dropped = previous - remote.keys - setOfNotNull(ui.current?.path)
         dropped.forEach { known.remove(it) }
         queue.removeAll { it in dropped }
@@ -2318,13 +2384,18 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
         mutable.update { state ->
             state.copy(
+                serverKind = connection.kind,
                 serverLabel = if (connection.kind == ServerKind.SUBSONIC) "Navidrome / Subsonic" else "Jellyfin",
                 serverTracks = results,
                 serverPlaylists = playlists,
                 artworkRevision = state.artworkRevision + 1,
             )
         }
-        libraryAction(false) { refreshCollections() }
+        libraryAction(false) {
+            refreshCollections()
+            refreshStats()
+            refreshDailyMix()
+        }
         rebuildQueue()
     }
 
@@ -2402,11 +2473,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
         val old = ui.tracks.mapTo(HashSet(), Track::path)
         val newOfflineFiles = offlineFiles.values.any { it.track.path !in old }
-        val removed = old - tracks.mapTo(HashSet(), Track::path) - external.keys - setOfNotNull(ui.current?.path)
+        val newPaths = tracks.mapTo(HashSet(), Track::path)
+        val removed = old - newPaths - external.keys - setOfNotNull(ui.current?.path)
         removed.forEach { known.remove(it) }
         queue.removeAll { it in removed }
         tracks.forEach { known[it.path] = it }
-        known.putAll(external.filterKeys { path -> tracks.none { it.path == path } })
+        known.putAll(external.filterKeys { path -> path !in newPaths })
         libraryGroups = groups
         mutable.update {
             it.copy(tracks = tracks, folders = folders, current = it.current?.let { current -> known[current.path] ?: current },
@@ -2421,25 +2493,46 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         rebuildQueue()
     }
 
+    private fun resolveListeningTrack(track: Track): Track? {
+        if (!track.path.startsWith(SERVER_TRACK_PREFIX)) return track
+        val key = track.path.removePrefix(SERVER_TRACK_PREFIX)
+        val url = remoteByKey[key]?.streamUrl
+        return url?.let(known::get) ?: downloadedTrack(key)
+    }
+
+    private suspend fun rankedDailyMix(state: PlayerState, catalog: DailyMixCatalog, day: LocalDate): List<Track> {
+        val since = day.minusDays(89).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val history = withContext(disk) { library.listeningStats(since) }
+        val stats = listeningStatsFor(history) { track -> catalog.representative(track) }
+        val favorites = state.favoriteTracks.map { catalog.representative(it).path }.toSet() + state.favorites
+        val recent = state.recentTracks.map(catalog::representative)
+        return withContext(Dispatchers.Default) { dailyMix(catalog.tracks, favorites, stats, recent, day) }
+    }
+
     private suspend fun refreshDailyMix() {
         val day = LocalDate.now()
         val state = ui
-        if (dailyMixDate == day && state.dailyMixFromAi) {
-            val catalog = state.tracks.associateBy(Track::path)
-            val existing = state.dailyMix.mapNotNull { catalog[it.path] }
+        val catalog = withContext(Dispatchers.Default) { state.dailyMixCatalog }
+        if (state.tracks !== ui.tracks || state.navidromeTracks !== ui.navidromeTracks) return
+        if (dailyMixDate != day) savedAiMixPaths = emptyList()
+        if (savedAiMixPaths.isNotEmpty()) {
+            val available = (state.tracks + state.navidromeTracks).associateBy { playlistEntry(it.path) }
+            val existing = savedAiMixPaths.mapNotNull(available::get).map(catalog::representative).distinctBy(Track::path)
             if (existing.isNotEmpty()) {
-                if (existing != state.dailyMix) mutable.update { it.copy(dailyMix = existing) }
+                dailyMixLibrary = catalog.tracks
+                if (existing != state.dailyMix || !state.dailyMixFromAi) {
+                    mutable.update { it.copy(dailyMix = existing, dailyMixFromAi = true) }
+                }
                 return
             }
         }
-        if (dailyMixDate == day && dailyMixLibrary == state.tracks) return
-        val mix = withContext(disk) {
-            val since = day.minusDays(89).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            dailyMix(state.tracks, state.favorites, library.listeningStats(since), state.recentTracks, day)
-        }
-        if (state.tracks == ui.tracks && LocalDate.now() == day && !(dailyMixDate == day && ui.dailyMixFromAi && !state.dailyMixFromAi)) {
+        if (dailyMixDate == day && dailyMixLibrary == catalog.tracks) return
+        val snapshot = savedAiMixPaths
+        val mix = rankedDailyMix(state, catalog, day)
+        if (state.tracks == ui.tracks && state.navidromeTracks == ui.navidromeTracks &&
+            LocalDate.now() == day && savedAiMixPaths == snapshot) {
             dailyMixDate = day
-            dailyMixLibrary = state.tracks
+            dailyMixLibrary = catalog.tracks
             mutable.update { it.copy(dailyMix = mix, dailyMixFromAi = false) }
         }
     }
@@ -2458,6 +2551,17 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 
+    private fun listeningRepresentative(track: Track): Track {
+        val identity = playlistEntry(track.path)
+        return resolveListeningTrack(if (identity == track.path) track else track.copy(path = identity)) ?: track
+    }
+
+    private fun listeningStatsFor(rows: List<TrackStats>, select: (Track) -> Track = { it }): List<TrackStats> =
+        rows.groupBy { select(listeningRepresentative(it.track)).path }.values.map { group ->
+            val representative = select(listeningRepresentative(group.first().track))
+            TrackStats(representative, group.sumOf(TrackStats::listenedMs), group.sumOf(TrackStats::playCount))
+        }.sortedByDescending(TrackStats::listenedMs)
+
     private suspend fun refreshStats() {
         val since = if (statsDays == 0) 0L else LocalDate.now().minusDays((statsDays - 1).coerceAtLeast(0).toLong())
             .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -2466,18 +2570,22 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             Triple(library.listeningStats(since), library.listeningDays(since), library.recentTracks())
         }
         if (statsDays == range) mutable.update {
-            it.copy(stats = stats, listeningDays = days, statsPeriodDays = range, recentTracks = recent)
+            it.copy(stats = listeningStatsFor(stats), listeningDays = days, statsPeriodDays = range,
+                recentTracks = recent.map(::listeningRepresentative).mapNotNull(::resolveListeningTrack).distinctBy(Track::path))
         }
     }
 
-    private fun takeListening(completed: Boolean): Triple<String, Long, Boolean>? {
+    private data class ListeningSample(val track: Track, val elapsed: Long, val qualified: Boolean)
+
+    private fun takeListening(completed: Boolean): ListeningSample? {
         val track = ui.current ?: return null
         sampleListening()
         val elapsed = listeningMs
         listeningMs = 0
         val threshold = minOf(30_000L, (duration(track) / 2).takeIf { it > 0 } ?: 30_000L)
-        if (elapsed < 500 || track.path in remote || isJioSaavnStream(track.path)) return null
-        return Triple(track.path, elapsed, completed || elapsed >= threshold)
+        if (elapsed < 500 || isJioSaavnStream(track.path)) return null
+        if (track.path in remote && server?.kind != ServerKind.SUBSONIC) return null
+        return ListeningSample(track.copy(path = playlistEntry(track.path)), elapsed, completed || elapsed >= threshold)
     }
 
     private fun sampleListening() {
@@ -2494,11 +2602,17 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private fun storeListening(completed: Boolean = false) {
-        val (path, elapsed, qualified) = takeListening(completed) ?: return
+        val sample = takeListening(completed) ?: return
         libraryAction(false) {
-            withContext(disk) { library.recordListening(path, elapsed, qualified) }
+            withContext(disk) { recordListening(sample) }
             refreshStats()
         }
+    }
+
+    private fun recordListening(sample: ListeningSample) {
+        val (track, elapsed, qualified) = sample
+        if (track.path.startsWith(SERVER_TRACK_PREFIX)) library.recordServerListening(track, elapsed, qualified)
+        else library.recordListening(track.path, elapsed, qualified)
     }
 
     internal fun setPlaybackCacheEnabled(enabled: Boolean) = libraryAction(false) {
@@ -2532,8 +2646,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             val catalog = ui.tracks.associateBy(Track::path)
             prefs.dailyMixPaths.distinct().take(30).mapNotNull(catalog::get)
         } else emptyList()
+        savedAiMixPaths = if (prefs.dailyMixFromAi && prefs.dailyMixDay == LocalDate.now().toString()) {
+            prefs.dailyMixPaths.distinct().take(30)
+        } else emptyList()
         val hasMix = restoredMix.isNotEmpty()
-        dailyMixDate = if (hasMix) LocalDate.now() else null
+        dailyMixDate = if (hasMix || savedAiMixPaths.isNotEmpty()) LocalDate.now() else null
         dailyMixLibrary = if (hasMix) ui.tracks else null
         queue.clear()
         lyricsOffsets.clear()
@@ -2627,8 +2744,8 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             openAiModel = state.aiSettings.connections[AiProvider.OPENAI]?.model.orEmpty(),
             aiSettings = state.aiSettings,
             dailyMixDay = dailyMixDate?.toString(),
-            dailyMixPaths = state.dailyMix.map(Track::path),
-            dailyMixFromAi = state.dailyMixFromAi,
+            dailyMixPaths = savedAiMixPaths.ifEmpty { state.dailyMix.map(Track::path) },
+            dailyMixFromAi = savedAiMixPaths.isNotEmpty() || state.dailyMixFromAi,
             artistPhotoSource = state.artistPhotoSource,
             soulseekUsername = state.soulseekUsername,
             soulseekSearch = state.soulseekSearch,
@@ -2675,7 +2792,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         server?.close()
         if (ready) runCatching { storage.write(snapshot()) }
         runCatching {
-            lastListening?.let { (path, ms, count) -> library.recordListening(path, ms, count) }
+            lastListening?.let(::recordListening)
             if (ready) library.close()
         }
     }

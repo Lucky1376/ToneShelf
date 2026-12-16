@@ -5,6 +5,17 @@ import kotlin.test.assertEquals
 
 class LibrarySearchTest {
     @Test
+    fun `single term searches all fields with normalization and first path wins`() {
+        val song = Track("local", "Test", albumArtist = "Ёлка", genre = "ＳＴＵＤＩＯ")
+        val copy = song.copy(title = "Duplicate")
+        val tracks = listOf(song, copy)
+        assertEquals(listOf(song), searchLibrary("елка", tracks).tracks)
+        assertEquals(listOf(song), searchLibrary("studio", tracks).tracks)
+        assertEquals(emptyList(), searchLibrary("duplicate", tracks).tracks)
+        assertEquals(listOf(song), searchLibrary("studio ёлка", tracks).tracks)
+    }
+
+    @Test
     fun missingAlbumArtistJoinsUnambiguousReleaseAndSearchCrossesFields() {
         val songs = (1..8).map { number ->
             Track("music/2DWRLD/$number.flac", "Track $number", artist = "MIDIX;Lirin;Chuyko",

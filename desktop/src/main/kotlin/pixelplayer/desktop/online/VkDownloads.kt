@@ -29,7 +29,7 @@ internal fun existingVkDownloads(folder: Path): Set<String> = existingVkDownload
 
 internal fun prepareVkPlaybackCache(root: Path) {
     Files.createDirectories(root)
-    if (!Files.isDirectory(root, NOFOLLOW_LINKS) || root.toRealPath() != root.toAbsolutePath().normalize()) {
+    if (!Files.isDirectory(root, NOFOLLOW_LINKS) || root.toRealPath() != root.toRealPath(NOFOLLOW_LINKS)) {
         throw IOException("VK playback cache path is redirected")
     }
 }

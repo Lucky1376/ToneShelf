@@ -18,6 +18,10 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.audio.AudioOutputProvider
+import pixelplayer.desktop.audio.PCM_FRAME_BYTES
+import pixelplayer.desktop.audio.PCM_RATE
+import pixelplayer.desktop.audio.PcmOutput
 import pixelplayer.desktop.i18n.tr
 import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
@@ -25,6 +29,81 @@ import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 
 class ServerPlaybackModelTest {
+    @Test
+    fun navidromePlaybackFromBothViewsSharesHistoryAndAppearsInDailyMix() = runBlocking {
+        val durationSeconds = 12
+        val profile = Files.createTempDirectory("toneshelf-navidrome-listening")
+        val audio = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000 * durationSeconds)), format, 8000L * durationSeconds).use {
+                AudioSystem.write(it, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/rest/") { exchange ->
+            exchange.use {
+                val fields = when (it.requestURI.path.substringAfterLast('/').substringBefore('.')) {
+                    "ping" -> ""","type":"navidrome""""
+                    "search3" -> if ("songOffset=0" in it.requestURI.query) {
+                        ""","searchResult3":{"song":[{"id":"nav-song","title":"Server Song","artist":"Artist","album":"Album","duration":12,"suffix":"wav"}]}"""
+                    } else ""","searchResult3":{}"""
+                    "getPlaylists" -> ""","playlists":{}"""
+                    "stream" -> {
+                        it.responseHeaders.set("Content-Type", "audio/wav")
+                        it.sendResponseHeaders(200, audio.size.toLong())
+                        it.responseBody.write(audio)
+                        return@createContext
+                    }
+                    else -> {
+                        it.sendResponseHeaders(404, -1)
+                        return@createContext
+                    }
+                }
+                it.respond("""{"subsonic-response":{"status":"ok"$fields}}""")
+            }
+        }
+        server.start()
+        try {
+            withContext(Dispatchers.Swing) {
+                PlayerModel(profile, initialInput = null, outputProvider = TestAudioOutput).use { model ->
+                    withTimeout(12_000) { model.startupReady.first { it } }
+                    model.connectServer(ServerKind.SUBSONIC, "http://127.0.0.1:${server.address.port}", "listener", "fixture-password")
+                    val connected = withTimeout(12_000) {
+                        model.state.first { !it.serverBusy && it.dailyMix.isNotEmpty() }
+                    }
+                    val serverTrack = connected.serverTracks.single()
+                    assertEquals(serverTrack.path, connected.dailyMix.single().path)
+                    suspend fun playAndStop(track: pixelplayer.desktop.library.Track) {
+                        model.play(track, listOf(track), shuffle = false)
+                        withTimeout(12_000) {
+                            model.state.first { it.audio.playing && it.audio.positionMs >= 2_000 }
+                        }
+                        model.stopPlayback()
+                    }
+                    playAndStop(serverTrack)
+                    val recent = withTimeout(12_000) { model.state.first { it.recentTracks.isNotEmpty() } }
+                    assertEquals(serverTrack.path, recent.recentTracks.single().path)
+                    val firstPlayDuration = recent.stats.single().listenedMs
+
+                    playAndStop(connected.dailyMixCatalog.tracks.single())
+                    val both = withTimeout(12_000) { model.state.first { it.stats.singleOrNull()?.listenedMs?.let { ms -> ms > firstPlayDuration } == true } }
+                    assertEquals(serverTrack.path, both.stats.single().path)
+
+                    model.disconnectServer()
+                    val disconnected = withTimeout(12_000) {
+                        model.state.first { !it.serverBusy && it.serverLabel == null && it.recentTracks.isEmpty() }
+                    }
+                    val historyTrack = disconnected.stats.single().track
+                    assertEquals("Server Song", historyTrack.title)
+                    assertTrue(historyTrack.path.startsWith("pixelplayer:server-track:"))
+                }
+            }
+        } finally {
+            server.stop(0)
+            profile.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun serverFavoriteAndPlaylistSurviveReconnectAndUseDownloadedFileOffline() {
         val directory = Files.createTempDirectory("toneshelf-playback-integration-").toRealPath()
@@ -110,5 +189,23 @@ class ServerPlaybackModelTest {
         responseHeaders.set("Content-Type", "application/json")
         sendResponseHeaders(200, bytes.size.toLong())
         responseBody.write(bytes)
+    }
+
+    private object TestAudioOutput : AudioOutputProvider {
+        override fun inventory() = null
+
+        override fun open(id: String?) = object : PcmOutput {
+            override var playedFrames = 0L
+
+            override fun start() = Unit
+            override fun pause() = Unit
+            override fun close() = Unit
+
+            override fun write(buffer: ByteArray, count: Int) {
+                val frames = count / PCM_FRAME_BYTES
+                Thread.sleep(frames * 1000L / PCM_RATE)
+                playedFrames += frames
+            }
+        }
     }
 }

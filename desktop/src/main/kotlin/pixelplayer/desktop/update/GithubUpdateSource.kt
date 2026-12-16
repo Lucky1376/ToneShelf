@@ -27,6 +27,7 @@ import kotlin.coroutines.coroutineContext
 internal class GithubUpdateSource(
     private val updateDir: Path,
     private val linuxPackage: LinuxUpdatePackage? = null,
+    private val windowsPortableZip: Boolean = false,
     private val connect: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
 ) : UpdateSource {
     override suspend fun latest(currentVersion: String): UpdateRelease? {
@@ -54,7 +55,7 @@ internal class GithubUpdateSource(
                 (version > current || preview && version == current) && isEligible(record.tag, version, record.prerelease)
             }
             .map { (version, record) -> version to record.toRelease(version, installerNames(version)) }
-            .filter { (_, release) -> linuxPackage == null || release.asset != null }
+            .filter { (_, release) -> (linuxPackage == null && !windowsPortableZip) || release.asset != null }
             .maxWithOrNull(compareBy<Pair<Version, UpdateRelease>> { it.first }.thenBy { !it.second.prerelease })
             ?.second
     }
@@ -147,10 +148,11 @@ internal class GithubUpdateSource(
     }
 
     private fun isEligible(tag: String, version: Version, prerelease: Boolean): Boolean =
-        linuxPackage == null || (tag == "ToneShelf-v$version" && !prerelease)
+        (linuxPackage == null && !windowsPortableZip) || (tag == "ToneShelf-v$version" && !prerelease)
 
     private fun installerNames(version: Version): List<String> {
         if (linuxPackage != null) return listOf(linuxPackage.assetName(version.toString()))
+        if (windowsPortableZip) return listOf("ToneShelf-$version-windows-x64.zip")
         return listOf(
             "ToneShelf-$version.exe", "ToneShelf-$version-windows-x64.exe",
             "ToneShelf-$version.msi", "ToneShelf-$version-windows-x64.msi",

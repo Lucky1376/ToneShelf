@@ -11,6 +11,19 @@ on:
         description: Sign with the ToneShelf update key
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      sign:
+        type: boolean
+        default: false
+    secrets:
+      TONESHELF_ANDROID_KEYSTORE_B64:
+        required: false
+      TONESHELF_ANDROID_KEYSTORE_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -46,8 +59,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6.2.0
 
+      - uses: android-actions/setup-android@v4
+
       - name: Install Android SDK
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Check Android updater
+        working-directory: ${{ steps.project.outputs.path }}
+        run: ./gradlew :app:testReleaseUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest'
 
       - name: Build minified release APKs
         working-directory: ${{ steps.project.outputs.path }}
@@ -59,6 +78,8 @@ jobs:
       - name: Verify package and stage APKs
         working-directory: ${{ steps.project.outputs.path }}
         shell: bash
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
@@ -66,6 +87,10 @@ jobs:
           code=$(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties | tr -d '\r')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$code" =~ ^[1-9][0-9]*$ ]]
+          if [[ -n "$EXPECTED_VERSION" && "$version" != "$EXPECTED_VERSION" ]]; then
+            echo 'The Android version must match the desktop version.'
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/toneshelf-android"
           for abi in arm64-v8a armeabi-v7a; do
             apk=$(find app/build/outputs/apk/release -maxdepth 1 -name "app-$abi-release*.apk" -type f)
@@ -83,7 +108,7 @@ jobs:
           gzip -c app/build/outputs/mapping/release/mapping.txt > "$RUNNER_TEMP/toneshelf-android/ToneShelf-$version-mapping.txt.gz"
 
       - name: Sign with the ToneShelf update key
-        if: github.event_name == 'workflow_dispatch' && inputs.sign
+        if: inputs.sign
         env:
           TONESHELF_KEYSTORE_B64: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_B64 }}
           TONESHELF_KEYSTORE_PASSWORD: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_PASSWORD }}
@@ -114,6 +139,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: ToneShelf-Android-${{ github.run_number }}
+          name: ${{ inputs.version != '' && 'toneshelf-android' || format('ToneShelf-Android-{0}', github.run_number) }}
           path: ${{ runner.temp }}/toneshelf-android/
           if-no-files-found: error

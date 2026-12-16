@@ -117,6 +117,7 @@ internal fun LyricsSearchDialog(
                     pending = pending - provider
                     responses = responses + (provider to (failure ?: tr("Результатов: {0}", visible.size)))
                     results = (results.orEmpty() + visible).distinctBy { it.provider to it.id }
+                        .sortedByDescending(LyricsSearchResult::hasWordTiming)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -237,7 +238,7 @@ internal fun LyricsSearchDialog(
                             selected = synced,
                             enabled = result.synced != null && !saving,
                             onClick = { synced = true },
-                            label = { Text(tr("Синхронный")) },
+                            label = { Text(if (result.hasWordTiming) tr("По словам") else tr("Синхронный")) },
                             shape = CircleShape,
                         )
                         FilterChip(
@@ -356,10 +357,14 @@ private fun LyricsMatches(
                                     MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (result.synced != null) {
-                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
-                                    Text(tr("Синхронный"), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                val wordTiming = result.hasWordTiming
+                                val colors = MaterialTheme.colorScheme
+                                Surface(shape = RoundedCornerShape(50),
+                                    color = if (wordTiming) colors.tertiaryContainer else colors.primaryContainer,
+                                    contentColor = if (wordTiming) colors.onTertiaryContainer else colors.onPrimaryContainer) {
+                                    Text(tr(if (wordTiming) "По словам" else "Синхронный"),
+                                        Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }

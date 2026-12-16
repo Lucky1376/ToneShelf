@@ -774,7 +774,7 @@ private fun OnlineProxyOptions(state: PlayerState, model: PlayerModel) {
     val changed = enabled != state.useOnlineServiceProxy || draft?.uri != saved ||
         login.trim() != state.onlineServiceProxyUsername || password != savedPassword
     SettingsCard(tr("Альтернативное подключение")) {
-        SettingsSwitch(tr("Использовать прокси"), tr("Прокси применяется к Soulseek и JioSaavn."),
+        SettingsSwitch(tr("Использовать прокси"), tr("Прокси применяется к Soulseek, JioSaavn и загрузке фото исполнителей из Deezer и Wikimedia."),
             enabled) { enabled = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("SOCKS5", scheme == "socks5") { scheme = "socks5" }

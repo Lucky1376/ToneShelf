@@ -148,6 +148,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Из медиатеки	From the media library	来自媒体库
 Избранное	Favorites	收藏夹
 Изменить теги	Edit tags	编辑标签
+Изменить запрос	Edit request	编辑请求
 Изображение обложки	Cover image	封面图片
 Изображения	Images	图片
 Импорт M3U	Import M3U	导入M3U
@@ -383,6 +384,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Синхронизация текста	Lyrics timing	歌词同步
 Синхронно	Synced	同步
 Синхронный	Synced	同步
+По словам	Word-synced	逐词同步
 Системная	System	系统
 Скачать для офлайн	Download for offline	离线下载
 Скачать все треки	Download all tracks	下载所有曲目
@@ -461,6 +463,8 @@ ToneShelf пока не записывает теги в файлы {0}.	ToneShe
 Форма обложки	Cover shape	封面形状
 Форма шкалы перемотки в большом плеере.	The shape of the rewind scale in a large player.	大型播放器中倒带刻度的形状。
 Формат {0}	Format {0}	格式 {0}
+Расположение трека	Track location	曲目位置
+Онлайн-поток	Online stream	在线流
 Фото исполнителей из интернета	Online artist photos	在线艺人照片
 Источник фотографий	Photo source	照片来源
 Открыть источник фото	Open photo source	打开照片来源
@@ -789,7 +793,7 @@ Soulseek отклонил вход. Проверь имя пользовател
 Дополнительно	Additional details	其他信息
 Альтернативное подключение	Alternative connection	备用连接
 Использовать прокси	Use a proxy	使用代理
-Прокси применяется к Soulseek и JioSaavn.	The proxy applies to Soulseek and JioSaavn.	代理适用于 Soulseek 和 JioSaavn。
+Прокси применяется к Soulseek, JioSaavn и загрузке фото исполнителей из Deezer и Wikimedia.	The proxy applies to Soulseek, JioSaavn, and artist photos from Deezer and Wikimedia.	代理适用于 Soulseek、JioSaavn 和来自 Deezer 与 Wikimedia 的艺人照片。
 Адрес прокси	Proxy address	代理地址
 Адрес	Host	地址
 Порт	Port	端口
@@ -981,3 +985,36 @@ VK закрыл доступ к музыке для этой сессии. По�
 Подтвердить	Confirm	确认
 VK не вернул данные QR-входа.	VK did not return the QR sign-in data.	VK не вернул данные QR-входа.
 VK не вернул ID пользователя.	VK did not return the user ID.	VK не вернул ID пользователя.
+Что хотите послушать?	What would you like to listen to?	你想听什么？
+Исполнитель, жанр, настроение или занятие	Artist, genre, mood, or activity	艺人、流派、心情或活动
+Оцените изменения, прежде чем применить их сегодня	Preview the mix before using it today	先预览混音，再应用到今天
+Создайте микс из своей медиатеки	Create a mix from your library	从曲库创建混音
+Закрыть микс	Close mix	关闭混音
+Подбираем…	Finding tracks…	正在挑选曲目…
+Подбери плейлист из медиатеки	Build a playlist from my library	从我的曲库创建歌单
+Уточните микс	Refine mix	调整混音
+Длина плейлиста	Playlist length	歌单长度
+До {0}	Up to {0}	最多 {0} 首
+Энергия	Energy	能量
+Спокойная	Calm	平静
+Умеренная	Moderate	适中
+Энергичная	Energetic	活力
+«Авто» следует вашему запросу. Выбор энергии добавляет условие — подходящих треков может оказаться меньше.	Auto follows your request. Choosing an energy level may return fewer matching tracks.	“自动”会遵循你的请求。选择能量级别后，匹配的曲目可能更少。
+Подбери спокойные треки, ориентир около 85 BPM.	Choose calm tracks around 85 BPM.	挑选约 85 BPM 的平静曲目。
+Подбери треки с умеренной энергией, ориентир около 120 BPM.	Choose moderately energetic tracks around 120 BPM.	挑选约 120 BPM、活力适中的曲目。
+Подбери энергичные треки, ориентир около 165 BPM.	Choose energetic tracks around 165 BPM.	挑选约 165 BPM 的活力曲目。
+Предпросмотр микса	Preview mix	预览混音
+Бодрое утро	Energetic morning	活力早晨
+Музыка для учёбы	Music for studying	学习音乐
+Музыка для тренировки	Workout music	运动音乐
+Хорошее настроение	Good mood	好心情
+Спокойный вечер	Quiet evening	宁静夜晚
+Вечеринка	Party	派对
+Треков · {0} · {1} мин	{0} tracks · {1} min	{0} 首 · {1} 分钟
+Подходящих треков меньше, чем запрошено.	Found fewer matching tracks than requested.	找到的匹配曲目少于请求数量。
+Название плейлиста	Playlist name	歌单名称
+Сохранено как «{0}»	Saved as “{0}”	已保存为“{0}”
+Сохранение…	Saving…	正在保存…
+Использовать сегодня	Use for today	应用到今天
+Не удалось сохранить плейлист.	Could not save the playlist.	无法保存歌单。
+Параметры запроса	Request parameters	请求参数

@@ -29,7 +29,9 @@ data class LyricsSearchResult(
     val synced: String?,
     val instrumental: Boolean,
     val provider: LyricsProvider = LyricsProvider.LRCLIB,
-)
+) {
+    val hasWordTiming: Boolean by lazy { synced?.let(::parseLyrics)?.any { it.words.isNotEmpty() } == true }
+}
 
 object OnlineLyrics {
     fun search(provider: LyricsProvider, title: String, artist: String): List<LyricsSearchResult> {
@@ -185,6 +187,9 @@ object OnlineLyrics {
             val id = record.longAt("id") ?: return@mapNotNull null
             val trackName = record.stringAt("trackName") ?: record.stringAt("name") ?: return@mapNotNull null
             val seconds = (record["duration"] as? JsonPrimitive)?.doubleOrNull
+            val lyricsfile = LyricsfileParser.toEnhancedLrc(record.stringAt("lyricsfile"))
+            val ordinarySync = record.stringAt("syncedLyrics")?.takeUnless(String::isBlank)
+            val wordSync = lyricsfile?.takeIf { text -> parseLyrics(text).any { it.words.isNotEmpty() } }
             LyricsSearchResult(
                 id = id,
                 title = trackName,
@@ -192,7 +197,7 @@ object OnlineLyrics {
                 album = record.stringAt("albumName").orEmpty(),
                 durationMs = seconds?.takeIf { it.isFinite() && it >= 0 }?.times(1000)?.roundToLong(),
                 plain = record.stringAt("plainLyrics"),
-                synced = record.stringAt("syncedLyrics"),
+                synced = wordSync ?: ordinarySync ?: lyricsfile,
                 instrumental = (record["instrumental"] as? JsonPrimitive)?.content == "true",
             )
         }.distinctBy { it.id }

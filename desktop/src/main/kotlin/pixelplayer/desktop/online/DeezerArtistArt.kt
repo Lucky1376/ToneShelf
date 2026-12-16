@@ -10,20 +10,23 @@ import java.nio.file.Path
 import java.util.Locale
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 object DeezerArtistArt {
-    fun lookup(artist: String, cacheDir: Path): Path? =
-        lookup(artist, cacheDir, URI.create("https://api.deezer.com")) { readArtistImage(it) }
+    internal fun lookup(artist: String, cacheDir: Path, proxy: OnlineServiceProxy? = null): Path? =
+        lookup(artist, cacheDir, URI.create("https://api.deezer.com"), proxy) { readArtistImage(it, proxy = proxy) }
 
-    internal fun lookup(artist: String, cacheDir: Path, api: URI, fetchImage: (URI) -> ByteArray?): Path? {
+    internal fun lookup(
+        artist: String, cacheDir: Path, api: URI, proxy: OnlineServiceProxy? = null, fetchImage: (URI) -> ByteArray?,
+    ): Path? {
         val name = normalizedArtistName(artist)
         if (name.isBlank()) return null
         val target = cachePath(name, cacheDir)
         if (isCached(target)) return target
 
         val url = appendUrl(api, "/search/artist", mapOf("q" to artist.trim(), "limit" to "10"))
-        val result = json(Endpoint(url), notFoundIsEmpty = true)
+        val result = artistJson(url, proxy, notFoundIsEmpty = true)
         if (result.objectAt("error") != null) throw IOException(tr("Deezer не смог выполнить поиск исполнителя"))
         val art = result.arrayAt("data").asSequence().filterIsInstance<JsonObject>()
             .filter { normalizedArtistName(it.stringAt("name").orEmpty()) == name }
@@ -76,12 +79,33 @@ object DeezerArtistArt {
 
 internal const val MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
-internal fun readArtistImage(uri: URI, timeout: java.time.Duration = java.time.Duration.ofSeconds(35)): ByteArray? {
-    val response = send(Endpoint(uri), accept = "image/jpeg, image/png", timeout = timeout)
-    return response.body().use { body ->
-        if (response.statusCode() != 200) return null
-        val contentType = response.headers().firstValue("Content-Type").orElse("").substringBefore(';').trim()
-        if (contentType !in setOf("image/jpeg", "image/png")) return null
-        body.readNBytes(MAX_IMAGE_BYTES + 1).takeIf { it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES }
+internal fun artistJson(
+    uri: URI, proxy: OnlineServiceProxy?, timeout: java.time.Duration = java.time.Duration.ofSeconds(35),
+    notFoundIsEmpty: Boolean = false,
+): JsonObject {
+    if (proxy == null) return json(Endpoint(uri), notFoundIsEmpty = notFoundIsEmpty, timeout = timeout)
+    return withOnlineConnection(uri, proxy) { response ->
+        response.readTimeout = timeout.toMillis().toInt()
+        response.setRequestProperty("Accept", "application/json")
+        val status = response.responseCode
+        if (notFoundIsEmpty && status == 404) return@withOnlineConnection JsonObject(emptyMap())
+        if (status != 200) throw IOException("Artist service returned HTTP $status")
+        val maxBytes = 16 * 1024 * 1024
+        val bytes = response.inputStream.use { it.readNBytes(maxBytes + 1) }
+        if (bytes.size > maxBytes) throw IOException(tr("Слишком большой ответ сервера"))
+        Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
+            ?: throw IOException(tr("Не удалось прочитать ответ сервера"))
     }
+}
+
+internal fun readArtistImage(
+    uri: URI, timeout: java.time.Duration = java.time.Duration.ofSeconds(35), proxy: OnlineServiceProxy? = null,
+): ByteArray? = withOnlineConnection(uri, proxy) { response ->
+    response.readTimeout = timeout.toMillis().toInt()
+    response.setRequestProperty("Accept", "image/jpeg, image/png")
+    if (response.responseCode != 200) return@withOnlineConnection null
+    val contentType = response.contentType.orEmpty().substringBefore(';').trim()
+    if (contentType !in setOf("image/jpeg", "image/png")) return@withOnlineConnection null
+    response.inputStream.use { it.readNBytes(MAX_IMAGE_BYTES + 1) }
+        .takeIf { it.isNotEmpty() && it.size <= MAX_IMAGE_BYTES }
 }

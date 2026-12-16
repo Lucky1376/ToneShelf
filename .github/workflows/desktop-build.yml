@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      android_code: ${{ steps.version.outputs.android_code }}
+      packages: ${{ steps.version.outputs.packages }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,6 +30,15 @@ jobs:
         run: |
           version=$(sed -nE 's/^val playerVersion = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' desktop/build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -f android/gradle.properties ]]; then
+            android_version=$(sed -n 's/^APP_VERSION_NAME=//p' android/gradle.properties | tr -d '\r')
+            android_code=$(sed -n 's/^APP_VERSION_CODE=//p' android/gradle.properties | tr -d '\r')
+            if [[ "$android_version" != "$version" || ! "$android_code" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Android must have the desktop version and a valid version code."
+              exit 1
+            fi
+            printf 'android_code=%s\n' "$android_code" >> "$GITHUB_OUTPUT"
+          fi
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             if [[ "$GITHUB_REF_NAME" != "ToneShelf-v$version" ]]; then
               echo "::error::The tag must match the application version."
@@ -37,6 +48,14 @@ jobs:
               echo "::error::Release tags must point to a commit in toneshelf."
               exit 1
             fi
+            if [[ -z "${android_code:-}" ]]; then
+              echo "::error::The release commit must include Android."
+              exit 1
+            fi
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]] ||
+             [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" == @(linux-v*|windows-v*|toneshelf) ]]; then
+            printf 'packages=true\n' >> "$GITHUB_OUTPUT"
           fi
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
@@ -83,16 +102,16 @@ jobs:
             exec ./gradlew -p desktop test
           '
       - name: Build Linux distribution
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: ./gradlew -p desktop createDistributable packagePortableZip
       - name: Create ZIP and AppImage
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: bash .github/scripts/package_linux.sh portable "$VERSION" desktop/build/linux-out
       - name: Create audio fixture
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: ffmpeg -v error -f lavfi -i 'sine=frequency=440:duration=1' desktop/build/smoke.flac
       - name: Package and test on Debian
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: |
           docker run --rm -v "$JAVA_HOME:/jdk:ro" -v "$PWD:/repo" -w /repo \
             -e VERSION -e ARCH -e PATH=/jdk/bin:/usr/sbin:/usr/bin:/sbin:/bin debian:12-slim bash -euc '
@@ -112,7 +131,7 @@ jobs:
               test -s "$profile/preferences.json"
             '
       - name: Install DEB on Ubuntu
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo \
             -e VERSION -e ARCH ubuntu:24.04 bash -euc '
@@ -121,7 +140,7 @@ jobs:
               /opt/toneshelf/bin/ToneShelf --smoke-test "$PWD/desktop/build/smoke.flac" deb
             '
       - name: Package and test on Fedora
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: |
           docker run --rm -v "$JAVA_HOME:/jdk:ro" -v "$PWD:/repo" -w /repo \
             -e VERSION -e ARCH -e APPIMAGE_ARCH -e PATH=/jdk/bin:/usr/sbin:/usr/bin:/sbin:/bin fedora:44 bash -euc '
@@ -139,7 +158,7 @@ jobs:
               test -s "$profile/preferences.json"
             '
       - name: Test portable packages
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         run: |
           dir=$(mktemp -d)
           out="$PWD/desktop/build/linux-out"
@@ -152,7 +171,7 @@ jobs:
             "$out/ToneShelf-$VERSION-$APPIMAGE_ARCH.AppImage" --smoke-test "$audio" appimage
           fi
       - uses: actions/upload-artifact@v6
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         with:
           name: toneshelf-linux-${{ matrix.arch }}
           path: desktop/build/linux-out/*
@@ -175,7 +194,7 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat -p desktop test
       - name: Install WiX 3.14.1
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         shell: pwsh
         run: |
           $wixDir = Join-Path $env:RUNNER_TEMP 'wix3141'
@@ -187,11 +206,24 @@ jobs:
           Expand-Archive $wixZip $wixDir
           "WIX_DIR=$wixDir" >> $env:GITHUB_ENV
       - name: Build Windows packages
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         shell: pwsh
         run: .\gradlew.bat -p desktop "-PwixToolsetDir=$env:WIX_DIR" packagePortableZip packageExe packageMsi
+      - name: Check Windows portable update format
+        if: needs.version.outputs.packages == 'true'
+        shell: pwsh
+        run: |
+          $archive = "desktop/build/compose/binaries/main/portable/ToneShelf-$env:VERSION-windows-x64.zip"
+          $config = tar.exe -xOf $archive ToneShelf/app/ToneShelf.cfg
+          if ($LASTEXITCODE -ne 0 -or $config -notcontains 'java-options=-Dtoneshelf.package=zip') {
+            throw 'The Windows portable ZIP must advertise its update format'
+          }
+          $installedConfig = Get-Content desktop/build/compose/binaries/main/app/ToneShelf/app/ToneShelf.cfg
+          if ($installedConfig -contains 'java-options=-Dtoneshelf.package=zip') {
+            throw 'Windows installers must use the installed application update format'
+          }
       - uses: actions/upload-artifact@v6
-        if: github.ref_type == 'tag'
+        if: needs.version.outputs.packages == 'true'
         with:
           name: toneshelf-windows-x64
           path: |
@@ -201,8 +233,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  android:
+    needs: version
+    if: needs.version.outputs.android_code != ''
+    uses: ./.github/workflows/android-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      sign: ${{ github.ref_type == 'tag' && github.repository == 'Lucky1376/ToneShelf' }}
+    secrets:
+      TONESHELF_ANDROID_KEYSTORE_B64: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_B64 }}
+      TONESHELF_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_PASSWORD }}
+
   release:
-    needs: [version, linux, windows]
+    needs: [version, linux, windows, android]
     if: github.ref_type == 'tag' && github.repository == 'Lucky1376/ToneShelf'
     runs-on: ubuntu-24.04
     permissions:
@@ -210,6 +253,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
+      ANDROID_CODE: ${{ needs.version.outputs.android_code }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -244,7 +288,9 @@ jobs:
                        "ToneShelf-$VERSION-linux-$arch.zip")
           done
           packages+=("ToneShelf-$VERSION-x86_64.AppImage" "ToneShelf-$VERSION-aarch64.AppImage" \
-                     "ToneShelf-$VERSION.exe" "ToneShelf-$VERSION.msi" "ToneShelf-$VERSION-windows-x64.zip")
+                     "ToneShelf-$VERSION.exe" "ToneShelf-$VERSION.msi" "ToneShelf-$VERSION-windows-x64.zip" \
+                     "ToneShelf-Android-$VERSION-arm64-v8a-$ANDROID_CODE.apk" \
+                     "ToneShelf-Android-$VERSION-armeabi-v7a-$ANDROID_CODE.apk")
           for package in "${packages[@]}"; do
             test -s "$package"
           done
@@ -253,7 +299,7 @@ jobs:
           sha256sum "${packages[@]}" "$source_archive" > SHA256SUMS
           python3 "$GITHUB_WORKSPACE/.github/scripts/render_release_notes.py" \
             "$GITHUB_REPOSITORY" "$VERSION" "$RUNNER_TEMP/release-changelog.md" "$RUNNER_TEMP/release-notes.md" \
-            "${packages[@]}" "$source_archive" SHA256SUMS
+            --android-code "$ANDROID_CODE" "${packages[@]}" "$source_archive" SHA256SUMS
           if [[ "$state" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" "${packages[@]}" "$source_archive" SHA256SUMS --clobber
           else

@@ -8,6 +8,9 @@ import pixelplayer.desktop.audio.DecodeResources
 import pixelplayer.desktop.audio.FfmpegDecoder
 import pixelplayer.desktop.audio.PCM_FRAME_BYTES
 import pixelplayer.desktop.audio.PCM_RATE
+import pixelplayer.desktop.library.MusicLibrary
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Files
@@ -15,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import javax.imageio.ImageIO
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -109,6 +113,9 @@ class JioSaavnTest {
                 if (encoder.isAlive) encoder.destroyForcibly()
             }
             val audio = Files.readAllBytes(fixture)
+            val cover = ByteArrayOutputStream().also {
+                check(ImageIO.write(BufferedImage(36, 36, BufferedImage.TYPE_INT_RGB), "png", it))
+            }.toByteArray()
             val proxy = if (proxied) OnlineServiceProxy.fromFields("http", "127.0.0.1", server.address.port.toString(),
                 "tester", "proxy-password")!! else null
             val origin = "http://127.0.0.1:${if (proxied) 1 else server.address.port}"
@@ -116,6 +123,7 @@ class JioSaavnTest {
                 {"data":{"results":[
                     {"id":"1","name":"One &amp; Two","duration":1,"album":{"name":"Album"},
                     "artists":{"primary":[{"name":"Artist"}]},
+                    "image":[{"url":"$origin/cover.png"}],
                     "downloadUrl":[
                         {"quality":"512kbps","url":"http://localhost/untrusted.mp4"},
                         {"quality":"48kbps","url":"$origin/low.mp4"},
@@ -145,8 +153,16 @@ class JioSaavnTest {
                     it.responseBody.write(audio)
                 }
             }
+            server.createContext("/cover.png") { exchange ->
+                exchange.use {
+                    if (proxied) check(it.requestURI.isAbsolute)
+                    it.responseHeaders.add("Content-Type", "image/png")
+                    it.sendResponseHeaders(200, cover.size.toLong())
+                    it.responseBody.write(cover)
+                }
+            }
             server.start()
-            JioSaavn(URI("$origin/search"), "127.0.0.1").use { service ->
+            JioSaavn(URI("$origin/search"), "127.0.0.1", "127.0.0.1").use { service ->
                 if (proxied) assertFailsWith<java.io.IOException> { service.search("One & Two") }
                 val match = service.search("One & Two", proxy).single()
                 assertEquals("One & Two", match.track.title)
@@ -165,7 +181,25 @@ class JioSaavnTest {
                 val progress = mutableListOf<Float?>()
                 val download = service.download(match, directory, proxy, progress::add)
                 assertEquals("Artist - One & Two (2).m4a", download.fileName.toString())
-                assertContentEquals(audio, Files.readAllBytes(download))
+                val profile = Files.createTempDirectory("toneshelf-jio-index")
+                try {
+                    MusicLibrary(profile).use { library ->
+                        library.scan(directory)
+                        val local = library.tracks().single { it.path == download.toRealPath().toString() }
+                        assertEquals("One & Two", local.title)
+                        assertEquals("Artist", local.artist)
+                        assertEquals("Album", local.album)
+                        assertContentEquals(cover, library.artwork(local))
+                        DecodeResources().use { resources ->
+                            FfmpegDecoder().open(local.path, 0, resources).use { stream ->
+                                val buffer = ByteArray(4096)
+                                assertTrue(stream.read(buffer, buffer.size) > 0)
+                            }
+                        }
+                    }
+                } finally {
+                    profile.toFile().deleteRecursively()
+                }
                 assertEquals(setOf(match.id), existingJioSaavnDownloads(directory, listOf(match)))
                 assertEquals(0f, progress.first())
                 assertEquals(1f, progress.last())
@@ -173,7 +207,22 @@ class JioSaavnTest {
             }
         } finally {
             server.stop(0)
-            Files.list(directory).use { files -> files.forEach { Files.deleteIfExists(it) } }
+            val fixtures = Files.list(directory).use { it.toList() }
+            for (file in fixtures) {
+                // Windows may briefly hold the newly tagged M4A after decoding.
+                // Retry cleanup only. A persistent lock must still fail the test.
+                var waitMs = 20L
+                while (true) {
+                    try {
+                        Files.deleteIfExists(file)
+                        break
+                    } catch (locked: java.nio.file.FileSystemException) {
+                        if (waitMs > 320L || !System.getProperty("os.name").startsWith("Windows")) throw locked
+                        kotlinx.coroutines.delay(waitMs)
+                        waitMs *= 2
+                    }
+                }
+            }
             Files.deleteIfExists(directory)
         }
     }

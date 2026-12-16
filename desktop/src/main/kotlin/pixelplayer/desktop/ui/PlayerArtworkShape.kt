@@ -2,6 +2,8 @@ package pixelplayer.desktop.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +84,11 @@ private data class ArtworkOutline(val variant: ArtworkShape, val radius: Dp, val
 
 @Composable
 internal fun rememberPlayerArtworkShape(variant: ArtworkShape, radiusDp: Dp, petals: Int, compact: Boolean = false): Shape {
+    return rememberArtworkOutline(variant, radiusDp, petals, compact).value
+}
+
+@Composable
+internal fun rememberArtworkOutline(variant: ArtworkShape, radiusDp: Dp, petals: Int, compact: Boolean): State<Shape> {
     val wanted = ArtworkOutline(if (compact) ArtworkShape.CIRCLE else variant, radiusDp, petals)
     val animated = LocalPixelMotion.current
     val fraction = remember { Animatable(1f) }
@@ -97,34 +104,50 @@ internal fun rememberPlayerArtworkShape(variant: ArtworkShape, radiusDp: Dp, pet
             fraction.snapTo(1f)
         }
     }
-    return remember(before, after, fraction.value) {
-        object : Shape {
-            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-                val progress = fraction.value.coerceIn(0f, 1f)
-                if (progress >= 1f) {
-                    val rectangle = Rect(Offset.Zero, size)
-                    when (after.variant) {
-                        ArtworkShape.SQUARE -> return Outline.Rectangle(rectangle)
-                        ArtworkShape.CIRCLE -> return Outline.Generic(Path().apply { addOval(rectangle) })
-                        ArtworkShape.ROUNDED -> {
-                            val corners = with(density) { after.radius.toPx() }.coerceIn(0f, size.minDimension / 2)
-                            return Outline.Rounded(RoundRect(rectangle, CornerRadius(corners)))
-                        }
-                        else -> Unit
-                    }
-                }
-                val target = after.samples(size, density)
-                val origin = if (progress < 1f) before.samples(size, density) else target
-                val path = Path()
-                for (i in 0 until OutlineSteps) {
-                    val radial = origin[i] + (target[i] - origin[i]) * progress
-                    val x = ((1 + SampleX[i] * radial) * size.width / 2).toFloat()
-                    val y = ((1 + SampleY[i] * radial) * size.height / 2).toFloat()
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                return Outline.Generic(path)
-            }
-        }
+    return remember {
+        derivedStateOf { MorphOutline(before, after, fraction.value.coerceIn(0f, 1f)) }
     }
 }
+
+private class MorphOutline(val before: ArtworkOutline, val after: ArtworkOutline, val progress: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        // Keep square covers on Skia's rounded-rectangle path throughout the morph.
+        if (size.width == size.height && before.isRoundRect && after.isRoundRect) {
+            val half = size.width / 2f
+            fun ArtworkOutline.corner() = when (variant) {
+                ArtworkShape.CIRCLE -> half
+                ArtworkShape.ROUNDED -> with(density) { radius.toPx() }.coerceIn(0f, half)
+                else -> 0f
+            }
+            val from = before.corner()
+            val radius = from + (after.corner() - from) * progress
+            return Outline.Rounded(RoundRect(Rect(Offset.Zero, size), CornerRadius(radius)))
+        }
+        if (progress >= 1f) {
+            val rectangle = Rect(Offset.Zero, size)
+            when (after.variant) {
+                ArtworkShape.SQUARE -> return Outline.Rectangle(rectangle)
+                ArtworkShape.CIRCLE -> return Outline.Generic(Path().apply { addOval(rectangle) })
+                ArtworkShape.ROUNDED -> {
+                    val corners = with(density) { after.radius.toPx() }.coerceIn(0f, size.minDimension / 2)
+                    return Outline.Rounded(RoundRect(rectangle, CornerRadius(corners)))
+                }
+                else -> Unit
+            }
+        }
+        val target = after.samples(size, density)
+        val origin = if (progress < 1f) before.samples(size, density) else target
+        val path = Path()
+        for (i in 0 until OutlineSteps) {
+            val radial = origin[i] + (target[i] - origin[i]) * progress
+            val x = ((1 + SampleX[i] * radial) * size.width / 2).toFloat()
+            val y = ((1 + SampleY[i] * radial) * size.height / 2).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
+private val ArtworkOutline.isRoundRect get() = variant == ArtworkShape.ROUNDED ||
+    variant == ArtworkShape.CIRCLE || variant == ArtworkShape.SQUARE

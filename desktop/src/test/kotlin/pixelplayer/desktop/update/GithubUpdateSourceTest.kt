@@ -62,34 +62,62 @@ class GithubUpdateSourceTest {
     }
 
     @Test
-    fun selectsEachLinuxPackageAndWindowsInstallerFromACombinedRelease() = runBlocking {
-        val tag = "ToneShelf-v1.2.3"
-        val linux = listOf(
-            Triple("deb", "amd64", "debian-amd64.deb"),
-            Triple("deb", "aarch64", "debian-arm64.deb"),
-            Triple("rpm", "x86_64", "fedora-amd64.rpm"),
-            Triple("rpm", "arm64", "fedora-arm64.rpm"),
-            Triple("zip", "amd64", "linux-amd64.zip"),
-            Triple("zip", "aarch64", "linux-arm64.zip"),
-            Triple("appimage", "x86_64", "x86_64.AppImage"),
-            Triple("appimage", "arm64", "aarch64.AppImage"),
-        )
-        val linuxNames = linux.map { (_, _, suffix) -> "ToneShelf-1.2.3-$suffix" }
-        val windows = listOf("ToneShelf-1.2.3.exe", "ToneShelf-1.2.3-windows-x64.exe",
-            "ToneShelf-1.2.3.msi", "ToneShelf-1.2.3-windows-x64.msi")
-        val combined = release(tag, assets = (linuxNames + windows).map { asset(it, tag) })
-        linux.zip(linuxNames).forEach { (target, expected) ->
-            val (format, arch) = target
-            val source = metadataSource(combined, linuxPackage = assertNotNull(LinuxUpdatePackage.detect(format, arch)))
-            assertEquals(expected, source.latest("1.2.2")?.asset?.name)
+    fun downloadsEachLinuxPackageAndWindowsInstallerFromACombinedRelease() = withUpdateDir { dir ->
+        runBlocking {
+            val tag = "ToneShelf-v1.1.0"
+            val linux = listOf(
+                Triple("deb", "amd64", "debian-amd64.deb"),
+                Triple("deb", "aarch64", "debian-arm64.deb"),
+                Triple("rpm", "x86_64", "fedora-amd64.rpm"),
+                Triple("rpm", "arm64", "fedora-arm64.rpm"),
+                Triple("zip", "amd64", "linux-amd64.zip"),
+                Triple("zip", "aarch64", "linux-arm64.zip"),
+                Triple("appimage", "x86_64", "x86_64.AppImage"),
+                Triple("appimage", "arm64", "aarch64.AppImage"),
+            )
+            val linuxNames = linux.map { (_, _, suffix) -> "ToneShelf-1.1.0-$suffix" }
+            val windows = listOf("ToneShelf-1.1.0.exe", "ToneShelf-1.1.0-windows-x64.exe",
+                "ToneShelf-1.1.0.msi", "ToneShelf-1.1.0-windows-x64.msi")
+            val windowsZip = "ToneShelf-1.1.0-windows-x64.zip"
+            val android = listOf("ToneShelf-Android-1.1.0-arm64-v8a-11000.apk", "ToneShelf-Android-1.1.0-armeabi-v7a-11000.apk")
+
+            suspend fun checkPackage(
+                expected: String,
+                offered: List<String>,
+                pkg: LinuxUpdatePackage? = null,
+                windowsPortableZip: Boolean = false,
+            ) {
+                val combined = release(tag, assets = offered.map { asset(it, tag) })
+                val source = GithubUpdateSource(dir, pkg, windowsPortableZip) { uri ->
+                    when (uri.toString()) {
+                        "$root/download/$tag/$expected" -> connection(uri, 302, headers = mapOf("Location" to cdn))
+                        cdn -> connection(uri, 200, payload)
+                        else -> {
+                            assertEquals("api.github.com", uri.host)
+                            connection(uri, 200, "[$combined]".encodeToByteArray())
+                        }
+                    }
+                }
+                val update = assertNotNull(source.latest("1.0.0"))
+                assertEquals(expected, update.asset?.name)
+                val downloaded = source.download(update) { _, _ -> }
+                assertEquals(expected, downloaded.fileName.toString())
+                source.verify(update, downloaded)
+            }
+
+            val combinedAssets = linuxNames + windows + windowsZip + android
+            linux.zip(linuxNames).forEach { (target, expected) ->
+                val (format, arch) = target
+                checkPackage(expected, combinedAssets, assertNotNull(LinuxUpdatePackage.detect(format, arch)))
+            }
+            windows.forEach { installer ->
+                checkPackage(installer, linuxNames + android + windowsZip + installer)
+            }
+            checkPackage(windows.first(), combinedAssets)
+            checkPackage(windowsZip, combinedAssets, windowsPortableZip = true)
+            assertNull(LinuxUpdatePackage.detect(null, "amd64"))
+            assertNull(LinuxUpdatePackage.detect("deb", "x86"))
         }
-        windows.forEach { installer ->
-            val source = metadataSource(release(tag, assets = (linuxNames + installer).map { asset(it, tag) }))
-            assertEquals(installer, source.latest("1.2.2")?.asset?.name)
-        }
-        assertEquals(windows.first(), metadataSource(combined).latest("1.2.2")?.asset?.name)
-        assertNull(LinuxUpdatePackage.detect(null, "amd64"))
-        assertNull(LinuxUpdatePackage.detect("deb", "x86"))
     }
 
     @Test

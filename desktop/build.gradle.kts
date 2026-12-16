@@ -12,7 +12,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "0.5.0"
+val playerVersion = "1.0.0"
 val osName = System.getProperty("os.name")
 val isWindows = osName.startsWith("Windows", ignoreCase = true)
 val isLinux = osName == "Linux"
@@ -66,6 +66,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
+    implementation("org.yaml:snakeyaml:2.4")
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     implementation("me.friwi:jcefmaven:135.0.20")
@@ -281,12 +282,12 @@ tasks.register<Zip>("packagePortableZip") {
     into("ToneShelf") {
         from(layout.buildDirectory.dir("compose/binaries/main/app/ToneShelf")) {
             exclude("Uninstall ToneShelf.exe", "app/Uninstall ToneShelf.cfg")
-            if (isLinux) {
-                filesMatching("lib/app/ToneShelf.cfg") {
-                    filter { line: String ->
-                        if (line == "[JavaOptions]") "$line\njava-options=-Dtoneshelf.package=zip" else line
-                    }
+            filesMatching(if (isLinux) "lib/app/ToneShelf.cfg" else "app/ToneShelf.cfg") {
+                filter { line: String ->
+                    if (line == "[JavaOptions]") "$line\njava-options=-Dtoneshelf.package=zip" else line
                 }
+            }
+            if (isLinux) {
                 filesMatching(listOf("bin/**", "lib/runtime/lib/jexec", "lib/runtime/lib/jspawnhelper")) {
                     permissions { unix("rwxr-xr-x") }
                 }

@@ -7,6 +7,15 @@ import kotlin.test.assertNotEquals
 
 class HomeSuggestionsTest {
     @Test
+    fun `mix shares one slot across a matching local and server recording`() {
+        val local = Track("local", "Song", "Artist", "Album", 20_000, number = 1)
+        val duplicate = local.copy(path = "server", durationMs = 20_900)
+        val distinct = duplicate.copy(path = "different", durationMs = 40_000)
+        val catalog = DailyMixCatalog(listOf(local), listOf(duplicate, distinct))
+        assertEquals(listOf(local, distinct), catalog.tracks)
+        assertEquals(local, catalog.representative(duplicate))
+    }
+    @Test
     fun dailyMixStaysInOrderForTheDayAndSeparatesArtists() {
         val catalog = (1..48).map { Track("track-$it", "Song $it", "Artist ${it % 8}") }
         val day = LocalDate.of(2026, 12, 8)
