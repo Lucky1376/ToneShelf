@@ -12,7 +12,7 @@
 
 ## Download
 
-Linux packages for amd64 and arm64 will be available from the first shared stable release. Each release includes `SHA256SUMS`. All Linux packages include the Java runtime and FFmpeg.
+Linux packages for amd64 and arm64 are available on the [release page](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0). Each release includes `SHA256SUMS`. All Linux packages include the Java runtime and FFmpeg.
 
 | Package | How to use it |
 | --- | --- |
@@ -63,10 +63,10 @@ ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom a
 
 ## Build from source
 
-Clone the `linux-v0.5.0` branch on amd64 or arm64 with JDK 21.
+Clone the `linux-v1.0.0` branch on amd64 or arm64 with JDK 21.
 
 ```bash
-git clone --branch linux-v0.5.0 https://github.com/Lucky1376/ToneShelf.git
+git clone --branch linux-v1.0.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 ./gradlew -p desktop test
 ./gradlew -p desktop run
