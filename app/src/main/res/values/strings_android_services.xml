@@ -1,0 +1,11 @@
+<resources>
+    <string name="toneshelf_subsonic_compatible">Navidrome and other compatible servers</string>
+    <string name="toneshelf_navidrome_download_sequential">Sequential (1 track)</string>
+    <string name="toneshelf_navidrome_download_parallel">%1$d in parallel</string>
+    <string name="toneshelf_navidrome_download_limit">Navidrome download queue</string>
+    <string name="toneshelf_navidrome_download_quality">Download quality</string>
+    <string name="toneshelf_navidrome_download_original">Original</string>
+    <string name="toneshelf_navidrome_download_mp3">MP3\n%1$d kbps</string>
+    <string name="toneshelf_navidrome_download_quality_hint">Applies to new Navidrome downloads. MP3 values are bitrate limits.</string>
+    <string name="toneshelf_navidrome_download_quality_unavailable">The server did not provide MP3 at the selected quality.</string>
+</resources>

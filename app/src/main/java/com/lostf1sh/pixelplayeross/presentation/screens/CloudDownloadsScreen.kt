@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +52,8 @@ import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupied
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
@@ -71,6 +76,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,9 +88,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownload
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQuality
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQueue
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownloadStatus
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
+import com.lostf1sh.pixelplayeross.presentation.components.rememberSyncedSliderState
 import com.lostf1sh.pixelplayeross.presentation.viewmodel.CloudDownloadsViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun CloudDownloadsScreen(
@@ -88,6 +102,8 @@ fun CloudDownloadsScreen(
     viewModel: CloudDownloadsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val navidromeParallelism by viewModel.navidromeParallelism.collectAsStateWithLifecycle()
+    val navidromeQuality by viewModel.navidromeDownloadQuality.collectAsStateWithLifecycle()
     var jioExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var jioToDelete by remember { mutableStateOf<com.lostf1sh.pixelplayeross.data.jiosaavn.JioDownloadState.Saved?>(null) }
     val deleteScope = rememberCoroutineScope()
@@ -215,6 +231,15 @@ fun CloudDownloadsScreen(
                         )
                     )
                 }
+            }
+
+            item {
+                NavidromeDownloadSettings(
+                    parallelism = navidromeParallelism,
+                    quality = navidromeQuality,
+                    onParallelismChange = viewModel::setNavidromeParallelism,
+                    onQualityChange = viewModel::setNavidromeDownloadQuality,
+                )
             }
 
             item {
@@ -366,6 +391,128 @@ private fun ExportFolderCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NavidromeDownloadSettings(
+    parallelism: Int,
+    quality: NavidromeDownloadQuality,
+    onParallelismChange: (Int) -> Unit,
+    onQualityChange: (NavidromeDownloadQuality) -> Unit,
+) {
+    val maxParallel = NavidromeDownloadQueue.MAX_PARALLEL
+    var draft by remember { mutableStateOf<Int?>(null) }
+    val shown = draft ?: parallelism
+    val queueLabel = stringResource(R.string.toneshelf_navidrome_download_limit)
+    val mode = if (shown == 1) stringResource(R.string.toneshelf_navidrome_download_sequential)
+        else stringResource(R.string.toneshelf_navidrome_download_parallel, shown)
+    val colors = MaterialTheme.colorScheme
+
+    ToneShelfSettingsCard(queueLabel) {
+        Column {
+            Text(
+                text = mode,
+                color = colors.primary,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Slider(
+                state = rememberSyncedSliderState(
+                    value = shown.toFloat(),
+                    steps = maxParallel - 2,
+                    valueRange = 1f..maxParallel.toFloat(),
+                ),
+                onValueChange = { draft = it.roundToInt() },
+                onValueChangeFinished = {
+                    draft?.takeIf { it != parallelism }?.let(onParallelismChange)
+                    draft = null
+                },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = queueLabel
+                    stateDescription = mode
+                },
+                colors = SliderDefaults.colors(
+                    activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.surfaceContainerHighest,
+                ),
+                thumb = {
+                    Box(
+                        Modifier.size(width = 12.dp, height = 28.dp)
+                            .background(colors.primary, CircleShape)
+                    )
+                },
+                track = { state ->
+                    SliderDefaults.Track(
+                        sliderState = state,
+                        modifier = Modifier.height(12.dp),
+                        colors = SliderDefaults.colors(
+                            activeTrackColor = colors.primary,
+                            inactiveTrackColor = colors.surfaceContainerHighest,
+                        ),
+                        thumbTrackGapSize = 3.dp,
+                        trackInsideCornerSize = 6.dp,
+                        drawTick = { _, _ -> },
+                        drawStopIndicator = null,
+                    )
+                },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                for (value in listOf(1, maxParallel)) {
+                    Text("$value", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.toneshelf_navidrome_download_quality),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            NavidromeDownloadQuality.entries.forEachIndexed { index, option ->
+                val selected = option == quality
+                val shape = RoundedCornerShape(
+                    topStart = if (index == 0) 18.dp else 6.dp,
+                    topEnd = if (index == NavidromeDownloadQuality.entries.lastIndex) 18.dp else 6.dp,
+                    bottomEnd = if (index == NavidromeDownloadQuality.entries.lastIndex) 18.dp else 6.dp,
+                    bottomStart = if (index == 0) 18.dp else 6.dp,
+                )
+                Surface(
+                    modifier = Modifier.weight(1f)
+                        .selectable(selected, role = Role.RadioButton, onClick = { onQualityChange(option) }),
+                    shape = shape,
+                    color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                    contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                ) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 3.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (option == NavidromeDownloadQuality.ORIGINAL) {
+                                stringResource(R.string.toneshelf_navidrome_download_original)
+                            } else {
+                                stringResource(R.string.toneshelf_navidrome_download_mp3, option.bitrateKbps)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.toneshelf_navidrome_download_quality_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
     }
 }
 

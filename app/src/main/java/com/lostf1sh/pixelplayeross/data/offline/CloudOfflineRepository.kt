@@ -60,7 +60,8 @@ data class OfflineDownload(
 class CloudOfflineRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: OfflineTrackDao,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    private val navidromeQueue: NavidromeDownloadQueue,
 ) {
     private val mutationMutex = Mutex()
 
@@ -81,6 +82,7 @@ class CloudOfflineRepository @Inject constructor(
 
     suspend fun enqueueAll(songs: Collection<Song>): Int = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
+            val downloadQuality = navidromeQueue.quality.value
             var queued = 0
             for (batch in downloadCandidates(songs).chunked(QUEUE_BATCH_SIZE)) {
                 val existingByUri = dao.getBySourceUris(batch.map(Song::contentUriString))
@@ -118,7 +120,7 @@ class CloudOfflineRepository @Inject constructor(
                     dao.upsertAll(attempts)
                     try {
                         workManager.enqueue(attempts.map { attempt ->
-                            downloadRequest(attempt.downloadId, attempt.attemptId, attempt.sourceUri)
+                            downloadRequest(attempt.downloadId, attempt.attemptId, attempt.sourceUri, downloadQuality)
                         }).await()
                     } catch (error: Exception) {
                         attempts.forEach { attempt ->
@@ -154,7 +156,8 @@ class CloudOfflineRepository @Inject constructor(
             val request = downloadRequest(
                 downloadId = existing.downloadId,
                 attemptId = attemptId,
-                sourceUri = sourceUri
+                sourceUri = sourceUri,
+                quality = navidromeQueue.quality.value,
             )
             dao.upsert(
                 existing.copy(
@@ -264,7 +267,8 @@ class CloudOfflineRepository @Inject constructor(
     private fun downloadRequest(
         downloadId: String,
         attemptId: String,
-        sourceUri: String
+        sourceUri: String,
+        quality: NavidromeDownloadQuality,
     ) = OneTimeWorkRequestBuilder<CloudTrackDownloadWorker>()
         .setConstraints(
             Constraints.Builder()
@@ -276,7 +280,8 @@ class CloudOfflineRepository @Inject constructor(
             workDataOf(
                 CloudTrackDownloadWorker.KEY_DOWNLOAD_ID to downloadId,
                 CloudTrackDownloadWorker.KEY_ATTEMPT_ID to attemptId,
-                CloudTrackDownloadWorker.KEY_SOURCE_URI to sourceUri
+                CloudTrackDownloadWorker.KEY_SOURCE_URI to sourceUri,
+                CloudTrackDownloadWorker.KEY_NAVIDROME_BITRATE to quality.bitrateKbps,
             )
         )
         .addTag(CloudTrackDownloadWorker.TAG)

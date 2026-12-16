@@ -27,6 +27,7 @@ import com.lostf1sh.pixelplayeross.data.network.navidrome.NavidromeResponseParse
 import com.lostf1sh.pixelplayeross.data.network.navidrome.SubsonicApiException
 import com.lostf1sh.pixelplayeross.data.preferences.PlaylistPreferencesRepository
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQuality
 import com.lostf1sh.pixelplayeross.data.stream.BulkSyncResult
 import com.lostf1sh.pixelplayeross.data.stream.CloudMusicUtils
 import com.lostf1sh.pixelplayeross.utils.GenreParser
@@ -624,13 +625,7 @@ class NavidromeRepository @Inject constructor(
                     if (e is CancellationException) throw e
                     Timber.e(e, "$TAG: Failed to sync unified library after playlist fetch failure")
                 }
-                return@withContext Result.success(
-                    BulkSyncResult(
-                        playlistCount = 0,
-                        syncedSongCount = syncedSongCount,
-                        failedPlaylistCount = 0
-                    )
-                )
+                return@withContext Result.failure(it)
             }
 
             val totalPlaylists = playlistResult.size
@@ -660,8 +655,10 @@ class NavidromeRepository @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.e(e, "$TAG: Failed to sync unified library")
+                return@withContext Result.failure(e)
             }
 
+            libResult.exceptionOrNull()?.let { return@withContext Result.failure(it) }
             onProgress?.invoke(1f, context.getString(R.string.dash_status_sync_complete))
 
             if (failedPlaylistCount == 0) {
@@ -761,6 +758,9 @@ class NavidromeRepository @Inject constructor(
         return api.getStreamUrl(songId, maxBitRate)
     }
 
+    fun getDownloadUrl(songId: String, quality: NavidromeDownloadQuality): String =
+        api.getDownloadUrl(songId, quality)
+
     /**
      * Get the cover art URL for a song/album/artist.
      *
@@ -768,6 +768,8 @@ class NavidromeRepository @Inject constructor(
      * @param size Desired size in pixels
      * @return The cover art URL
      */
+    internal suspend fun cachedCoverId(songId: String): String? = dao.getSongByNavidromeId(songId)?.coverArtId
+
     fun getCoverArtUrl(coverArtId: String?, size: Int = 500): String? {
         if (coverArtId.isNullOrBlank()) return null
         return api.getCoverArtUrl(coverArtId, size)

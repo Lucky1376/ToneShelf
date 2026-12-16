@@ -9,6 +9,7 @@ import androidx.work.workDataOf
 import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 @HiltWorker
@@ -34,19 +35,21 @@ class NavidromeSyncWorker @AssistedInject constructor(
                                 PROGRESS_MESSAGE to message
                             )
                         )
-                    }
+                    }.getOrThrow()
                 }
                 SYNC_TYPE_PLAYLISTS -> {
-                    repository.syncPlaylists()
+                    repository.syncPlaylists().getOrThrow()
                 }
                 SYNC_TYPE_PLAYLIST_SONGS -> {
                     if (playlistId != null) {
-                        repository.syncPlaylistSongs(playlistId)
+                        repository.syncPlaylistSongs(playlistId).getOrThrow()
                         repository.syncUnifiedLibrarySongsFromNavidrome()
                     }
                 }
             }
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Timber.e(e, "NavidromeSyncWorker: Sync failed")
             Result.failure(workDataOf(ERROR_MESSAGE to e.message))

@@ -2,6 +2,9 @@ package com.lostf1sh.pixelplayeross.data.network.navidrome
 
 import com.lostf1sh.pixelplayeross.data.navidrome.model.NavidromeAuthMethod
 import com.lostf1sh.pixelplayeross.data.navidrome.model.NavidromeCredentials
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQuality
+import com.lostf1sh.pixelplayeross.data.model.SyncedLine
+import com.lostf1sh.pixelplayeross.utils.LyricsUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -483,6 +486,17 @@ class NavidromeApiService @Inject constructor(
         return urlBuilder.build().toString()
     }
 
+    fun getDownloadUrl(songId: String, quality: NavidromeDownloadQuality): String =
+        buildApiUrl("download", buildMap {
+            put("id", songId)
+            if (quality == NavidromeDownloadQuality.ORIGINAL) {
+                put("format", "raw")
+            } else {
+                put("format", "mp3")
+                put("bitrate", quality.bitrateKbps.toString())
+            }
+        })
+
     /**
      * Build a cover art URL.
      *
@@ -530,15 +544,7 @@ class NavidromeApiService @Inject constructor(
      */
     suspend fun getLyricsBySongId(songId: String): Result<String> {
         return requestAndParse("getLyricsBySongId", mapOf("id" to songId)).map { response ->
-            val lyrics = response.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
-                ?.optJSONObject(0)?.optJSONArray("line")
-
-            if (lyrics != null && lyrics.length() > 0) {
-                (0 until lyrics.length()).mapNotNull { lyrics.optJSONObject(it)?.optString("value") }
-                    .joinToString("\n")
-            } else {
-                ""
-            }
+            parseNavidromeLyrics(response)
         }
     }
 
@@ -664,3 +670,29 @@ private fun md5Hex(input: String): String =
     MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8)).toHexString()
 
 private fun ByteArray.toHexString(): String = joinToString("") { "%02x".format(it) }
+
+internal fun parseNavidromeLyrics(response: JSONObject): String {
+    val tracks = response.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics") ?: return ""
+    var fallback = ""
+    for (index in 0 until tracks.length()) {
+        val track = tracks.optJSONObject(index) ?: continue
+        if (track.optString("kind", "main") != "main") continue
+        val lines = track.optJSONArray("line") ?: continue
+        val rows = (0 until lines.length()).mapNotNull(lines::optJSONObject)
+        if (rows.none { it.optString("value").isNotBlank() }) continue
+        if (fallback.isEmpty()) fallback = rows.joinToString("\n") { it.optString("value") }
+        if (!track.optBoolean("synced")) continue
+
+        val offset = track.optInt("offset", 0)
+        val timed = rows.mapNotNull { row ->
+            val start = row.optLong("start", -1)
+            if (start !in 0L..Int.MAX_VALUE.toLong()) return@mapNotNull null
+            val adjusted = (start - offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            SyncedLine(adjusted, row.optString("value"))
+        }
+        if (timed.size == rows.size && timed.any { it.line.isNotBlank() }) {
+            return LyricsUtils.toEnhancedLrc(timed, includeWordTimings = false)
+        }
+    }
+    return fallback
+}

@@ -84,9 +84,9 @@ class NavidromeDashboardViewModel @Inject constructor(
     private fun observeSyncWorker() {
         viewModelScope.launch {
             workManager.getWorkInfosForUniqueWorkFlow(WORK_NAME_SYNC_ALL).collect { workInfos ->
-                val workInfo = workInfos.firstOrNull() ?: return@collect
+                val workInfo = workInfos.firstOrNull { !it.state.isFinished } ?: workInfos.firstOrNull()
                 
-                when (workInfo.state) {
+                when (workInfo?.state) {
                     WorkInfo.State.RUNNING -> {
                         _isSyncing.value = true
                         val progress = workInfo.progress.getFloat(NavidromeSyncWorker.PROGRESS_VALUE, 0f)
@@ -96,6 +96,7 @@ class NavidromeDashboardViewModel @Inject constructor(
                     WorkInfo.State.SUCCEEDED -> {
                         _isSyncing.value = false
                         _syncProgress.value = null
+                        _syncMessage.value = null
                         _librarySelectionNeedsSync.value = false
                     }
                     WorkInfo.State.FAILED -> {
@@ -106,6 +107,7 @@ class NavidromeDashboardViewModel @Inject constructor(
                     else -> {
                         _isSyncing.value = false
                         _syncProgress.value = null
+                        _syncMessage.value = null
                     }
                 }
             }
