@@ -12,4 +12,8 @@
     <string name="toneshelf_navidrome_download_mp3">MP3\n%1$d kbps</string>
     <string name="toneshelf_navidrome_download_quality_hint">Applies to new Navidrome downloads. MP3 values are bitrate limits.</string>
     <string name="toneshelf_navidrome_download_quality_unavailable">The server did not provide MP3 at the selected quality.</string>
+    <string name="toneshelf_update_verifying">Verifying ToneShelf %1$s…</string>
+    <string name="updates_notification_permission_text">Open ToneShelf to allow it to install the downloaded update.</string>
+    <string name="toneshelf_update_download_size">%1$s / %2$s</string>
+    <string name="toneshelf_update_download_percent">%1$d%%</string>
 </resources>

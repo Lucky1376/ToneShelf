@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -37,12 +38,18 @@ internal object UpdateNotifications {
     }
 
     /** Ongoing notification for the foreground service that keeps a download alive in the background. */
-    fun downloadProgress(context: Context, versionName: String, progress: Float?): Notification {
+    fun downloadProgress(context: Context, status: UpdateStatus.Downloading?): Notification {
         ensureChannel(context)
-        val percent = progress?.let { (it * 100).toInt() }
+        val percent = status?.progress?.let { (it * 100).toInt() }
+        val versionName = status?.release?.versionName.orEmpty()
+        val size = status?.let { updateDownloadSizeText(context, it) }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.monochrome_player)
-            .setContentTitle(context.getString(R.string.updates_status_downloading, versionName))
+            .setContentTitle(
+                if (percent != null) context.getString(R.string.updates_status_downloading_progress, versionName, percent)
+                else context.getString(R.string.updates_status_downloading, versionName)
+            )
+            .setContentText(size)
             .setProgress(100, percent ?: 0, percent == null)
             .setContentIntent(openUpdates(context))
             .setOngoing(true)
@@ -52,9 +59,9 @@ internal object UpdateNotifications {
     }
 
     @SuppressLint("MissingPermission") // Checked in canPost.
-    fun updateDownloadProgress(context: Context, versionName: String, progress: Float?) {
+    fun updateDownloadProgress(context: Context, status: UpdateStatus.Downloading) {
         if (!canPost(context)) return
-        NotificationManagerCompat.from(context).notify(DOWNLOAD_ID, downloadProgress(context, versionName, progress))
+        NotificationManagerCompat.from(context).notify(DOWNLOAD_ID, downloadProgress(context, status))
     }
 
     private fun openUpdates(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -84,6 +91,17 @@ internal object UpdateNotifications {
                 .setContentTitle(context.getString(R.string.updates_notification_confirm_title))
                 .setContentText(context.getString(R.string.updates_notification_confirm_text))
                 .setContentIntent(openPrompt)
+                .build()
+        )
+    }
+
+    fun showInstallPermissionRequired(context: Context) {
+        post(
+            context, CONFIRM_ID,
+            builder(context)
+                .setContentTitle(context.getString(R.string.updates_notification_confirm_title))
+                .setContentText(context.getString(R.string.updates_notification_permission_text))
+                .setContentIntent(openUpdates(context))
                 .build()
         )
     }
@@ -126,4 +144,10 @@ internal object UpdateNotifications {
         )
         return manager
     }
+}
+
+internal fun updateDownloadSizeText(context: Context, status: UpdateStatus.Downloading): String {
+    val received = Formatter.formatShortFileSize(context, status.downloadedBytes)
+    val total = status.totalBytes?.let { Formatter.formatShortFileSize(context, it) }
+    return total?.let { context.getString(R.string.toneshelf_update_download_size, received, it) } ?: received
 }

@@ -54,42 +54,57 @@ class AppReleaseSource @Inject constructor(
 
         fun fdroidPageUrl(packageName: String) = "https://f-droid.org/packages/$packageName/"
 
+        private val TONESHELF_APK = Regex(
+            """^ToneShelf-(?:Android-)?(\d+\.\d+\.\d+(?:-alpha\.\d+)?)(?:-(arm64-v8a|armeabi-v7a|x86_64|x86|universal))?(?:-([1-9]\d*))?\.apk$""",
+            RegexOption.IGNORE_CASE,
+        )
+
         internal fun parseToneShelfRelease(
             releases: JSONArray,
             channel: UpdateChannel,
             supportedAbis: List<String>,
         ): AppRelease? {
-            return (0 until releases.length()).mapNotNull(releases::optJSONObject)
-                .filter { !it.optBoolean("draft") && it.optBoolean("prerelease") == (channel == UpdateChannel.ALPHA) }
-                .mapNotNull { release ->
-                    val tag = release.optString("tag_name")
-                    val name = tag.removePrefix("v")
-                    val version = AlphaVersion.parse(if (channel == UpdateChannel.STABLE) "$name-alpha.0" else name)
-                        ?: return@mapNotNull null
-                    val assets = release.optJSONArray("assets") ?: return@mapNotNull null
-                    val apks = (0 until assets.length()).mapNotNull(assets::optJSONObject)
-                        .filter { asset ->
-                            asset.optString("name").startsWith("ToneShelf-Android-", ignoreCase = true) &&
-                                asset.optString("name").endsWith(".apk", ignoreCase = true) &&
-                                asset.optString("browser_download_url").startsWith("$PROJECT_URL/releases/download/", ignoreCase = true)
-                        }
-                    val asset = supportedAbis.firstNotNullOfOrNull { abi ->
-                        apks.firstOrNull { it.optString("name").endsWith("-$abi.apk", ignoreCase = true) }
-                    } ?: apks.firstOrNull {
-                        val filename = it.optString("name")
-                        filename.endsWith("-universal.apk", ignoreCase = true) ||
-                            filename.equals("ToneShelf-Android-$name.apk", ignoreCase = true)
-                    } ?: return@mapNotNull null
-                    version to AppRelease(
-                        channel = channel,
-                        versionName = name,
-                        versionCode = null,
-                        apkUrl = asset.getString("browser_download_url"),
-                        apkSizeBytes = asset.optLong("size", -1L).takeIf { it > 0 },
-                        pageUrl = "$PROJECT_URL/releases/tag/$tag",
-                    )
+            val candidates = buildList {
+                for (index in 0 until releases.length()) {
+                    val release = releases.optJSONObject(index) ?: continue
+                    if (release.optBoolean("draft") ||
+                        release.optBoolean("prerelease") != (channel == UpdateChannel.ALPHA)
+                    ) continue
+                    val tag = release.optString("tag_name").takeIf(String::isNotBlank) ?: continue
+                    val assets = release.optJSONArray("assets") ?: continue
+                    val devices = supportedAbis + "universal"
+                    for (assetIndex in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(assetIndex) ?: continue
+                        val match = TONESHELF_APK.matchEntire(asset.optString("name")) ?: continue
+                        val url = asset.optString("browser_download_url")
+                        if (!url.startsWith("$PROJECT_URL/releases/download/", ignoreCase = true)) continue
+                        val (name, abi, build) = match.destructured
+                        if (UpdateChannel.ofVersionName(name) != channel) continue
+                        val version = AlphaVersion.parse(if (channel == UpdateChannel.STABLE) "$name-alpha.0" else name)
+                            ?: continue
+                        val rank = devices.indexOf(abi.lowercase().ifEmpty { "universal" })
+                        if (rank == -1) continue
+                        val versionCode = build.takeIf(String::isNotEmpty)?.let { it.toLongOrNull() ?: continue }
+                        add(
+                            Triple(
+                                version,
+                                -rank,
+                                AppRelease(
+                                    channel = channel,
+                                    versionName = name,
+                                    versionCode = versionCode,
+                                    apkUrl = url,
+                                    apkSizeBytes = asset.optLong("size", -1L).takeIf { it > 0 },
+                                    pageUrl = "$PROJECT_URL/releases/tag/$tag",
+                                )
+                            )
+                        )
+                    }
                 }
-                .maxByOrNull { it.first }?.second
+            }
+            return candidates.maxWithOrNull(
+                compareBy({ it.first }, { it.third.versionCode ?: 0L }, { it.second })
+            )?.third
         }
 
         /** F-Droid's suggested build; F-Droid publishes one universal APK per version code. */
