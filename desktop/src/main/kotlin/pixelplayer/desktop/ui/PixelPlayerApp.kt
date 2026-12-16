@@ -429,7 +429,7 @@ internal fun PixelPlayerApp(
                     onDismissRequest = updates::dismissNotice,
                     icon = { PixelIcon(Glyph.Download, null) },
                     title = { Text(tr("Доступна версия {0}", release.version)) },
-                    text = { Text(tr(if (updates.linuxFormat == null) {
+                    text = { Text(tr(if (updates.usesWindowsInstaller) {
                         "Открой обновления, чтобы посмотреть изменения и скачать установщик."
                     } else "Открой обновления, чтобы посмотреть изменения и скачать новую версию.")) },
                     confirmButton = {

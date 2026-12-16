@@ -140,11 +140,12 @@ private fun runPlayer(
     val updateScope = rememberCoroutineScope()
     val updatePreview = remember { if (Platform.isWindows()) loadUpdatePreview() else null }
     val updates = remember(updateScope, updatePreview) {
-        val github = GithubUpdateSource(absoluteProfile.resolve("updates"), linuxPackage)
+        val windowsPortableZip = Platform.isWindows() && System.getProperty("toneshelf.package") == "zip"
+        val github = GithubUpdateSource(absoluteProfile.resolve("updates"), linuxPackage, windowsPortableZip)
         val source = if (updatePreview == null) github else object : UpdateSource by github {
             override suspend fun latest(currentVersion: String) = updatePreview
         }
-        UpdateController(updateScope, source, BuildInfo.version, linuxPackage?.format, absoluteProfile)
+        UpdateController(updateScope, source, BuildInfo.version, linuxPackage?.format, absoluteProfile, windowsPortableZip)
     }
     LaunchedEffect(updates) {
         model.startupReady.first { it }

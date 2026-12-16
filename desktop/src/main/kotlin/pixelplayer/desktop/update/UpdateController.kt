@@ -1,5 +1,6 @@
 package pixelplayer.desktop.update
 
+import com.sun.jna.Platform
 import java.awt.Desktop
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
@@ -19,9 +20,14 @@ internal class UpdateController(
     private val currentVersion: String,
     val linuxFormat: LinuxUpdateFormat? = null,
     val profile: Path? = null,
-    private val openPath: (Path) -> Unit = ::openUpdatePath,
+    windowsPortableZip: Boolean = false,
+    private val openPath: (Path) -> Unit = { path ->
+        if (Platform.isWindows()) Desktop.getDesktop().open(path.toFile()) else openUpdatePath(path)
+    },
     private val launchInstaller: (Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) },
 ) {
+    val portableArchive = windowsPortableZip || linuxFormat == LinuxUpdateFormat.ZIP
+    val usesWindowsInstaller = linuxFormat == null && !windowsPortableZip
     private val status = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state = status.asStateFlow()
     private val startupNotice = MutableStateFlow<UpdateRelease?>(null)
@@ -89,6 +95,7 @@ internal class UpdateController(
     }
 
     fun install(onStarted: (ProcessBuilder?) -> Unit) {
+        if (portableArchive) return
         val (release, file) = verifiedDownload() ?: return
         status.value = UpdateState.Installing(release)
         scope.launch {

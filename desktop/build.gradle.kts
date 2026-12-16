@@ -282,12 +282,12 @@ tasks.register<Zip>("packagePortableZip") {
     into("ToneShelf") {
         from(layout.buildDirectory.dir("compose/binaries/main/app/ToneShelf")) {
             exclude("Uninstall ToneShelf.exe", "app/Uninstall ToneShelf.cfg")
-            if (isLinux) {
-                filesMatching("lib/app/ToneShelf.cfg") {
-                    filter { line: String ->
-                        if (line == "[JavaOptions]") "$line\njava-options=-Dtoneshelf.package=zip" else line
-                    }
+            filesMatching(if (isLinux) "lib/app/ToneShelf.cfg" else "app/ToneShelf.cfg") {
+                filter { line: String ->
+                    if (line == "[JavaOptions]") "$line\njava-options=-Dtoneshelf.package=zip" else line
                 }
+            }
+            if (isLinux) {
                 filesMatching(listOf("bin/**", "lib/runtime/lib/jexec", "lib/runtime/lib/jspawnhelper")) {
                     permissions { unix("rwxr-xr-x") }
                 }
