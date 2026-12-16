@@ -25,12 +25,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,23 +54,18 @@ internal fun PlaybackCapsule(
     state: PlayerState,
     model: PlayerModel,
     stage: Stage,
+    timeline: LyricTimeline,
     onStage: (Stage) -> Unit,
     editTrack: (Track) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val track = state.current
-    val timedLines = rememberTimedLyricRows(state)
-    val timestamps = remember(timedLines) { timedLines.mapNotNull { it.timeMs } }
-    val line = if (timestamps.isEmpty()) null else {
-        val position = model.collectPlaybackPosition(track?.path)
-        val offset = state.lyricsOffsetMs
-        val active by remember(timestamps, position, offset) {
-            derivedStateOf(structuralEqualityPolicy()) { lyricIndex(timestamps, position.value - offset) }
-        }
-        timedLines.getOrNull(active)?.text
-    }
-    val snippet = (line ?: track?.displayTitle() ?: tr("Сейчас играет")) to (line == null)
+    val wordMotion = motion && state.playback.lyricsMotion
+    val position = timeline.position
+    val offset = state.lyricsOffsetMs
+    val line = timeline.active.value?.let(timeline.rows::getOrNull)
+    val snippet = line to (track?.displayTitle() ?: tr("Сейчас играет"))
     val lyricsLabel = tr("Текст песни")
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
     val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
@@ -101,7 +94,9 @@ internal fun PlaybackCapsule(
                     contentAlignment = Alignment.CenterStart,
                     transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
                     label = "Live lyric",
-                ) { (text, showTrackTitle) ->
+                ) { (lyric, title) ->
+                    val text = lyric?.text ?: title
+                    val showTrackTitle = lyric == null
                     if (!showTrackTitle && text.isBlank()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             InstrumentalNotes(state.audio.playing && motion && state.playback.lyricsMotion, 16.dp)
@@ -126,19 +121,21 @@ internal fun PlaybackCapsule(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         PixelIcon(if (showTrackTitle) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
-                        Text(
-                            text,
-                            Modifier.weight(1f).verticalScroll(scroll),
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                lineHeight = lyricLineHeight,
-                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                            ),
-                            onTextLayout = { lineCount = it.lineCount },
+                        val modifier = Modifier.weight(1f).verticalScroll(scroll)
+                        val style = MaterialTheme.typography.labelLarge.copy(
+                            lineHeight = lyricLineHeight,
+                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
                         )
+                        if (lyric != null) {
+                            TimedLyricText(lyric, position, offset, tint, wordMotion, modifier, style) { lineCount = it.lineCount }
+                        } else Text(text, modifier, style = style, onTextLayout = { lineCount = it.lineCount })
                     }
                 }
             }
-            if (track != null && !isJioSaavnStream(track.path) && state.serverTracks.none { it.path == track.path }) {
+            val canEdit = remember(track?.path, state.serverTracks) {
+                track != null && !isJioSaavnStream(track.path) && state.serverTracks.none { it.path == track.path }
+            }
+            if (track != null && canEdit) {
                 ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(36.dp), tint = tint) { editTrack(track) }
             }
             CapsuleToggle(Glyph.Lyrics, lyricsLabel, stage == Stage.Lyrics, enabled = track != null, action = openLyrics)

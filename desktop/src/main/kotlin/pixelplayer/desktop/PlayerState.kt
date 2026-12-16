@@ -2,12 +2,14 @@ package pixelplayer.desktop
 
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioState
+import pixelplayer.desktop.library.DailyMixCatalog
 import pixelplayer.desktop.library.LyricLine
 import pixelplayer.desktop.library.Playlist
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackStats
 import pixelplayer.desktop.library.ListeningDay
 import pixelplayer.desktop.online.MusicBrainzMatch
+import pixelplayer.desktop.online.ServerKind
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.online.OfflineFile
@@ -44,6 +46,7 @@ data class PlayerState(
     val serverTracks: List<Track> = emptyList(),
     val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
+    val serverKind: ServerKind? = null,
     val serverBusy: Boolean = false,
     val serverSyncError: String? = null,
     val serverNeedsLogin: Boolean = false,
@@ -103,6 +106,8 @@ data class PlayerState(
     val dailyMixFromAi: Boolean = false,
 ) {
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
+    internal val navidromeTracks get() = serverTracks.takeIf { serverKind == ServerKind.SUBSONIC }.orEmpty()
+    internal val dailyMixCatalog get() = DailyMixCatalog(tracks, navidromeTracks)
 }
 
 data class ServerPlaylist(

@@ -15,7 +15,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
@@ -61,7 +60,6 @@ import kotlinx.coroutines.launch
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
-import pixelplayer.desktop.online.AiPlaylist
 import pixelplayer.desktop.online.AiConnection
 import pixelplayer.desktop.online.AiProvider
 import pixelplayer.desktop.online.PlaylistPrompt
@@ -314,7 +312,7 @@ internal fun AiOptions(state: PlayerState, model: PlayerModel, modifier: Modifie
 }
 
 @Composable
-private fun AiProviderOptions(
+internal fun AiProviderOptions(
     selected: AiProvider, enabled: Boolean, choices: List<AiProvider> = AiProvider.entries, select: (AiProvider) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -326,56 +324,6 @@ private fun AiProviderOptions(
     }
 }
 
-@Composable
-internal fun AiDailyMixDialog(state: PlayerState, model: PlayerModel, providers: List<AiProvider>, dismiss: () -> Unit) {
-    var provider by remember(providers) {
-        mutableStateOf(state.aiSettings.provider.takeIf { it in providers } ?: providers.first())
-    }
-    var busy by remember { mutableStateOf(false) }
-    var requests by remember { mutableIntStateOf(0) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val settings = state.aiSettings.copy(provider = provider)
-    val trackCount = if (settings.economy) minOf(settings.sampleSize, state.tracks.size) else state.tracks.size
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(tr("Микс дня от ИИ")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiProviderOptions(provider, enabled = !busy, choices = providers) { provider = it }
-                Text(tr("{0} треков → {1}", trackCount, settings.connection.url), style = MaterialTheme.typography.labelLarge)
-                Text(tr("Модель · {0}", settings.connection.model), style = MaterialTheme.typography.bodySmall)
-                if (settings.sendsLyrics) Text(tr("При наличии — до 2400 символов текста на трек из тегов или базы плеера."),
-                    style = MaterialTheme.typography.bodySmall)
-                if (busy) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(tr("Запросов выполнено: {0}", requests), style = MaterialTheme.typography.bodySmall)
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(enabled = !busy && trackCount > 0, onClick = {
-                busy = true
-                requests = 0
-                error = null
-                scope.launch {
-                    try {
-                        model.generateAiDailyMix(provider) { requests = it }
-                        dismiss()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = e.message ?: tr("Не удалось выполнить запрос к ИИ.")
-                    } finally {
-                        busy = false
-                    }
-                }
-            }) { Text(tr("Составить микс")) }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
-    )
-}
 private fun modelDescription(id: String): String? = when (id.trim().lowercase(Locale.ROOT)) {
     "gpt-6.2-sol" -> tr("Рекомендую для большинства подборок · веб-поиск")
     "gpt-6-luna" -> tr("Экономный вариант для простых запросов · веб-поиск")
@@ -421,109 +369,4 @@ private fun AiSlider(label: String, value: Float, range: ClosedFloatingPointRang
     }
     Slider(value, onChange, valueRange = range, steps = steps,
         modifier = Modifier.semantics { contentDescription = label })
-}
-
-
-
-@Composable
-internal fun AiPlaylistDialog(state: PlayerState, model: PlayerModel, dismiss: () -> Unit) {
-    var wish by remember { mutableStateOf("") }
-    var selection by remember { mutableStateOf<AiPlaylist?>(null) }
-    var name by remember { mutableStateOf("") }
-    var requests by remember { mutableStateOf(0) }
-    var working by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val preferences = state.aiSettings
-    var provider by remember {
-        val initial = preferences.provider.takeIf { preferences.connection.configured }
-            ?: AiProvider.entries.firstOrNull { preferences.connections[it]?.configured == true }
-            ?: preferences.provider
-        mutableStateOf(initial)
-    }
-    val settings = preferences.copy(provider = provider)
-    val connection = settings.connection
-    val configured = connection.configured
-    val catalogSize = remember(state.tracks, state.serverTracks) { state.aiCatalog.size }
-    val trackCount = if (settings.economy) minOf(settings.sampleSize, catalogSize) else catalogSize
-    val links = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(tr("Плейлист от ИИ")) },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiProviderOptions(provider, enabled = !working) {
-                    provider = it
-                    selection = null
-                    error = null
-                }
-                if (!configured) {
-                    Text(tr("Укажи адрес, токен и модель в настройках ИИ."))
-                } else {
-                    SettingsCard(tr("Что отправится")) {
-                        Text(tr("{0} треков → {1}", trackCount, connection.url), style = MaterialTheme.typography.labelLarge)
-                        Text(tr("Модель · {0}", connection.model), style = MaterialTheme.typography.bodySmall)
-                        Text(tr("Твой запрос и системный промпт. Для трека — временный ID, название, исполнитель и жанр."),
-                            style = MaterialTheme.typography.bodySmall)
-                        if (settings.extendedMetadata) Text(tr("Дополнительно — альбом, исполнитель альбома, год, композитор, длительность и номера диска и трека."),
-                            style = MaterialTheme.typography.bodySmall)
-                        if (settings.sendsLyrics) Text(tr("При наличии — до 2400 символов текста на трек из тегов или базы плеера."),
-                            style = MaterialTheme.typography.bodySmall)
-                        if (settings.webSearch) Text(tr("Модель может использовать названия и имена исполнителей при веб-поиске."),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                SettingsField(wish, {
-                    wish = it.take(2_000)
-                    selection = null
-                }, tr("Какой плейлист собрать?"), enabled = !working, multiline = true)
-                OutlinedButton(enabled = configured && !working && wish.isNotBlank(), onClick = {
-                    working = true
-                    error = null
-                    requests = 0
-                    selection = null
-                    scope.launch {
-                        try {
-                            val result = model.generateAiPlaylist(provider, wish.trim()) { requests = it }
-                            selection = result
-                            name = result.name
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.message ?: tr("Не удалось выполнить запрос к ИИ.")
-                        } finally {
-                            working = false
-                        }
-                    }
-                }) { Text(tr("Подобрать треки")) }
-                if (working) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(tr("Запросов выполнено: {0}", requests))
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                selection?.let { draft ->
-                    SettingsField(name, { name = it.take(200) }, tr("Название"))
-                    Text(tr("Треков · {0}", draft.tracks.size))
-                    draft.tracks.forEach { Text(listOf(it.title, it.artist).filter(String::isNotBlank).joinToString(" · ")) }
-                    if (draft.sources.isNotEmpty()) {
-                        Text(tr("Источники веб-поиска"), style = MaterialTheme.typography.titleSmall)
-                        draft.sources.forEach { source ->
-                            TextButton(onClick = { runCatching { links.openUri(source) } }) {
-                                Text(source, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(enabled = selection != null && name.isNotBlank() && !working, onClick = {
-                val draft = selection ?: return@Button
-                model.createPlaylist(name.trim(), draft.tracks.map { it.path })
-                dismiss()
-            }) { Text(tr("Сохранить")) }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
-    )
 }

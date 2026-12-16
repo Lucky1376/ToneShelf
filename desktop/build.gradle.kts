@@ -12,7 +12,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "0.5.0"
+val playerVersion = "1.0.0"
 val osName = System.getProperty("os.name")
 val isWindows = osName.startsWith("Windows", ignoreCase = true)
 val isLinux = osName == "Linux"
@@ -66,6 +66,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("net.jthink:jaudiotagger:3.0.1")
+    implementation("org.yaml:snakeyaml:2.4")
     implementation("net.java.dev.jna:jna:5.18.1")
     implementation("org.xerial:sqlite-jdbc:3.54.1.0")
     implementation("me.friwi:jcefmaven:135.0.20")

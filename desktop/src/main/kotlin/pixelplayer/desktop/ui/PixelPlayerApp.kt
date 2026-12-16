@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -100,9 +101,11 @@ internal fun PixelPlayerApp(
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
+    var preparing by remember { mutableStateOf(Platform.isWindows() && !motionEnabled) }
     LaunchedEffect(Unit) {
         // Allow the initial composition and its measured content to reach the window.
         repeat(2) { withFrameNanos { } }
+        preparing = false
         onStartupPrepared()
     }
     var nextRoute by remember { mutableIntStateOf(0) }
@@ -115,6 +118,14 @@ internal fun PixelPlayerApp(
         quality = ArtworkQuality.ORIGINAL,
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
         onLoaded = onInitialArtworkReady.takeIf { fullscreen && !motionEnabled })
+    val upcoming = state.queue.firstOrNull()?.track
+    LaunchedEffect(model, upcoming, state.artworkRevision, showLargeCover, motionEnabled) {
+        if (!motionEnabled || !showLargeCover || upcoming == null || model.vkTrack(upcoming.path) != null ||
+            model.serverDownloadKey(upcoming.path) != null) return@LaunchedEffect
+        // Wait for rapid skips to settle. Don't start a network request for a future song.
+        delay(180)
+        prefetchTrackArtwork(model, upcoming, state.artworkRevision, ArtworkQuality.ORIGINAL, ArtworkSize.HERO)
+    }
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
     var settingsStart by remember { mutableStateOf<SettingsSection?>(null) }
@@ -201,6 +212,9 @@ internal fun PixelPlayerApp(
             return@CompositionLocalProvider
         }
         PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
+        if (preparing) {
+            PreparePlayerEffects(state, model, cover)
+        }
         Surface(
             Modifier.fillMaxSize().onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -268,7 +282,11 @@ internal fun PixelPlayerApp(
                         ContentVisibility(
                             !playerOnly,
                             modifier = Modifier.offset(x = if (wide) (dockedWidth + 20.dp) * side else 0.dp)
-                                .width(pageWidth).fillMaxHeight(),
+                                .width(pageWidth).fillMaxHeight()
+                                // Exercise the same GPU layer used when fading Home behind the expanding player.
+                                .then(if (preparing && state.appearance.animations) Modifier.graphicsLayer {
+                                    alpha = .99f
+                                } else Modifier),
                             enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             AnimatedContent(
