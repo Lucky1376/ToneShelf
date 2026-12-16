@@ -66,7 +66,7 @@ jobs:
 
       - name: Check Android updater
         working-directory: ${{ steps.project.outputs.path }}
-        run: ./gradlew :app:testReleaseUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest'
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest'
 
       - name: Build minified release APKs
         working-directory: ${{ steps.project.outputs.path }}
