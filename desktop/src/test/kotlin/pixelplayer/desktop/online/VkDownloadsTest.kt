@@ -1,6 +1,7 @@
 package pixelplayer.desktop.online
 
 import com.sun.net.httpserver.HttpServer
+import com.sun.jna.Platform
 import kotlinx.coroutines.runBlocking
 import org.bytedeco.ffmpeg.ffmpeg
 import org.bytedeco.javacpp.Loader
@@ -32,9 +33,19 @@ class VkDownloadsTest {
         clearVkPlaybackCache(cache)
         assertTrue(Files.isRegularFile(music))
         assertTrue(Files.notExists(cached))
-        if (!com.sun.jna.Platform.isWindows()) {
-            val redirected = Files.createSymbolicLink(root.resolve("redirected"), cache)
+        val redirected = root.resolve("redirected")
+        if (Platform.isWindows()) {
+            val process = ProcessBuilder("cmd.exe", "/c", "mklink", "/J", redirected.toString(), cache.toString())
+                .redirectErrorStream(true).start()
+            val log = process.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(0, process.waitFor(), log)
+        } else {
+            Files.createSymbolicLink(redirected, cache)
+        }
+        try {
             assertFailsWith<IOException> { clearVkPlaybackCache(redirected) }
+        } finally {
+            Files.delete(redirected)
         }
     }
 
