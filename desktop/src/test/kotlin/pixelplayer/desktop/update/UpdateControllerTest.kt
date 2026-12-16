@@ -118,6 +118,28 @@ class UpdateControllerTest {
     }
 
     @Test
+    fun windowsPortableOpensDownloadedArchiveFolderWithoutLaunchingAnInstaller() = runBlocking {
+        withTimeout(3_000) {
+            val archive = installer.resolveSibling("ToneShelf-0.2.0-windows-x64.zip")
+            val source = object : Source() {
+                override suspend fun download(release: UpdateRelease, onProgress: (Long, Long) -> Unit): Path = archive
+            }
+            val opened = Channel<Path>(Channel.UNLIMITED)
+            val controller = UpdateController(this, source, "0.1.0", windowsPortableZip = true, openPath = {
+                opened.trySend(it).getOrThrow()
+            }) { error("Windows portable archives cannot launch an installer") }
+            controller.check()
+            controller.state.first { it is UpdateState.Available }
+            controller.download()
+            val ready = controller.state.first { it is UpdateState.Ready }
+            controller.install { error("Windows portable updates must leave the app open") }
+            assertEquals(ready, controller.state.value)
+            controller.openFolder()
+            assertEquals(archive.parent, opened.receive())
+        }
+    }
+
+    @Test
     fun appImageLaunchPreservesProfileAndSetsExecutableBeforeClosing() = runBlocking {
         if (!Platform.isLinux()) return@runBlocking
         val directory = Files.createTempDirectory("toneshelf appimage profile '")

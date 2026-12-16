@@ -163,6 +163,7 @@ private fun UpdateCard(
 ) {
     val update = updates.state.collectAsState().value
     val format = updates.linuxFormat
+    val windowsInstaller = updates.usesWindowsInstaller
     val onCheck: () -> Unit = { updates.check() }
     val onInstall: () -> Unit = { updates.install(onInstallerStarted) }
     val linuxAction = when (format) {
@@ -176,26 +177,26 @@ private fun UpdateCard(
         UpdateState.Idle -> StatusCopy(tr("Проверка ещё не выполнялась"), tr("Обновления публикуются в GitHub Releases."), Glyph.Download)
         UpdateState.Checking -> StatusCopy(tr("Проверяем обновления…"), "", Glyph.Search)
         UpdateState.Current -> StatusCopy(
-            tr(if (format == null) "Установлена актуальная версия" else "Совместимых обновлений нет"), "", Glyph.Check,
+            tr(if (windowsInstaller) "Установлена актуальная версия" else "Совместимых обновлений нет"), "", Glyph.Check,
         )
         is UpdateState.Available -> StatusCopy(
             tr("Доступна версия {0}", update.release.version),
             when {
                 update.release.demo -> tr("Демонстрационное обновление")
                 update.release.asset == null -> tr("Файлы релиза доступны на GitHub.")
-                else -> tr(if (format == null) "Размер установщика · {0} МиБ" else "Размер загрузки · {0} МиБ",
+                else -> tr(if (windowsInstaller) "Размер установщика · {0} МиБ" else "Размер загрузки · {0} МиБ",
                     displayMebibytes(update.release.asset.size))
             },
             Glyph.Download,
         )
         is UpdateState.Downloading -> StatusCopy(tr("Скачиваем версию {0}", update.release.version), "", Glyph.Download)
-        is UpdateState.Ready -> if (format == null) {
+        is UpdateState.Ready -> if (windowsInstaller) {
             StatusCopy(tr("Версия {0} готова к установке", update.release.version),
                 tr("Установщик проверен. При запуске установки ToneShelf закроется."), Glyph.Check)
         } else {
-            val detail = when (format) {
-                LinuxUpdateFormat.APP_IMAGE -> tr("Для своего ярлыка используй путь к новому файлу.")
-                LinuxUpdateFormat.ZIP -> tr("Распакуй архив в выбранную папку и запусти ToneShelf.")
+            val detail = when {
+                format == LinuxUpdateFormat.APP_IMAGE -> tr("Для своего ярлыка используй путь к новому файлу.")
+                updates.portableArchive -> tr("Распакуй архив в выбранную папку и запусти ToneShelf.")
                 else -> tr("Подтверди установку в системном установщике или используй команду ниже.")
             }
             StatusCopy(tr("Версия {0} скачана и проверена", update.release.version), detail, Glyph.Check)
@@ -206,10 +207,10 @@ private fun UpdateCard(
         )
         is UpdateState.Failed -> when (update.error) {
             UpdateError.CHECK -> StatusCopy(tr("Не удалось проверить обновления"), tr("Проверь подключение к интернету и попробуй снова."), Glyph.Close)
-            UpdateError.DOWNLOAD -> if (format == null) {
+            UpdateError.DOWNLOAD -> if (windowsInstaller) {
                 StatusCopy(tr("Не удалось скачать установщик"), tr("Попробуй скачать установщик ещё раз."), Glyph.Close)
             } else StatusCopy(tr("Не удалось скачать обновление"), "", Glyph.Close)
-            UpdateError.VERIFY -> if (format == null) {
+            UpdateError.VERIFY -> if (windowsInstaller) {
                 StatusCopy(tr("Не удалось проверить установщик"), tr("Скачай новую копию установщика."), Glyph.Close)
             } else StatusCopy(tr("Не удалось проверить целостность обновления"), "", Glyph.Close)
             UpdateError.INSTALL -> when (format) {
@@ -270,7 +271,7 @@ private fun UpdateCard(
             if (update is UpdateState.Downloading) {
                 DownloadProgress(update.received, update.total)
             }
-            if (format != null && file != null) {
+            if (!windowsInstaller && file != null) {
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(file.toString(), style = MaterialTheme.typography.bodyMedium)
@@ -297,13 +298,13 @@ private fun UpdateCard(
                         TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
                     }
                     is UpdateState.Downloading -> TextButton(onClick = updates::cancelDownload) { Text(tr("Отмена")) }
-                    is UpdateState.Ready -> if (format == null) {
+                    is UpdateState.Ready -> if (windowsInstaller) {
                         AboutAction(tr("Установить обновление"), Glyph.Forward, onInstall)
                     } else if (linuxAction != null) AboutAction(linuxAction, Glyph.Forward, onInstall)
                     is UpdateState.Failed -> when (update.error) {
                         UpdateError.CHECK -> AboutAction(tr("Повторить проверку"), Glyph.Search, onCheck)
                         UpdateError.INSTALL, UpdateError.OPEN_FOLDER -> {
-                            if (format == null) AboutAction(tr("Запустить установщик"), Glyph.Forward, onInstall)
+                            if (windowsInstaller) AboutAction(tr("Запустить установщик"), Glyph.Forward, onInstall)
                             else if (linuxAction != null) AboutAction(linuxAction, Glyph.Forward, onInstall)
                         }
                         UpdateError.DOWNLOAD, UpdateError.VERIFY -> if (release?.asset != null) {
@@ -315,8 +316,8 @@ private fun UpdateCard(
                     }
                     UpdateState.Checking, is UpdateState.Installing -> Unit
                 }
-                if (format != null && file != null) {
-                    if (format == LinuxUpdateFormat.ZIP) AboutAction(tr("Открыть папку"), Glyph.Forward, updates::openFolder)
+                if (!windowsInstaller && file != null) {
+                    if (updates.portableArchive) AboutAction(tr("Открыть папку"), Glyph.Forward, updates::openFolder)
                     else TextButton(onClick = updates::openFolder) { Text(tr("Открыть папку")) }
                     TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
                 }
