@@ -1,4 +1,4 @@
-"""Add the verified desktop downloads to a stable release description."""
+"""Add verified downloads to a stable ToneShelf release description."""
 
 import argparse
 from pathlib import Path
@@ -45,6 +45,7 @@ def main():
     parser.add_argument("version")
     parser.add_argument("changelog", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--android-code", required=True, type=int)
     parser.add_argument("assets", nargs="+")
     args = parser.parse_args()
 
@@ -65,6 +66,14 @@ def main():
                 parser.error(f"Missing release asset {asset}")
             links.append(f"[![{label}]({badges}/{badge})]({downloads}/{asset})")
         rows.append(f"| **{platform}** | {' '.join(links)} |")
+
+    android_links = []
+    for abi in ("arm64-v8a", "armeabi-v7a"):
+        asset = f"ToneShelf-Android-{args.version}-{abi}-{args.android_code}.apk"
+        if asset not in assets:
+            parser.error(f"Missing release asset {asset}")
+        android_links.append(f"[APK · {abi}]({downloads}/{asset})")
+    rows.append(f"| **Android** | {' · '.join(android_links)} |")
 
     source = f"{prefix}-source.tar.gz"
     checksums = "SHA256SUMS"
