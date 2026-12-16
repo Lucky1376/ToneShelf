@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/toneshelf-icon.webp" width="104" alt="Значок ToneShelf для Android">
+  <img src="assets/toneshelf-android-icon.svg" width="104" alt="Значок ToneShelf для Android">
 </p>
 
 # ToneShelf для Android
@@ -28,15 +28,15 @@
 
 ## Где менять код
 
-| Что меняется | Где начать |
-| --- | --- |
-| Экраны, настройки, библиотека | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/) |
-| Плеер, мини-виджет и тексты | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/) |
+| Что меняется                               | Где начать                                                                                                       |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Экраны, настройки, библиотека              | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/)                      |
+| Плеер, мини-виджет и тексты                | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/)                |
 | Сетевые источники и история поиска текстов | [LyricsRepositoryImpl.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/repository/LyricsRepositoryImpl.kt) |
-| Генерация плейлистов и микса | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt) |
-| Резервные копии `.tnpl` и `.pxpl` | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/) |
-| Строки и графика | [app/src/main/res](app/src/main/res/) |
-| Тесты | [Модульные](app/src/test/) · [На устройстве](app/src/androidTest/) |
+| Генерация плейлистов и микса               | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt)                                 |
+| Резервные копии `.tnpl` и `.pxpl`          | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/)                                        |
+| Строки и графика                           | [app/src/main/res](app/src/main/res/)                                                                            |
+| Тесты                                      | [Модульные](app/src/test/) · [На устройстве](app/src/androidTest/)                                               |
 
 В Kotlin-путях сохранено пространство имён `com.lostf1sh.pixelplayeross`. Идентификатор приложения задаётся отдельно в [app/build.gradle.kts](app/build.gradle.kts).
 
