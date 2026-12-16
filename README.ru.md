@@ -16,16 +16,18 @@
 </p>
 <!-- /badges:top -->
 
-<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Открыть релизы</a> · <a href="#downloads">Выбрать платформу</a></p>
+<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Открыть релизы</a> · <a href="#system">Системные требования</a></p>
 
-## Windows и Linux
+## Настольная версия
+
+<p>Скриншоты сделаны в Windows.</p>
 
 <p align="center">
   <a href="docs/toneshelf-preview.webp"><img src="docs/toneshelf-preview.webp" width="405" alt="Windows · главная и плеер" title="Windows · главная и плеер"></a>
-  <a href="docs/toneshelf-linux.webp"><img src="docs/toneshelf-linux.webp" width="405" alt="Linux · главная и медиатека" title="Linux · главная и медиатека"></a>
+  <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="405" alt="Windows · исполнители" title="Windows · исполнители"></a>
 </p>
 
-<p align="center">Windows · главная и плеер　 /　 Linux · медиатека</p>
+<p align="center">Главная и плеер　 /　 Исполнители</p>
 
 <p align="center">
   <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="405" alt="ПК · синхронизированный текст" title="ПК · синхронизированный текст"></a>
@@ -46,28 +48,28 @@
 <p align="center"><img src="docs/toneshelf-android-icon.svg" width="96" alt="Адаптивный значок ToneShelf для Android"></p>
 
 <p align="center">
-  <a href="docs/screenshots/android-home.webp"><img src="docs/screenshots/android-home.webp" width="218" alt="Android · микс дня" title="Android · микс дня"></a>
-  <a href="docs/screenshots/android-player.webp"><img src="docs/screenshots/android-player.webp" width="218" alt="Android · открытый плеер" title="Android · открытый плеер"></a>
-  <a href="docs/screenshots/android-lyrics.webp"><img src="docs/screenshots/android-lyrics.webp" width="218" alt="Android · текст песни" title="Android · текст песни"></a>
+  <a href="docs/screenshots/android-home-ru.webp"><img src="docs/screenshots/android-home-ru.webp" width="218" alt="Android · Микс дня" title="Android · Микс дня"></a>
+  <a href="docs/screenshots/android-player-ru.webp"><img src="docs/screenshots/android-player-ru.webp" width="218" alt="Android · Плеер" title="Android · Плеер"></a>
+  <a href="docs/screenshots/android-lyrics-ru.webp"><img src="docs/screenshots/android-lyrics-ru.webp" width="218" alt="Android · Пословный текст" title="Android · Пословный текст"></a>
 </p>
 
-<p align="center">Микс дня　 /　 Плеер　 /　 Синхронизированный текст</p>
+<p align="center">Микс дня　 /　 Плеер　 /　 Пословный текст</p>
 
 <p align="center">
-  <a href="docs/screenshots/android-ai-playlist.webp"><img src="docs/screenshots/android-ai-playlist.webp" width="218" alt="Android · ИИ-плейлист" title="Android · ИИ-плейлист"></a>
-  <a href="docs/screenshots/android-lyrics-settings.webp"><img src="docs/screenshots/android-lyrics-settings.webp" width="218" alt="Android · настройки текста" title="Android · настройки текста"></a>
-  <a href="docs/screenshots/android-proxy.webp"><img src="docs/screenshots/android-proxy.webp" width="218" alt="Android · альтернативное подключение" title="Android · альтернативное подключение"></a>
+  <a href="docs/screenshots/android-ai-playlist-ru.webp"><img src="docs/screenshots/android-ai-playlist-ru.webp" width="218" alt="Android · ИИ-плейлист" title="Android · ИИ-плейлист"></a>
+  <a href="docs/screenshots/android-lyrics-search-ru.webp"><img src="docs/screenshots/android-lyrics-search-ru.webp" width="218" alt="Android · Поиск текста" title="Android · Поиск текста"></a>
+  <a href="docs/screenshots/android-navidrome-ru.webp"><img src="docs/screenshots/android-navidrome-ru.webp" width="218" alt="Android · Navidrome" title="Android · Navidrome"></a>
 </p>
 
-<p align="center">Плейлист с ИИ　 /　 Настройки текста　 /　 Альтернативное подключение</p>
+<p align="center">ИИ-плейлист　 /　 Поиск текста　 /　 Navidrome</p>
 
 ## Возможности
 
 ### Дизайн и управление
 
-- **Material 3 Expressive.** Цвета меняются вместе с обложкой или следуют системной теме. Настраиваются акцент, светлая и тёмная темы и оформление плеера.
-- **Анимации.** Плавные переходы между экранами и обложками, анимации кнопок, волнистая шкала воспроизведения и живая пословная подсветка.
-- **Несколько видов плеера.** На ПК доступны крупный плеер и компактный режим. На Android мини-плеер разворачивается в полноэкранный, а над обложкой можно включить компактную строку текста.
+- **Material 3 Expressive.** Для тех, кто любит Material Design 3. Цвета могут подстраиваться под обложку альбома или тему системы. Можно выбрать акцент, светлую или тёмную тему и настроить внешний вид плеера.
+- **Анимации.** Плавные переходы между экранами и обложками, анимации кнопок, волнистая шкала воспроизведения и пословная подсветка текста.
+- **Режимы плеера.** На ПК доступны большой и компактный плеер с виджетом текста. На Android мини-плеер разворачивается на весь экран, а над обложкой так же можно включить компактный виджет текста.
 
 ### Воспроизведение и звук
 
@@ -82,36 +84,40 @@
 
 ### Тексты песен
 
-- Читайте встроенные тексты и импортируйте LRC или TTML. Выберите несколько онлайн-источников, например LRCLIB, Better Lyrics или Kugou, и откройте нужное совпадение.
-- Следите за подсветкой строк и слов, если источник передаёт тайминги. Во вступлениях и длинных инструментальных паузах появляются анимированные ноты.
+- Читайте встроенные тексты и импортируйте LRC и TTML. Для онлайн-поиска доступны семь источников, включая LRCLIB и BetterLyrics. Можно включить несколько источников и сохранить подходящий результат.
+- Следите за плавной подсветкой строк и слов, когда у текста есть соответствующие тайминги. Во вступлениях и длинных инструментальных паузах появляются анимированные ноты.
 - Настройте размер, выравнивание, размытие и смещение синхронизации. Сохранённые тексты можно записать в поддерживаемые аудиофайлы.
 
 ### Онлайн-сервисы и загрузки
 
-- **VK Музыка на Windows и Linux.** Подключите аккаунт и слушайте свою музыку из ВКонтакте в ToneShelf.
-- **Navidrome, Subsonic и Jellyfin.** Подключайте свою серверную медиатеку и сохраняйте поддерживаемые треки для офлайн-прослушивания.
-- **JioSaavn и Soulseek.** Ищите музыку из приложения. Результаты JioSaavn можно слушать в очереди и скачивать. Для загрузок можно выбрать папки.
-- **Альтернативное подключение.** Можно выбрать SOCKS5 или HTTP для поддерживаемых запросов. На Android можно отключать это подключение при активном VPN.
+- **VK Музыка.** На Windows и Linux можно подключить аккаунт ВКонтакте, открыть свою медиатеку и плейлисты, искать, слушать и скачивать музыку. В будущем станет доступно и на Android.
+- **Navidrome, Subsonic и Jellyfin.** Подключайте свою серверную медиатеку, синхронизируйте каталог и сохраняйте поддерживаемые треки для офлайн-прослушивания, для загрузок Navidrome можно выбрать опредленное качество треков. Прослушивания Navidrome учитываются в истории и статистике и могут влиять на микс дня.
+- **JioSaavn и Soulseek.** Треки JioSaavn можно слушать из поиска, добавлять в очередь и скачивать. В Soulseek доступны поиск и скачивание. Для входа нужен аккаунт Soulseek. На ПК его можно создать прямо в приложении и выбрать папки загрузки.
+- **Альтернативное подключение.** Если сервис недоступен при обычном подключении, для поддерживаемых запросов можно настроить прокси SOCKS5 или HTTP. На Android ToneShelf можно включить обход прокси-подключения при активном VPN соединении.
 
 ### Настройки и резервные копии
 
-- Настраивайте внешний вид, звук, источники текстов, обложки, папки загрузок и подключённые аккаунты. На Android можно сохранить резервную копию `.tnpl` и импортировать совместимую копию `.pxpl`.
+- Настраивайте внешний вид, звук, источники текстов, обложки, папки загрузок и подключённые аккаунты. На Android можно экспортировать настройки в `.tnpl` и импортировать совместимые архивы `.pxpl` от PixelPlayerOSS или PixelPlayer.
+
+<a name="system"></a>
+
+## Системные требования
+
+| Платформа | Версия системы и архитектура                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Windows   | Windows 10 или 11, x64, от 8 ГБ ОЗУ.                                                                                        |
+| Linux     | x86-64 (`amd64`) или ARM64 (`arm64`). В процессе выпуска предусмотрены проверки на Debian 12, Ubuntu 24.04 LTS и Fedora 44. |
+| Android   | Android 11 (API 30) или новее. Для установки нужен APK под архитектуру устройства (`arm64-v8a` или `armeabi-v7a`).          |
 
 <a name="downloads"></a>
 
-## Как выбрать сборку
+## Установка
 
-| Платформа | Что выбрать |
-| --- | --- |
-| Windows | Для x64 выберите установщик или переносимый ZIP. |
-| Linux | Выберите amd64 или arm64 и подходящий формат DEB, RPM, AppImage или ZIP. |
-| Android | Android 11 и новее. Для современных телефонов обычно подходит APK arm64-v8a. Версия в предрелизной разработке. |
-
-Пакеты и контрольные суммы указаны на странице каждого опубликованного релиза. [Релизы ToneShelf](https://github.com/Lucky1376/ToneShelf/releases)
+Скачать нужную версию под свою систему можно на странице релизов. Там же указаны контрольные суммы файлов. [Скачать ToneShelf](https://github.com/Lucky1376/ToneShelf/releases)
 
 ## Авторы, лицензия и исходники
 
-**rizza** ведёт Windows и Android. **velarance** ведёт Linux. В основе проекта PixelPlayerOSS, который поддерживает lostf1sh. Оригинальный знак PixelPlayerOSS разработал Aureal. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
+авторы: **rizza** (Windows и Android), **velarance** (Linux). Android-версия ToneShelf — форк PixelPlayerOSS, который поддерживает lostf1sh. Windows- и Linux-версии ToneShelf написаны с нуля по мотивам PixelPlayerOSS. Aureal разработал оригинальный знак PixelPlayerOSS. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
 
 ToneShelf распространяется по GPL-3.0-or-later. [Лицензия](LICENSE) · [Документация источников](docs/sources.md)
 

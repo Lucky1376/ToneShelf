@@ -16,16 +16,18 @@
 </p>
 <!-- /badges:top -->
 
-<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Browse releases</a> · <a href="#downloads">Choose a platform</a></p>
+<p align="center"><a href="https://github.com/Lucky1376/ToneShelf/releases">Browse releases</a> · <a href="#system">System requirements</a></p>
 
-## Windows and Linux
+## Desktop
+
+<p>Screenshots were taken on Windows.</p>
 
 <p align="center">
   <a href="docs/toneshelf-preview.webp"><img src="docs/toneshelf-preview.webp" width="405" alt="Windows · home and player" title="Windows · home and player"></a>
-  <a href="docs/toneshelf-linux.webp"><img src="docs/toneshelf-linux.webp" width="405" alt="Linux · home and library" title="Linux · home and library"></a>
+  <a href="docs/toneshelf-artists.webp"><img src="docs/toneshelf-artists.webp" width="405" alt="Windows · artists" title="Windows · artists"></a>
 </p>
 
-<p align="center">Windows · home and player　 /　 Linux · library</p>
+<p align="center">Home and player　 /　 Artists</p>
 
 <p align="center">
   <a href="docs/toneshelf-lyrics.webp"><img src="docs/toneshelf-lyrics.webp" width="405" alt="Desktop · synchronized lyrics" title="Desktop · synchronized lyrics"></a>
@@ -46,28 +48,28 @@
 <p align="center"><img src="docs/toneshelf-android-icon.svg" width="96" alt="ToneShelf adaptive Android icon"></p>
 
 <p align="center">
-  <a href="docs/screenshots/android-home.webp"><img src="docs/screenshots/android-home.webp" width="218" alt="Android · Daily Mix" title="Android · Daily Mix"></a>
-  <a href="docs/screenshots/android-player.webp"><img src="docs/screenshots/android-player.webp" width="218" alt="Android · full player" title="Android · full player"></a>
-  <a href="docs/screenshots/android-lyrics.webp"><img src="docs/screenshots/android-lyrics.webp" width="218" alt="Android · lyrics" title="Android · lyrics"></a>
+  <a href="docs/screenshots/android-home-en.webp"><img src="docs/screenshots/android-home-en.webp" width="218" alt="Android · Daily Mix" title="Android · Daily Mix"></a>
+  <a href="docs/screenshots/android-player-en.webp"><img src="docs/screenshots/android-player-en.webp" width="218" alt="Android · Player" title="Android · Player"></a>
+  <a href="docs/screenshots/android-lyrics-en.webp"><img src="docs/screenshots/android-lyrics-en.webp" width="218" alt="Android · Word-by-word lyrics" title="Android · Word-by-word lyrics"></a>
 </p>
 
-<p align="center">Daily Mix　 /　 Player　 /　 Synchronized lyrics</p>
+<p align="center">Daily Mix　 /　 Player　 /　 Word-by-word lyrics</p>
 
 <p align="center">
-  <a href="docs/screenshots/android-ai-playlist.webp"><img src="docs/screenshots/android-ai-playlist.webp" width="218" alt="Android · AI playlist" title="Android · AI playlist"></a>
-  <a href="docs/screenshots/android-lyrics-settings.webp"><img src="docs/screenshots/android-lyrics-settings.webp" width="218" alt="Android · lyrics settings" title="Android · lyrics settings"></a>
-  <a href="docs/screenshots/android-proxy.webp"><img src="docs/screenshots/android-proxy.webp" width="218" alt="Android · alternative connection" title="Android · alternative connection"></a>
+  <a href="docs/screenshots/android-ai-playlist-en.webp"><img src="docs/screenshots/android-ai-playlist-en.webp" width="218" alt="Android · AI playlist" title="Android · AI playlist"></a>
+  <a href="docs/screenshots/android-lyrics-search-en.webp"><img src="docs/screenshots/android-lyrics-search-en.webp" width="218" alt="Android · Lyrics search" title="Android · Lyrics search"></a>
+  <a href="docs/screenshots/android-navidrome-en.webp"><img src="docs/screenshots/android-navidrome-en.webp" width="218" alt="Android · Navidrome" title="Android · Navidrome"></a>
 </p>
 
-<p align="center">AI playlist　 /　 Lyrics settings　 /　 Alternative connection</p>
+<p align="center">AI playlist　 /　 Lyrics search　 /　 Navidrome</p>
 
 ## Features
 
 ### Design and controls
 
-- **Material 3 Expressive.** Colors follow the album art or your system theme. Customize the accent, light and dark themes, and player appearance.
-- **Motion.** Animated screen and artwork transitions, responsive controls, a wavy progress bar and word-by-word highlighting.
-- **Player layouts.** Desktop offers large and compact player views. On Android the mini-player expands to a full-screen view with an optional lyrics panel above the artwork.
+- **Material 3 Expressive.** For fans of Material Design 3. Colors can follow album artwork or the system theme. Customize the accent, light and dark themes, and player appearance.
+- **Motion.** Animated screen and artwork transitions, responsive controls, a wavy progress bar, and word-by-word highlighting.
+- **Player layouts.** The desktop app has large and compact player views with a lyrics widget. On Android, the mini-player expands to full screen, and you can also enable a compact lyrics widget above the artwork.
 
 ### Playback and audio
 
@@ -82,36 +84,40 @@
 
 ### Lyrics
 
-- Read embedded lyrics or import LRC and TTML. Select multiple online sources such as LRCLIB, Better Lyrics or Kugou and pick the right match.
-- Follow line and word highlighting when timestamps are available. Animated notes mark intros and long instrumental breaks.
-- Adjust text size, alignment, blur and sync offset. Write saved lyrics into supported audio files.
+- Read embedded lyrics and import LRC and TTML. Choose from seven online sources, including LRCLIB and BetterLyrics. You can enable multiple sources and save the match you want.
+- Follow smooth line or word highlighting when the corresponding timestamps are available. Animated notes mark intros and long instrumental breaks.
+- Adjust text size, alignment, blur, and sync offset. Write saved lyrics into supported audio files.
 
 ### Online services and downloads
 
-- **VK Music on Windows and Linux.** Connect your account and listen to your music from VK in ToneShelf.
-- **Navidrome, Subsonic and Jellyfin.** Connect your own music server and save supported tracks for offline playback.
-- **JioSaavn and Soulseek.** Search from the app. Queue and download JioSaavn tracks and choose where downloads go.
-- **Alternative connection.** Choose SOCKS5 or HTTP for supported requests. On Android, you can bypass the alternative connection while a VPN is active.
+- **VK Music.** On Windows and Linux, connect your VK account to browse your library and playlists, search, play, and download music. It will also be available on Android in the future.
+- **Navidrome, Subsonic, and Jellyfin.** Connect your music server, sync its catalog, and save supported tracks for offline playback. You can choose the audio quality for Navidrome downloads. Navidrome plays count toward listening history and stats and can influence Daily Mix.
+- **JioSaavn and Soulseek.** Play JioSaavn tracks from search, add them to the queue, or download them. Soulseek supports search and downloads and requires an account. On desktop you can create a Soulseek account in the app and choose download folders.
+- **Alternative connection.** If a service is unavailable through your usual connection, configure a SOCKS5 or HTTP proxy for supported requests. On Android, you can configure ToneShelf to bypass the proxy while a VPN is active.
 
 ### Settings and backups
 
-- Customize appearance, audio, lyrics sources, art, download folders and connected accounts. Android supports `.tnpl` backups and can import compatible `.pxpl` backups.
+- Customize appearance, audio, lyrics sources, art, download folders, and connected accounts. On Android, you can export settings as `.tnpl` and import compatible `.pxpl` archives from PixelPlayerOSS or PixelPlayer.
+
+<a name="system"></a>
+
+## System requirements
+
+| Platform | OS version and architecture |
+| --- | --- |
+| Windows | Windows 10 or 11, x64, with at least 8 GB of RAM. |
+| Linux | x86-64 (`amd64`) or ARM64 (`arm64`). The release workflow includes checks on Debian 12, Ubuntu 24.04 LTS, and Fedora 44. |
+| Android | Android 11 (API 30) or later. Choose the APK for your device architecture (`arm64-v8a` or `armeabi-v7a`). |
 
 <a name="downloads"></a>
 
-## Choose a build
+## Installation
 
-| Platform | Which file to use |
-| --- | --- |
-| Windows | Use the x64 installer or portable ZIP. |
-| Linux | Choose amd64 or arm64, then DEB, RPM, AppImage or ZIP. |
-| Android | Android 11 or later. Most current phones use the arm64-v8a APK. Android is in prerelease development. |
+Download the version for your system from the releases page. The page also lists file checksums. [Download ToneShelf](https://github.com/Lucky1376/ToneShelf/releases)
 
-Packages and checksums are listed on each published release page. [ToneShelf releases](https://github.com/Lucky1376/ToneShelf/releases)
+## Credits, license, and source
 
-## Credits, license and source
-
-**rizza** maintains Windows and Android. **velarance** maintains Linux. ToneShelf is based on PixelPlayerOSS, maintained by lostf1sh. Aureal designed the original PixelPlayerOSS mark. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
+The authors are **rizza** (Windows and Android) and **velarance** (Linux). ToneShelf for Android is a fork of PixelPlayerOSS, maintained by lostf1sh. The Windows and Linux versions of ToneShelf were written from scratch, inspired by PixelPlayerOSS. Aureal designed the original PixelPlayerOSS mark. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
 
 ToneShelf is distributed under GPL-3.0-or-later. [License](LICENSE) · [Source documentation](docs/sources.md)
 
