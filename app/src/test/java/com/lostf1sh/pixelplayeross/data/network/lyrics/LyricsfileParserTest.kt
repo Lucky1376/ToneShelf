@@ -7,6 +7,20 @@ import org.junit.jupiter.api.Test
 class LyricsfileParserTest {
 
     @Test
+    fun populatedSyncedFieldsOnlyCountWhenThePlayerCanParseTimestamps() {
+        val response = com.google.gson.Gson().fromJson(
+            """{"id":7,"name":"Track","artistName":"Artist","albumName":"Album","duration":180,"syncedLyrics":"text without timestamps","lyricsfile":"invalid","plainLyrics":"plain"}""",
+            LrcLibResponse::class.java,
+        )
+        org.junit.Assert.assertFalse(response.hasSyncedContent)
+        org.junit.Assert.assertEquals("plain", response.preferredLyricsContent())
+        val synced = response.copy(syncedLyrics = "[00:01.50]First\n[00:02.30]Second")
+        org.junit.Assert.assertTrue(synced.hasSyncedContent)
+        org.junit.Assert.assertEquals(synced.syncedLyrics, synced.preferredLyricsContent())
+    }
+
+
+    @Test
     fun `word synced lyricsfile becomes enhanced lrc without losing text`() {
         val lyricsfile = """
             version: '1.0'

@@ -14,6 +14,8 @@ import com.lostf1sh.pixelplayeross.data.database.MusicDao
 import com.lostf1sh.pixelplayeross.data.model.Lyrics
 import com.lostf1sh.pixelplayeross.data.model.SyncedLine
 import com.lostf1sh.pixelplayeross.data.model.LyricsSourcePreference
+import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
+import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeSongUri
 import com.lostf1sh.pixelplayeross.data.model.Song
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibApiService
 import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibResponse
@@ -143,7 +145,8 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lrcLibApiService: LrcLibApiService,
     private val lyricsDao: com.lostf1sh.pixelplayeross.data.database.LyricsDao,
     private val okHttpClient: OkHttpClient,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val navidromeRepository: NavidromeRepository? = null,
 ) : LyricsRepository {
     private val onlineProviders by lazy { OnlineLyricsProviders(okHttpClient) }
 
@@ -391,7 +394,13 @@ class LyricsRepositoryImpl @Inject constructor(
         }
 
         val remoteLyricsEnabled = isExternalLyricsEnabled()
-        val fetchFromApi: Pair<String, suspend () -> Lyrics?> = "API" to { fetchLyricsFromAPI(song) }
+        val fetchFromApi: Pair<String, suspend () -> Lyrics?> = "API" to {
+            val serverLyrics = NavidromeSongUri.parseId(song.contentUriString)?.let { id ->
+                navidromeRepository?.getLyrics(id)?.getOrNull()?.let(LyricsUtils::parseLyrics)
+            }
+            if (!serverLyrics?.synced.isNullOrEmpty()) serverLyrics
+            else fetchLyricsFromAPI(song) ?: serverLyrics
+        }
         val fetchFromEmbedded: Pair<String, suspend () -> Lyrics?> = "Embedded" to { loadEmbeddedLyricsFromMetadata(song) }
         val fetchFromLocal: Pair<String, suspend () -> Lyrics?> = "Local" to { findLocalLyricsFile(song) }
 
@@ -1726,7 +1735,9 @@ data class LyricsSearchResult(
     val lyrics: Lyrics,
     val rawLyrics: String,
     val provider: LyricsProvider = LyricsProvider.LRCLIB,
-)
+) {
+    val hasSyncedLyrics: Boolean get() = !lyrics.synced.isNullOrEmpty()
+}
 
 data class NoLyricsFoundException(val query: String? = null) : Exception()
 

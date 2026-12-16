@@ -305,7 +305,7 @@ fun FullPlayerContent(
         queueGestureBottomExclusion.toPx()
     }
 
-    var showFetchLyricsDialog by rememberSaveable { mutableStateOf(false) }
+    var showFetchLyricsDialog by rememberSaveable(song?.id) { mutableStateOf(false) }
     var totalDrag by remember { mutableStateOf(0f) }
 
     val context = LocalContext.current
@@ -1002,6 +1002,10 @@ fun FullPlayerContent(
                                         onExpand = { showLyricsSheet = true },
                                         onClose = { foldableRightPane = null },
                                         onSearchLyrics = { showFetchLyricsDialog = true },
+                                        onFindSyncedLyrics = {
+                                            playerViewModel.findSyncedLyricsForCurrentSong()
+                                            showFetchLyricsDialog = true
+                                        },
                                         onImportLyrics = { importLyrics(defaultWrite) },
                                         onClearTrackLyrics = playerViewModel::clearTrackLyrics,
                                         onResetLyrics = { playerViewModel.resetLyricsForCurrentSong() },
@@ -1065,6 +1069,7 @@ fun FullPlayerContent(
             },
             defaultWrite = defaultWrite,
             onSearchLyrics = playerViewModel::fetchLyricsForCurrentSong,
+            onFindSyncedLyrics = playerViewModel::findSyncedLyricsForCurrentSong,
             onPickResult = playerViewModel::acceptLyricsSearchResultForCurrentSong,
             onManualSearch = { title, artist -> playerViewModel.searchLyricsManually(title, artist) },
             onImportLyrics = importLyrics,

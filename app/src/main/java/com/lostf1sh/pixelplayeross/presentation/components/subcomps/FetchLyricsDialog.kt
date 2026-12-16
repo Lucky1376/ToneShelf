@@ -24,13 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -79,8 +80,14 @@ fun FetchLyricsDialog(
     val local = (currentSong?.id?.toLongOrNull() ?: -1L) > 0L
     var writeToFile by rememberSaveable(currentSong?.id, defaultWrite) { mutableStateOf(local && defaultWrite) }
 
+    var editingSearch by rememberSaveable(currentSong?.id) { mutableStateOf(false) }
+    var searchTitle by rememberSaveable(currentSong?.id) { mutableStateOf(currentSong?.title.orEmpty()) }
+    var searchArtist by rememberSaveable(currentSong?.id) {
+        mutableStateOf(currentSong?.displayArtist?.takeUnless { it.equals("<unknown>", ignoreCase = true) }.orEmpty())
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (editingSearch) editingSearch = false else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -95,7 +102,19 @@ fun FetchLyricsDialog(
                 modifier = Modifier.padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                when (uiState) {
+                if (editingSearch) {
+                    LyricsSearchForm(
+                        title = searchTitle,
+                        artist = searchArtist,
+                        onTitleChange = { searchTitle = it },
+                        onArtistChange = { searchArtist = it },
+                        onSearch = {
+                            editingSearch = false
+                            onManualSearch(searchTitle.trim(), searchArtist.trim().takeIf(String::isNotBlank))
+                        },
+                        onBack = { editingSearch = false },
+                    )
+                } else when (uiState) {
                     is LyricsSearchUiState.Success -> Unit
                     LyricsSearchUiState.Idle -> {
                         Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -118,18 +137,18 @@ fun FetchLyricsDialog(
                         PickResultContent(
                             matches = uiState as? LyricsSearchUiState.PickResult,
                             onPickResult = { onPickResult(it, writeToFile) },
+                            onEditSearch = { editingSearch = true },
                             onCancel = onDismiss
                         )
                     }
                     is LyricsSearchUiState.NotFound -> {
-                        NotFoundContent(
-                            message = uiState.message,
-                            initialTitle = currentSong?.title.orEmpty(),
-                            initialArtist = currentSong?.displayArtist,
-                            onManualSearch = { title, artist ->
-                                onManualSearch(title, artist)
-                            },
-                            onCancel = onDismiss
+                        NoLyricsMatches(
+                            title = stringResource(
+                                if (uiState.syncedOnly) R.string.toneshelf_synced_lyrics_not_found
+                                else R.string.lyrics_not_found
+                            ),
+                            onEditSearch = { editingSearch = true },
+                            onCancel = onDismiss,
                         )
                     }
                     is LyricsSearchUiState.Error -> {
@@ -273,6 +292,7 @@ private fun IdleContent(
 private fun PickResultContent(
     matches: LyricsSearchUiState.PickResult?,
     onPickResult: (LyricsSearchResult) -> Unit,
+    onEditSearch: () -> Unit,
     onCancel: () -> Unit
 ) {
     val results = matches?.results.orEmpty()
@@ -302,7 +322,9 @@ private fun PickResultContent(
 
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (matches != null) {
+            EditLyricsSearchButton(onEditSearch)
+        }
 
         TextButton(
             onClick = onCancel,
@@ -319,7 +341,7 @@ private fun ResultItemCard(
     result: LyricsSearchResult,
     onClick: () -> Unit
 ) {
-    val hasSyncedLyrics = result.record.hasSyncedContent
+    val hasSyncedLyrics = result.hasSyncedLyrics
     val hasWordTiming = result.lyrics.synced?.any { !it.words.isNullOrEmpty() } == true
     
     Surface(
@@ -404,122 +426,87 @@ private fun ResultItemCard(
 }
 
 @Composable
-fun NotFoundContent(
-    initialTitle: String,
-    initialArtist: String?,
-    message: String,
-    onManualSearch: (String, String?) -> Unit,
-    onCancel: () -> Unit
-) {
-    val normalizedArtist = rememberSaveable(initialArtist) {
-        initialArtist
-            ?.takeIf { it.isNotBlank() }
-            ?.takeUnless { it.equals("<unknown>", ignoreCase = true) }
-            .orEmpty()
-    }
-
-    var title by rememberSaveable { mutableStateOf(initialTitle) }
-    var artist by rememberSaveable { mutableStateOf(normalizedArtist) }
-
-    Box(
-        modifier = Modifier
-            .size(72.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.SearchOff,
-            contentDescription = null,
-            modifier = Modifier.size(36.dp),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-    }
-
-    Spacer(Modifier.height(16.dp))
-
-    Text(
-        text = stringResource(R.string.lyrics_not_found),
-        style = MaterialTheme.typography.headlineSmall
-    )
-
-    Spacer(Modifier.height(12.dp))
-
-    Text(
-        text = stringResource(R.string.lyrics_custom_search_hint),
-        style = MaterialTheme.typography.bodyMedium,
-        textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-
-    Spacer(Modifier.height(16.dp))
-
+private fun NoLyricsMatches(title: String, onEditSearch: () -> Unit, onCancel: () -> Unit) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SearchOff,
+                contentDescription = null,
+                modifier = Modifier.padding(12.dp).size(28.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        EditLyricsSearchButton(onEditSearch)
+        TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+    }
+}
+
+@Composable
+private fun EditLyricsSearchButton(onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.toneshelf_edit_lyrics_search), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun LyricsSearchForm(
+    title: String,
+    artist: String,
+    onTitleChange: (String) -> Unit,
+    onArtistChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = stringResource(R.string.song_field_title),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge
+            text = stringResource(R.string.toneshelf_lyrics_search_parameters),
+            style = MaterialTheme.typography.headlineSmall,
         )
         OutlinedTextField(
             value = title,
-            onValueChange = { title = it },
-            placeholder = { Text(stringResource(R.string.song_field_title)) },
+            onValueChange = onTitleChange,
+            label = { Text(stringResource(R.string.song_field_title)) },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-    }
-
-    Spacer(Modifier.height(8.dp))
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.song_field_artist_optional),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge
+            shape = RoundedCornerShape(16.dp),
+            singleLine = true,
         )
         OutlinedTextField(
             value = artist,
-            onValueChange = { artist = it },
-            placeholder = { Text(stringResource(R.string.song_field_artist_optional)) },
+            onValueChange = onArtistChange,
+            label = { Text(stringResource(R.string.song_field_artist_optional)) },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true
+            shape = RoundedCornerShape(16.dp),
+            singleLine = true,
         )
-    }
-
-    Spacer(Modifier.height(24.dp))
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
         Button(
-            onClick = {
-                onManualSearch(
-                    title,
-                    artist.takeIf { it.isNotBlank() }
-                )
-            },
+            onClick = onSearch,
             enabled = title.isNotBlank(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(18.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = RoundedCornerShape(18.dp),
         ) {
-            Icon(Icons.Rounded.Search, null)
+            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.search))
         }
-
-        TextButton(
-            onClick = onCancel,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(stringResource(R.string.auth_cd_back))
         }
     }
 }

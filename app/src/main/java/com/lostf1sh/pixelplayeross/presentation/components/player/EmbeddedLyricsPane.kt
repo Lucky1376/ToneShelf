@@ -147,6 +147,7 @@ fun EmbeddedLyricsPane(
     onExpand: () -> Unit,
     onClose: () -> Unit,
     onSearchLyrics: (() -> Unit)? = null,
+    onFindSyncedLyrics: (() -> Unit)? = null,
     onImportLyrics: (() -> Unit)? = null,
     onResetLyrics: (() -> Unit)? = null,
     onClearTrackLyrics: (() -> Unit)? = null,
@@ -406,7 +407,18 @@ fun EmbeddedLyricsPane(
                     }
 
                     // Center: Mode switcher (Synced vs Static) - Material 3 Expressive connected toggle buttons
-                    if (hasSyncedLyrics && hasPlainLyrics) {
+                    if (hasPlainLyrics && !hasSyncedLyrics && onFindSyncedLyrics != null) {
+                        FilledTonalButton(
+                            onClick = onFindSyncedLyrics,
+                            modifier = Modifier.weight(1f, fill = false).padding(horizontal = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.toneshelf_find_synced_lyrics),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else if (hasSyncedLyrics && hasPlainLyrics) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                             verticalAlignment = Alignment.CenterVertically
@@ -506,6 +518,10 @@ fun EmbeddedLyricsPane(
                             )
                         }
                     }
+                }
+
+                if (hasPlainLyrics && !hasSyncedLyrics && onFindSyncedLyrics != null) {
+                    Spacer(Modifier.height(12.dp))
                 }
 
                 // Lyrics Sync Controls (shown when toggled from settings)
