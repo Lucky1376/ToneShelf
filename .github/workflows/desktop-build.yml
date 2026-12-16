@@ -209,6 +209,19 @@ jobs:
         if: needs.version.outputs.packages == 'true'
         shell: pwsh
         run: .\gradlew.bat -p desktop "-PwixToolsetDir=$env:WIX_DIR" packagePortableZip packageExe packageMsi
+      - name: Check Windows portable update format
+        if: needs.version.outputs.packages == 'true'
+        shell: pwsh
+        run: |
+          $archive = "desktop/build/compose/binaries/main/portable/ToneShelf-$env:VERSION-windows-x64.zip"
+          $config = tar.exe -xOf $archive ToneShelf/app/ToneShelf.cfg
+          if ($LASTEXITCODE -ne 0 -or $config -notcontains 'java-options=-Dtoneshelf.package=zip') {
+            throw 'The Windows portable ZIP must advertise its update format'
+          }
+          $installedConfig = Get-Content desktop/build/compose/binaries/main/app/ToneShelf/app/ToneShelf.cfg
+          if ($installedConfig -contains 'java-options=-Dtoneshelf.package=zip') {
+            throw 'Windows installers must use the installed application update format'
+          }
       - uses: actions/upload-artifact@v6
         if: needs.version.outputs.packages == 'true'
         with:
