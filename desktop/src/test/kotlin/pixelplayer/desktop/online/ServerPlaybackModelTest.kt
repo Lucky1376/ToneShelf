@@ -18,6 +18,10 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.audio.AudioOutputProvider
+import pixelplayer.desktop.audio.PCM_FRAME_BYTES
+import pixelplayer.desktop.audio.PCM_RATE
+import pixelplayer.desktop.audio.PcmOutput
 import pixelplayer.desktop.i18n.tr
 import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
@@ -61,7 +65,7 @@ class ServerPlaybackModelTest {
         server.start()
         try {
             withContext(Dispatchers.Swing) {
-                PlayerModel(profile).use { model ->
+                PlayerModel(profile, initialInput = null, outputProvider = TestAudioOutput).use { model ->
                     withTimeout(12_000) { model.startupReady.first { it } }
                     model.connectServer(ServerKind.SUBSONIC, "http://127.0.0.1:${server.address.port}", "listener", "fixture-password")
                     val connected = withTimeout(12_000) {
@@ -185,5 +189,23 @@ class ServerPlaybackModelTest {
         responseHeaders.set("Content-Type", "application/json")
         sendResponseHeaders(200, bytes.size.toLong())
         responseBody.write(bytes)
+    }
+
+    private object TestAudioOutput : AudioOutputProvider {
+        override fun inventory() = null
+
+        override fun open(id: String?) = object : PcmOutput {
+            override var playedFrames = 0L
+
+            override fun start() = Unit
+            override fun pause() = Unit
+            override fun close() = Unit
+
+            override fun write(buffer: ByteArray, count: Int) {
+                val frames = count / PCM_FRAME_BYTES
+                Thread.sleep(frames * 1000L / PCM_RATE)
+                playedFrames += frames
+            }
+        }
     }
 }

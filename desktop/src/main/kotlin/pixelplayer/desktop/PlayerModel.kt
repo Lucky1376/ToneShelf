@@ -42,8 +42,10 @@ import kotlinx.serialization.json.Json
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioEngine
 import pixelplayer.desktop.audio.AudioEvent
+import pixelplayer.desktop.audio.AudioOutputProvider
 import pixelplayer.desktop.audio.AudioState
 import pixelplayer.desktop.audio.FfmpegDecoder
+import pixelplayer.desktop.audio.SystemAudioOutputs
 import pixelplayer.desktop.audio.isNetworkAudio
 import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.library.LyricsLocation
@@ -143,7 +145,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val SERVER_TRACK_PREFIX = "pixelplayer:server-track:"
 
-class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoCloseable {
+class PlayerModel internal constructor(
+    private val dataDir: Path,
+    initialInput: Path?,
+    outputProvider: AudioOutputProvider,
+) : AutoCloseable {
+    constructor(dataDir: Path, initialInput: Path? = null) : this(dataDir, initialInput, SystemAudioOutputs)
+
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + Dispatchers.Swing)
     private val disk = Dispatchers.IO.limitedParallelism(1)
@@ -230,7 +238,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             isYandexTrack(source) -> yandexBuffer.file(source)?.toString() ?: yandexMusic.playbackUrl(source)
             else -> source
         }
-    })
+    }, outputProvider)
     val audioOutputs = engine.audioOutputs
     private val queue = PlaybackQueue<String>()
     private val mutable = MutableStateFlow(PlayerState())
