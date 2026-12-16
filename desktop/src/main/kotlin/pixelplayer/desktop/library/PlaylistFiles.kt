@@ -39,10 +39,11 @@ internal fun resolvePlaylistEntry(directory: Path, entry: String): Path? {
     }.getOrNull()
 }
 
-internal fun writePlaylistFile(file: Path, tracks: List<Track>) {
+internal fun writePlaylistFile(file: Path, tracks: List<Track>): Int {
     val target = file.toAbsolutePath().normalize()
     val parent = target.parent
     val temp = Files.createTempFile(parent, ".pixelplayer-", ".m3u8")
+    var written = 0
     try {
         Files.newBufferedWriter(temp, Charsets.UTF_8).use { writer ->
             writer.appendLine("#EXTM3U")
@@ -55,10 +56,12 @@ internal fun writePlaylistFile(file: Path, tracks: List<Track>) {
                 if ('\n' in entry || '\r' in entry) continue
                 writer.appendLine("#EXTINF:${track.durationMs / 1_000L},$display")
                 writer.appendLine(entry)
+                written++
             }
         }
         Files.move(temp, target, ATOMIC_MOVE, REPLACE_EXISTING)
     } finally {
         Files.deleteIfExists(temp)
     }
+    return written
 }

@@ -36,7 +36,8 @@ object MusicBrainz {
     internal fun lookup(title: String, artist: String, album: String, durationMs: Long, base: URI): List<MusicBrainzMatch> =
         MusicBrainzClient(base).lookup(title, artist, album, durationMs)
 
-    internal fun artistWikidataId(name: String, mbid: String?): String? = client.artistWikidataId(name, mbid)
+    internal fun artistWikidataId(name: String, mbid: String?, proxy: OnlineServiceProxy?): String? =
+        client.artistWikidataId(name, mbid, proxy)
 }
 
 internal class MusicBrainzUnavailable(val retryAt: Instant) :
@@ -54,10 +55,10 @@ internal class MusicBrainzClient(private val base: URI) {
         return rank(request(url), artist, album, durationMs)
     }
 
-    fun artistWikidataId(name: String, mbid: String?): String? {
-        val artistId = mbid ?: findArtistId(name) ?: return null
+    fun artistWikidataId(name: String, mbid: String?, proxy: OnlineServiceProxy? = null): String? {
+        val artistId = mbid ?: findArtistId(name, proxy) ?: return null
         if (!musicBrainzId.matches(artistId)) return null
-        val artist = artistRequest("/ws/2/artist/$artistId", mapOf("fmt" to "json", "inc" to "url-rels"))
+        val artist = artistRequest("/ws/2/artist/$artistId", proxy, mapOf("fmt" to "json", "inc" to "url-rels"))
         return artist.arrayAt("relations").filterIsInstance<JsonObject>()
             .filter { it.stringAt("type") == "wikidata" }
             .mapNotNull { it.objectAt("url")?.stringAt("resource") }
@@ -65,9 +66,9 @@ internal class MusicBrainzClient(private val base: URI) {
             .distinct().singleOrNull()
     }
 
-    private fun findArtistId(name: String): String? {
+    private fun findArtistId(name: String, proxy: OnlineServiceProxy?): String? {
         val quoted = "\"${escapeLucene(name)}\""
-        val search = artistRequest("/ws/2/artist",
+        val search = artistRequest("/ws/2/artist", proxy,
             mapOf("query" to "artist:$quoted OR alias:$quoted", "fmt" to "json", "limit" to "25"))
         val expected = normalizedArtistName(name)
         return search.arrayAt("artists").filterIsInstance<JsonObject>()
@@ -79,19 +80,19 @@ internal class MusicBrainzClient(private val base: URI) {
             .mapNotNull { it.stringAt("id") }.distinct().singleOrNull()
     }
 
-    private fun artistRequest(path: String, parameters: Map<String, String>): JsonObject {
+    private fun artistRequest(path: String, proxy: OnlineServiceProxy?, parameters: Map<String, String>): JsonObject {
         val url = appendUrl(base, path, parameters)
         return try {
-            request(url)
+            request(url, proxy)
         } catch (e: MusicBrainzUnavailable) {
             val wait = Duration.between(Instant.now(), e.retryAt).coerceAtLeast(Duration.ZERO)
             if (wait > Duration.ofSeconds(3)) throw e
             TimeUnit.MILLISECONDS.sleep(wait.toMillis() + 100)
-            request(url)
+            request(url, proxy)
         }
     }
 
-    private fun request(url: URI): JsonObject {
+    private fun request(url: URI, proxy: OnlineServiceProxy? = null): JsonObject {
         lock.lockInterruptibly()
         return try {
             retryAt?.takeIf { it.isAfter(Instant.now()) }?.let { throw MusicBrainzUnavailable(it) }
@@ -100,34 +101,46 @@ internal class MusicBrainzClient(private val base: URI) {
                 if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
             }
             lastRequestAt = System.nanoTime()
-            readJson(url)
+            readJson(url, proxy)
         } finally {
             lock.unlock()
         }
     }
 
-    private fun readJson(url: URI): JsonObject {
+    private fun readJson(url: URI, proxy: OnlineServiceProxy?): JsonObject {
+        if (proxy != null) return withOnlineConnection(url, proxy) { response ->
+            response.setRequestProperty("User-Agent", "${pixelplayer.desktop.BuildInfo.NAME}/${pixelplayer.desktop.BuildInfo.version} (+${pixelplayer.desktop.BuildInfo.REPOSITORY})")
+            response.setRequestProperty("Accept", "application/json")
+            readJson(response.responseCode, response.getHeaderField("Retry-After")) {
+                response.inputStream.use { it.readNBytes(MAX_RESPONSE_BYTES + 1) }
+            }
+        }
         val response = send(Endpoint(url), accept = "application/json")
         return response.body().use { body ->
-            when (val status = response.statusCode()) {
-                200 -> Unit
-                429, 503 -> {
-                    val now = Instant.now()
-                    val delay = musicBrainzRetryDelay(response.headers().firstValue("Retry-After").orElse(null), now)
-                    val nextRequest = now.plus(delay)
-                    retryAt = nextRequest
-                    throw MusicBrainzUnavailable(nextRequest)
-                }
-                else -> throw IOException(tr("MusicBrainz ответил с ошибкой HTTP {0}.", status))
+            readJson(response.statusCode(), response.headers().firstValue("Retry-After").orElse(null)) {
+                body.readNBytes(MAX_RESPONSE_BYTES + 1)
             }
-            val bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1)
-            if (bytes.size > MAX_RESPONSE_BYTES) throw IOException(tr("Ответ MusicBrainz слишком большой."))
-            try {
-                Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
-                    ?: throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
-            } catch (_: IllegalArgumentException) {
-                throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
+        }
+    }
+
+    private fun readJson(status: Int, retryAfter: String?, readBody: () -> ByteArray): JsonObject {
+        when (status) {
+            200 -> Unit
+            429, 503 -> {
+                val now = Instant.now()
+                val nextRequest = now.plus(musicBrainzRetryDelay(retryAfter, now))
+                retryAt = nextRequest
+                throw MusicBrainzUnavailable(nextRequest)
             }
+            else -> throw IOException(tr("MusicBrainz ответил с ошибкой HTTP {0}.", status))
+        }
+        val bytes = readBody()
+        if (bytes.size > MAX_RESPONSE_BYTES) throw IOException(tr("Ответ MusicBrainz слишком большой."))
+        return try {
+            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
+                ?: throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
+        } catch (_: IllegalArgumentException) {
+            throw IOException(tr("Не удалось прочитать ответ MusicBrainz."))
         }
     }
 

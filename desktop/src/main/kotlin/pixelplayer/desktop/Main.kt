@@ -29,12 +29,17 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.sun.jna.Platform
+import pixelplayer.desktop.audio.DecodeResources
+import pixelplayer.desktop.audio.FfmpegDecoder
+import pixelplayer.desktop.audio.PCM_CHUNK_BYTES
 import pixelplayer.desktop.ui.PixelPlayerApp
 import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
 import pixelplayer.desktop.ui.pixelColorScheme
-import pixelplayer.desktop.ui.warmInitialCovers
 import pixelplayer.desktop.platform.WindowsMediaSession
+import pixelplayer.desktop.platform.LinuxMediaSession
+import pixelplayer.desktop.platform.LinuxTray
 import pixelplayer.desktop.platform.SingleInstance
 import pixelplayer.desktop.platform.TrayColors
 import pixelplayer.desktop.platform.WindowsTray
@@ -59,16 +64,38 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.useAppLanguage
 import pixelplayer.desktop.update.GithubUpdateSource
+import pixelplayer.desktop.update.LinuxUpdatePackage
 import pixelplayer.desktop.update.UpdateController
+import pixelplayer.desktop.update.UpdateSource
+import pixelplayer.desktop.update.loadUpdatePreview
 
 fun main(args: Array<String>) {
+    val linuxPackage = if (Platform.isLinux()) {
+        LinuxUpdatePackage.detect(System.getProperty("toneshelf.package"), System.getProperty("os.arch"))
+    } else null
+    if (args.firstOrNull() == "--smoke-test") {
+        require(args.size in 2..3) { "Usage: ToneShelf --smoke-test <audio-file> [package-format]" }
+        args.getOrNull(2)?.let { expected ->
+            val detected = linuxPackage?.format?.id
+            check(detected == expected) { "Expected Linux package format $expected, found $detected" }
+        }
+        DecodeResources().use { resources ->
+            FfmpegDecoder().open(Path(args[1]).toAbsolutePath().toString(), 0, resources).use { audio ->
+                val pcm = ByteArray(PCM_CHUNK_BYTES)
+                check(audio.durationMs > 0 && audio.read(pcm, pcm.size) > 0) { "No audio decoded" }
+            }
+        }
+        return
+    }
     val profileOverride = args.firstOrNull { it.startsWith("--profile=") }?.substringAfter("=")?.let(::Path)
-    val dataHome = Path(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"))
-    val profile = (profileOverride ?: dataHome.resolve(BuildInfo.NAME)).toAbsolutePath().normalize()
+    val home = Path(System.getProperty("user.home"))
+    val dataHome = System.getenv("LOCALAPPDATA")?.let(::Path) ?: home
+    val defaultPath = if (Platform.isLinux()) linuxProfile(System.getenv("XDG_DATA_HOME"), home)
+        else dataHome.resolve(BuildInfo.NAME)
+    val profile = (profileOverride ?: defaultPath).toAbsolutePath().normalize()
     val initialInput = args.firstOrNull { !it.startsWith("--") }?.let(::Path)
     when (val instance = SingleInstance.open(profile, initialInput, ::allowWindowActivation)) {
         SingleInstance.Activated -> return
@@ -76,28 +103,56 @@ fun main(args: Array<String>) {
             useAppLanguage(PreferencesStore(profile.resolve("preferences.json")).read().language)
             JOptionPane.showMessageDialog(null, tr("ToneShelf уже открыт."), BuildInfo.NAME, JOptionPane.INFORMATION_MESSAGE)
         }
-        is SingleInstance.Primary -> instance.use {
-            if (profileOverride == null) defaultProfile(dataHome)
-            runPlayer(profile, initialInput, instance)
+        is SingleInstance.Primary -> {
+            val restart = instance.use {
+                if (profileOverride == null && Platform.isWindows()) defaultProfile(dataHome)
+                runPlayer(profile, initialInput, instance, linuxPackage)
+            }
+            if (restart != null) {
+                try {
+                    restart.start()
+                } catch (_: java.io.IOException) {
+                    JOptionPane.showMessageDialog(
+                        null,
+                        tr("Не удалось запустить новый AppImage.") + "\n" + restart.command().first(),
+                        BuildInfo.NAME,
+                        JOptionPane.ERROR_MESSAGE,
+                    )
+                }
+            }
         }
     }
 }
 
-private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instance: SingleInstance.Primary) {
+private fun runPlayer(
+    absoluteProfile: FilePath,
+    initialInput: FilePath?,
+    instance: SingleInstance.Primary,
+    linuxPackage: LinuxUpdatePackage?,
+): ProcessBuilder? {
     val startup = PreferencesStore(absoluteProfile.resolve("preferences.json")).read()
     useAppLanguage(startup.language)
     val geometryStore = WindowGeometryStore(absoluteProfile.resolve("window.json"))
     val saved = geometryStore.load()
+    var restart: ProcessBuilder? = null
     application(exitProcessOnExit = false) {
     val model = remember { PlayerModel(absoluteProfile, initialInput) }
     val updateScope = rememberCoroutineScope()
-    val updates = remember(model, updateScope) {
-        UpdateController(updateScope, GithubUpdateSource(absoluteProfile.resolve("updates")), BuildInfo.version)
+    val updatePreview = remember { if (Platform.isWindows()) loadUpdatePreview() else null }
+    val updates = remember(updateScope, updatePreview) {
+        val github = GithubUpdateSource(absoluteProfile.resolve("updates"), linuxPackage)
+        val source = if (updatePreview == null) github else object : UpdateSource by github {
+            override suspend fun latest(currentVersion: String) = updatePreview
+        }
+        UpdateController(updateScope, source, BuildInfo.version, linuxPackage?.format, absoluteProfile)
     }
     LaunchedEffect(updates) {
         model.startupReady.first { it }
         delay(1_200)
-        if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
+        if (Platform.isWindows() || linuxPackage != null) {
+            if (updatePreview != null) updates.check()
+            else if (model.state.value.notifyUpdatesAtStartup) updates.check(atStartup = true)
+        }
     }
     val placement = remember { runCatching { WindowPlacement.valueOf(saved.placement) }.getOrDefault(WindowPlacement.Floating) }
     val windowState = rememberWindowState(
@@ -113,7 +168,9 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     var drawTitleBar by remember { mutableStateOf(false) }
     var maximizeHovered by remember { mutableStateOf(false) }
     var hiddenToTray by remember { mutableStateOf(false) }
+    var minimizeToTrayRequested by remember { mutableStateOf(false) }
     var tray by remember { mutableStateOf<WindowsTray?>(null) }
+    var linuxTray by remember { mutableStateOf<LinuxTray?>(null) }
     val minimizeBehavior by remember(model) {
         model.state.map { it.appearance.minimizeBehavior }.distinctUntilChanged()
     }.collectAsState(startup.appearance.minimizeBehavior)
@@ -139,10 +196,13 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
         )
         tray?.colors = trayColors
     }
-    LaunchedEffect(windowState.isMinimized, minimizeBehavior, tray) {
-        if (windowState.isMinimized && !hiddenToTray && minimizeBehavior == MinimizeBehavior.TRAY) {
-            hiddenToTray = tray?.show() == true
+    LaunchedEffect(windowState.isMinimized, minimizeToTrayRequested, minimizeBehavior, tray, linuxTray) {
+        if ((windowState.isMinimized || minimizeToTrayRequested) && !hiddenToTray && minimizeBehavior == MinimizeBehavior.TRAY) {
+            val registered = linuxTray?.show() ?: (tray?.show() == true)
+            hiddenToTray = registered
+            if (minimizeToTrayRequested && !registered) windowState.isMinimized = true
         }
+        minimizeToTrayRequested = false
     }
     val fullscreen = windowState.placement == WindowPlacement.Fullscreen
     fun setFullscreen(enabled: Boolean) {
@@ -156,13 +216,12 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
     }
     SideEffect { windowChrome?.fullscreen = fullscreen }
     var showSplash by remember { mutableStateOf(true) }
-    var splashEntranceDone by remember { mutableStateOf(false) }
     var coversReady by remember { mutableStateOf(false) }
     var uiReady by remember { mutableStateOf(false) }
     val modelReady by model.startupReady.collectAsState()
-    LaunchedEffect(modelReady) {
-        if (!modelReady) return@LaunchedEffect
-        withTimeoutOrNull(2400) { warmInitialCovers(model) }
+    LaunchedEffect(modelReady, coversReady) {
+        if (!modelReady || coversReady) return@LaunchedEffect
+        delay(750)
         coversReady = true
     }
     val geometry = remember { java.util.concurrent.atomic.AtomicReference(saved) }
@@ -211,6 +270,10 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
             ) {
                 setFullscreen(false)
                 true
+            } else if (it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.M &&
+                linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
+                minimizeToTrayRequested = true
+                true
             } else {
                 false
             }
@@ -227,12 +290,14 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
         },
     ) {
         fun restoreWindow() {
+            minimizeToTrayRequested = false
             hiddenToTray = false
             windowState.isMinimized = false
             window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
             window.isVisible = true
             activateWindow(window)
             tray?.close()
+            linuxTray?.close()
         }
         LaunchedEffect(window) {
             for (activation in instance.activations) {
@@ -248,20 +313,27 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
         }
         DisposableEffect(window) {
             window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
-            val media = WindowsMediaSession(model, window)
-            val chrome = WindowsWindowChrome(window,
+            fun quitWindow() = window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))
+            val windowsMedia = if (Platform.isWindows()) WindowsMediaSession(model, window) else null
+            val chrome = if (Platform.isWindows()) WindowsWindowChrome(window,
                 onInstalled = { drawTitleBar = it },
                 onCaptionHover = { maximizeHovered = it },
                 onNavigate = { navigationEvents.tryEmit(it) },
-            )
+            ) else null
+            val linuxMedia = if (Platform.isLinux()) LinuxMediaSession(model, raise = ::restoreWindow, quit = ::quitWindow) else null
             windowChrome = chrome
-            val windowTray = WindowsTray(iconImage, BuildInfo.NAME, trayColors, restore = ::restoreWindow,
-                exit = { window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING)) })
+            val windowTray = if (Platform.isWindows()) WindowsTray(iconImage, BuildInfo.NAME, trayColors,
+                restore = ::restoreWindow, exit = ::quitWindow) else null
+            val linuxWindowTray = if (Platform.isLinux()) LinuxTray(iconImage, restore = ::restoreWindow,
+                exit = ::quitWindow) else null
             tray = windowTray
+            linuxTray = linuxWindowTray
             onDispose {
-                windowTray.close()
-                chrome.close()
-                media.close()
+                windowTray?.close()
+                linuxWindowTray?.close()
+                chrome?.close()
+                windowsMedia?.close()
+                linuxMedia?.close()
             }
         }
         Column(Modifier.fillMaxSize()) {
@@ -274,24 +346,30 @@ private fun runPlayer(absoluteProfile: FilePath, initialInput: FilePath?, instan
                 )
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                if (modelReady && splashEntranceDone) {
+                if (modelReady) {
                     Box(Modifier.fillMaxSize()) {
-                        PixelPlayerApp(model, updates,
-                            onInstallerStarted = {
+                        PixelPlayerApp(model, updates, absoluteProfile,
+                            onInstallerStarted = { preparedRestart ->
+                                restart = preparedRestart
                                 runCatching { geometryStore.save(geometry.get()) }
                                 exitApplication()
                             },
                             fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
                             onExitFullscreen = { setFullscreen(false) }, logo = icon,
-                            navigationEvents = navigationEvents, onStartupPrepared = { uiReady = true })
+                            onMinimizeToTray = if (linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
+                                { minimizeToTrayRequested = true }
+                            } else null,
+                            navigationEvents = navigationEvents, motionEnabled = !showSplash,
+                            onStartupPrepared = { uiReady = true }, onInitialArtworkReady = { coversReady = true })
                     }
                 }
                 if (showSplash) PixelTheme(startup.theme, null, startup.appearance.activeCustomAccentRgb) {
                     DesktopSplash(startup.theme, startup.appearance.animations, coversReady && uiReady,
-                        onEntranceFinished = { splashEntranceDone = true }, onFinished = { showSplash = false })
+                        onFinished = { showSplash = false })
                 }
             }
         }
     }
     }
+    return restart
 }

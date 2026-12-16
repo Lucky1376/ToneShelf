@@ -63,7 +63,9 @@ internal fun playlistArtists(tracks: List<Track>): String =
 @Composable
 internal fun PlaylistCard(
     name: String, trackCount: Int, tracks: List<Track>, model: PlayerModel, open: () -> Unit,
-    play: () -> Unit, shuffle: () -> Unit,
+    play: () -> Unit, shuffle: () -> Unit, source: String? = null,
+    progress: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(26.dp)
@@ -77,17 +79,22 @@ internal fun PlaylistCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(tr("Треков · {0}", trackCount), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                if (source != null) Text(source, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 val credits = remember(tracks) { playlistArtists(tracks) }
                 if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        PlaylistControls(tracks.isNotEmpty(), play, shuffle)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            PlaylistControls(tracks.isNotEmpty(), play, shuffle)
+            actions()
+        }
+        progress()
     }
 }
 
 @Composable
-internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () -> Unit) {
+internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () -> Unit, extra: @Composable () -> Unit = {}) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton(onClick = play, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
             PixelIcon(Glyph.Play, null, Modifier.size(16.dp))
@@ -97,6 +104,7 @@ internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () ->
         OutlinedIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(40.dp)) {
             PixelIcon(Glyph.Shuffle, tr("Перемешать"), Modifier.size(18.dp))
         }
+        extra()
     }
 }
 
@@ -226,6 +234,7 @@ internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerMode
                                 Text(track.displayArtist(), style = MaterialTheme.typography.bodySmall, color = text.copy(alpha = .74f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            TrackDownloadBadge(track)
                             PixelIcon(Glyph.Play, null, Modifier.size(16.dp), text)
                         }
                     }

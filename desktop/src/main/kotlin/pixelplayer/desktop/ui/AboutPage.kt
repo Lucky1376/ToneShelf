@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import com.sun.jna.Platform
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,10 +31,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,9 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -54,19 +54,19 @@ import javax.imageio.ImageIO
 import pixelplayer.desktop.BuildInfo
 import pixelplayer.desktop.i18n.currentLocale
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.update.LinuxUpdateFormat
+import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.update.UpdateError
 import pixelplayer.desktop.update.UpdateRelease
 import pixelplayer.desktop.update.UpdateState
+import pixelplayer.desktop.update.packageInstallCommand
 
 @Composable
 internal fun AboutPage(
-    update: UpdateState,
+    updates: UpdateController,
     notifyAtStartup: Boolean,
     onNotifyChanged: (Boolean) -> Unit,
-    onCheck: () -> Unit,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onInstall: () -> Unit,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -74,8 +74,14 @@ internal fun AboutPage(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AboutHero()
-            UpdateCard(update, onCheck, onDownload, onCancel, onInstall)
-            StartupUpdateToggle(notifyAtStartup, onNotifyChanged)
+            if (Platform.isWindows() || updates.linuxFormat != null) {
+                UpdateCard(updates, onInstallerStarted)
+                StartupUpdateToggle(notifyAtStartup, onNotifyChanged)
+            } else {
+                val uriHandler = LocalUriHandler.current
+                AboutAction(tr("Релиз на GitHub"), Glyph.Forward) { uriHandler.openUri("${BuildInfo.REPOSITORY}/releases") }
+            }
+            DeveloperCredits()
             ProjectLinks()
         }
     }
@@ -104,7 +110,7 @@ private fun AboutHero() {
                 Text(BuildInfo.NAME, style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
                 Text(tr("Музыкальный плеер для локальной медиатеки"), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    tr("Версия {0} для Windows", BuildInfo.version),
+                    tr(if (Platform.isLinux()) "Версия {0} для Linux" else "Версия {0} для Windows", BuildInfo.version),
                     modifier = Modifier.clip(CircleShape).background(colors.onPrimaryContainer.copy(alpha = .10f))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelLarge,
@@ -152,36 +158,75 @@ private data class StatusCopy(val title: String, val detail: String, val icon: G
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun UpdateCard(
-    update: UpdateState,
-    onCheck: () -> Unit,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onInstall: () -> Unit,
+    updates: UpdateController,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
 ) {
+    val update = updates.state.collectAsState().value
+    val format = updates.linuxFormat
+    val onCheck: () -> Unit = { updates.check() }
+    val onInstall: () -> Unit = { updates.install(onInstallerStarted) }
+    val linuxAction = when (format) {
+        LinuxUpdateFormat.APP_IMAGE -> tr("Запустить новую версию")
+        LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM -> tr("Открыть в установщике пакетов")
+        else -> null
+    }
     val colors = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
     val status = when (update) {
         UpdateState.Idle -> StatusCopy(tr("Проверка ещё не выполнялась"), tr("Обновления публикуются в GitHub Releases."), Glyph.Download)
         UpdateState.Checking -> StatusCopy(tr("Проверяем обновления…"), "", Glyph.Search)
-        UpdateState.Current -> StatusCopy(tr("Установлена актуальная версия"), "", Glyph.Check)
+        UpdateState.Current -> StatusCopy(
+            tr(if (format == null) "Установлена актуальная версия" else "Совместимых обновлений нет"), "", Glyph.Check,
+        )
         is UpdateState.Available -> StatusCopy(
             tr("Доступна версия {0}", update.release.version),
-            if (update.release.asset == null) tr("Файлы релиза доступны на GitHub.")
-            else tr("Размер установщика · {0} МиБ", displayMebibytes(update.release.asset.size)),
+            when {
+                update.release.demo -> tr("Демонстрационное обновление")
+                update.release.asset == null -> tr("Файлы релиза доступны на GitHub.")
+                else -> tr(if (format == null) "Размер установщика · {0} МиБ" else "Размер загрузки · {0} МиБ",
+                    displayMebibytes(update.release.asset.size))
+            },
             Glyph.Download,
         )
         is UpdateState.Downloading -> StatusCopy(tr("Скачиваем версию {0}", update.release.version), "", Glyph.Download)
-        is UpdateState.Ready -> StatusCopy(
-            tr("Версия {0} готова к установке", update.release.version),
-            tr("Установщик проверен. При запуске установки ToneShelf закроется."), Glyph.Check,
+        is UpdateState.Ready -> if (format == null) {
+            StatusCopy(tr("Версия {0} готова к установке", update.release.version),
+                tr("Установщик проверен. При запуске установки ToneShelf закроется."), Glyph.Check)
+        } else {
+            val detail = when (format) {
+                LinuxUpdateFormat.APP_IMAGE -> tr("Для своего ярлыка используй путь к новому файлу.")
+                LinuxUpdateFormat.ZIP -> tr("Распакуй архив в выбранную папку и запусти ToneShelf.")
+                else -> tr("Подтверди установку в системном установщике или используй команду ниже.")
+            }
+            StatusCopy(tr("Версия {0} скачана и проверена", update.release.version), detail, Glyph.Check)
+        }
+        is UpdateState.Installing -> StatusCopy(
+            tr(if (format == LinuxUpdateFormat.APP_IMAGE) "Готовим запуск AppImage…" else "Запускаем установщик…"),
+            "", Glyph.Download,
         )
-        is UpdateState.Installing -> StatusCopy(tr("Запускаем установщик…"), "", Glyph.Download)
         is UpdateState.Failed -> when (update.error) {
             UpdateError.CHECK -> StatusCopy(tr("Не удалось проверить обновления"), tr("Проверь подключение к интернету и попробуй снова."), Glyph.Close)
-            UpdateError.DOWNLOAD -> StatusCopy(tr("Не удалось скачать установщик"), tr("Попробуй скачать установщик ещё раз."), Glyph.Close)
-            UpdateError.VERIFY -> StatusCopy(tr("Не удалось проверить установщик"), tr("Скачай новую копию установщика."), Glyph.Close)
-            UpdateError.INSTALL -> StatusCopy(tr("Не удалось запустить установщик"), tr("Попробуй запустить установку ещё раз."), Glyph.Close)
+            UpdateError.DOWNLOAD -> if (format == null) {
+                StatusCopy(tr("Не удалось скачать установщик"), tr("Попробуй скачать установщик ещё раз."), Glyph.Close)
+            } else StatusCopy(tr("Не удалось скачать обновление"), "", Glyph.Close)
+            UpdateError.VERIFY -> if (format == null) {
+                StatusCopy(tr("Не удалось проверить установщик"), tr("Скачай новую копию установщика."), Glyph.Close)
+            } else StatusCopy(tr("Не удалось проверить целостность обновления"), "", Glyph.Close)
+            UpdateError.INSTALL -> when (format) {
+                LinuxUpdateFormat.APP_IMAGE -> StatusCopy(tr("Не удалось запустить новый AppImage."),
+                    tr("Если запуск из этой папки запрещён, перенеси файл в папку, где запуск разрешён."), Glyph.Close)
+                LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM -> StatusCopy(tr("Не удалось открыть системный установщик"),
+                    tr("Установи проверенный пакет командой в терминале."), Glyph.Close)
+                else -> StatusCopy(tr("Не удалось запустить установщик"), tr("Попробуй запустить установку ещё раз."), Glyph.Close)
+            }
+            UpdateError.OPEN_FOLDER -> StatusCopy(tr("Не удалось открыть папку обновления"),
+                tr("Открой папку вручную по пути ниже."), Glyph.Close)
         }
+    }
+    val file = when (update) {
+        is UpdateState.Ready -> update.file
+        is UpdateState.Failed -> update.file
+        else -> null
     }
     val release = when (update) {
         is UpdateState.Available -> update.release
@@ -225,31 +270,55 @@ private fun UpdateCard(
             if (update is UpdateState.Downloading) {
                 DownloadProgress(update.received, update.total)
             }
+            if (format != null && file != null) {
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(file.toString(), style = MaterialTheme.typography.bodyMedium)
+                        if (format == LinuxUpdateFormat.ZIP) {
+                            Text(tr("Папка текущего профиля · {0}", checkNotNull(updates.profile)),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (format == LinuxUpdateFormat.DEB || format == LinuxUpdateFormat.RPM) {
+                            Text(packageInstallCommand(format, file), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 when (update) {
                     UpdateState.Idle, UpdateState.Current ->
                         AboutAction(tr("Проверить обновления"), Glyph.Search, onCheck)
                     is UpdateState.Available -> {
                         if (update.release.asset != null) {
-                            AboutAction(tr("Скачать обновление"), Glyph.Download, onDownload)
-                        } else {
+                            AboutAction(tr("Скачать обновление"), Glyph.Download, updates::download)
+                        } else if (!update.release.demo) {
                             AboutAction(tr("Открыть релиз"), Glyph.Forward) { uriHandler.openUri(update.release.page.toString()) }
                         }
                         TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
                     }
-                    is UpdateState.Downloading -> TextButton(onClick = onCancel) { Text(tr("Отмена")) }
-                    is UpdateState.Ready -> AboutAction(tr("Установить обновление"), Glyph.Forward, onInstall)
+                    is UpdateState.Downloading -> TextButton(onClick = updates::cancelDownload) { Text(tr("Отмена")) }
+                    is UpdateState.Ready -> if (format == null) {
+                        AboutAction(tr("Установить обновление"), Glyph.Forward, onInstall)
+                    } else if (linuxAction != null) AboutAction(linuxAction, Glyph.Forward, onInstall)
                     is UpdateState.Failed -> when (update.error) {
                         UpdateError.CHECK -> AboutAction(tr("Повторить проверку"), Glyph.Search, onCheck)
-                        UpdateError.INSTALL -> AboutAction(tr("Запустить установщик"), Glyph.Forward, onInstall)
+                        UpdateError.INSTALL, UpdateError.OPEN_FOLDER -> {
+                            if (format == null) AboutAction(tr("Запустить установщик"), Glyph.Forward, onInstall)
+                            else if (linuxAction != null) AboutAction(linuxAction, Glyph.Forward, onInstall)
+                        }
                         UpdateError.DOWNLOAD, UpdateError.VERIFY -> if (release?.asset != null) {
-                            AboutAction(tr("Скачать ещё раз"), Glyph.Download, onDownload)
+                            AboutAction(tr("Скачать ещё раз"), Glyph.Download, updates::download)
                             TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
                         } else {
                             AboutAction(tr("Повторить проверку"), Glyph.Search, onCheck)
                         }
                     }
                     UpdateState.Checking, is UpdateState.Installing -> Unit
+                }
+                if (format != null && file != null) {
+                    if (format == LinuxUpdateFormat.ZIP) AboutAction(tr("Открыть папку"), Glyph.Forward, updates::openFolder)
+                    else TextButton(onClick = updates::openFolder) { Text(tr("Открыть папку")) }
+                    TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
                 }
             }
             if (release != null) {
@@ -311,9 +380,6 @@ private fun ReleaseDetails(release: UpdateRelease) {
             LocalDate.parse(release.publishedAt?.take(10)).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
         }.getOrNull()
     }
-    val notes = remember(release.notes) { release.notes.trim() }
-    var expanded by remember(release.version) { mutableStateOf(false) }
-    var canExpand by remember(notes) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer)
             .padding(start = 13.dp, end = 13.dp, top = 11.dp, bottom = 3.dp),
@@ -327,27 +393,66 @@ private fun ReleaseDetails(release: UpdateRelease) {
         if (metadata.isNotEmpty()) {
             Text(metadata.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
-        if (notes.isNotEmpty()) {
-            Text(tr("Что нового"), style = MaterialTheme.typography.titleSmall)
-            SelectionContainer {
-                Text(
-                    notes,
-                    maxLines = if (expanded) Int.MAX_VALUE else 4,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    onTextLayout = { if (!expanded) canExpand = it.hasVisualOverflow },
-                )
-            }
+        ReleaseNotes(release.notes, release.page)
+        if (release.asset != null) {
+            TextButton(onClick = { uriHandler.openUri(release.page.toString()) }) { Text(tr("Релиз на GitHub")) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (expanded || canExpand) {
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) tr("Скрыть описание") else tr("Показать полностью"))
+    }
+}
+
+@Composable
+private fun DeveloperCredits() {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(tr("Разработчики"), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 520.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DeveloperCard("rizza", "Lucky1376", "Windows · Android", Modifier.weight(1f))
+                    DeveloperCard("Velarance", "Velarance", "Linux", Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DeveloperCard("rizza", "Lucky1376", "Windows · Android", Modifier.fillMaxWidth())
+                    DeveloperCard("Velarance", "Velarance", "Linux", Modifier.fillMaxWidth())
                 }
             }
-            if (release.asset != null) {
-                TextButton(onClick = { uriHandler.openUri(release.page.toString()) }) { Text(tr("Релиз на GitHub")) }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperCard(name: String, handle: String, platforms: String, modifier: Modifier) {
+    val uriHandler = LocalUriHandler.current
+    val colors = MaterialTheme.colorScheme
+    val photo = remember(handle) {
+        BuildInfo::class.java.getResourceAsStream("/branding/developers/${handle.lowercase()}.jpg")?.use {
+            ImageIO.read(it)?.toComposeImageBitmap()
+        }
+    }
+    Surface(
+        onClick = { uriHandler.openUri("https://github.com/$handle") },
+        modifier = modifier,
+        shape = SoftCorner,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (photo != null) Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                else Text(name.take(2).uppercase(), color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(platforms, style = MaterialTheme.typography.bodySmall)
+            }
+            PixelIcon(Glyph.Forward, "GitHub", Modifier.size(18.dp))
         }
     }
 }

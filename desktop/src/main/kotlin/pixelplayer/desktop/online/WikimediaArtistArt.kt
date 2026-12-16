@@ -21,14 +21,13 @@ internal object WikimediaArtistArt {
     private val commons = URI.create("https://commons.wikimedia.org")
     private val timeout = Duration.ofSeconds(8)
 
-    fun lookup(name: String, mbid: String?, cacheDir: Path): ArtistImage? =
-        lookup(name, mbid, cacheDir, MusicBrainz::artistWikidataId, wikidata, commons) {
-            readArtistImage(it, timeout)
-        }
+    fun lookup(name: String, mbid: String?, cacheDir: Path, proxy: OnlineServiceProxy? = null): ArtistImage? =
+        lookup(name, mbid, cacheDir, { artist, id -> MusicBrainz.artistWikidataId(artist, id, proxy) },
+            wikidata, commons, proxy) { readArtistImage(it, timeout, proxy) }
 
     internal fun lookup(
         name: String, mbid: String?, cacheDir: Path, wikidataId: (String, String?) -> String?,
-        wikidata: URI, commons: URI, fetchImage: (URI) -> ByteArray?,
+        wikidata: URI, commons: URI, proxy: OnlineServiceProxy? = null, fetchImage: (URI) -> ByteArray?,
     ): ArtistImage? {
         val key = sha256(if (mbid == null) "name:${normalizedArtistName(name)}" else "mbid:$mbid")
         val target = cacheDir.resolve("$key.photo")
@@ -38,7 +37,7 @@ internal object WikimediaArtistArt {
             // A damaged cache entry can be replaced by a fresh copy.
         }
         val id = wikidataId(name, mbid) ?: return null
-        val claims = query(wikidata, mapOf("action" to "wbgetclaims", "entity" to id, "property" to "P18"))
+        val claims = query(wikidata, proxy, mapOf("action" to "wbgetclaims", "entity" to id, "property" to "P18"))
             .objectAt("claims") ?: return null
         val file = claims.arrayAt("P18").filterIsInstance<JsonObject>()
             .filter { it.stringAt("rank") != "deprecated" }
@@ -46,7 +45,7 @@ internal object WikimediaArtistArt {
             .firstNotNullOfOrNull { it.objectAt("mainsnak")?.objectAt("datavalue")?.stringAt("value") }
             ?.takeIf { it.length <= 255 && '|' !in it } ?: return null
 
-        val info = query(commons, mapOf(
+        val info = query(commons, proxy, mapOf(
             "action" to "query", "titles" to "File:$file", "prop" to "imageinfo", "redirects" to "1",
             "iiprop" to "url|extmetadata", "iiurlwidth" to "960", "iiurlheight" to "960",
             "iiextmetadatafilter" to "Artist|Attribution|LicenseShortName",
@@ -69,9 +68,9 @@ internal object WikimediaArtistArt {
         return ArtistImage(bytes, credit)
     }
 
-    private fun query(base: URI, params: Map<String, String>): JsonObject =
-        json(Endpoint(appendUrl(base, "/w/api.php", params + mapOf("format" to "json", "formatversion" to "2"))),
-            timeout = timeout)
+    private fun query(base: URI, proxy: OnlineServiceProxy?, params: Map<String, String>): JsonObject =
+        artistJson(appendUrl(base, "/w/api.php", params + mapOf("format" to "json", "formatversion" to "2")),
+            proxy, timeout)
 
     private fun safeUri(value: String?, host: String): URI? =
         value?.let { runCatching { URI.create(it) }.getOrNull() }?.takeIf {

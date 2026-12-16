@@ -96,9 +96,10 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(shown.track.displayArtist(), style = MaterialTheme.typography.titleLarge,
                                     color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (shown.track.path in state.downloadedPaths) DownloadedBadge()
                             }
                         }
-                        JioSaavnDownloadAction(state, model)
+                        PlayerDownloadAction(state, model)
                     }
                     SeekBar(state, model, showFile = settings.fileInfo)
                     Transport(state, model, if (height < 600.dp) 64.dp else 82.dp)

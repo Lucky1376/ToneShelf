@@ -160,7 +160,7 @@ class MusicLibrary(
 
     fun artwork(track: Track): ByteArray? {
         val file = localPath(track) ?: return null
-        return readEmbeddedArtwork(file) ?: readFolderArtwork(file)
+        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: readFolderArtwork(file)
     }
 
     fun lyrics(track: Track): String? {
@@ -274,6 +274,15 @@ class MusicLibrary(
     }
 
     @Synchronized
+    internal fun toggleFavorite(identity: String, aliases: Set<String>): Boolean {
+        val added = favorites().none { it in aliases }
+        transaction {
+            if (added) setFavorite(identity, true) else aliases.forEach { setFavorite(it, false) }
+        }
+        return added
+    }
+
+    @Synchronized
     fun playlists(): List<Playlist> = query(
         """SELECT p.id, p.name, COUNT(pt.path) FROM playlists p LEFT JOIN playlist_tracks pt ON p.id = pt.playlist
            GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id""",
@@ -329,6 +338,11 @@ class MusicLibrary(
     }
 
     @Synchronized
+    internal fun removeFromPlaylist(id: Long, paths: Set<String>) = transaction {
+        paths.forEach { removeFromPlaylist(id, it) }
+    }
+
+    @Synchronized
     fun moveInPlaylist(id: Long, from: Int, to: Int) {
         val paths = query("SELECT path FROM playlist_tracks WHERE playlist = ? ORDER BY position, path", id) {
             it.getString(1)
@@ -362,9 +376,10 @@ class MusicLibrary(
     }
 
     @Synchronized
-    fun exportPlaylist(id: Long, file: Path) {
+    fun exportPlaylist(id: Long, file: Path, resolve: (Track) -> Track? = { it }): Int {
         require(scalar("SELECT COUNT(*) FROM playlists WHERE id = ?", id) == 1) { tr("Плейлист больше не существует.") }
-        writePlaylistFile(file, playlistTracks(id))
+        val tracks = playlistTracks(id)
+        return tracks.size - writePlaylistFile(file, tracks.mapNotNull(resolve))
     }
 
     @Synchronized
@@ -388,6 +403,14 @@ class MusicLibrary(
         if (listenedMs <= 0L) return
         execute("INSERT INTO listening(path, at_ms, duration, completed) VALUES (?, ?, ?, ?)",
             path, atEpochMs, listenedMs, if (completed) 1 else 0)
+    }
+
+    @Synchronized
+    internal fun recordServerListening(track: Track, listenedMs: Long, completed: Boolean) {
+        transaction {
+            persistTracks(listOf(CachedTrack(track, 0, 0)))
+            recordListening(track.path, listenedMs, completed)
+        }
     }
 
     @Synchronized

@@ -9,6 +9,10 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.sql.DriverManager
 
+internal fun linuxProfile(dataHome: String?, home: Path): Path =
+    (dataHome?.takeIf(String::isNotEmpty)?.let(Path::of)?.takeIf(Path::isAbsolute)
+        ?: home.resolve(".local/share")).resolve("toneshelf")
+
 /** Import the old profile on first use while keeping absolute paths to existing music valid. */
 internal fun defaultProfile(dataHome: Path): Path {
     val target = dataHome.resolve(BuildInfo.NAME)

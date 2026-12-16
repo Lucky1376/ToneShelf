@@ -17,13 +17,22 @@ internal class PlaybackQueue<T : Any>(private val random: kotlin.random.Random =
 
     private fun entry(track: T): QueueEntry<T> = QueueEntry(nextId++, track)
 
-    fun start(track: T, tracks: List<T>, shuffle: Boolean = shuffled) {
+    fun start(track: T, tracks: List<T>, shuffle: Boolean = shuffled, occurrence: Int? = null) {
         nowPlaying = entry(track)
-        context = if (track in tracks) tracks.distinct() else listOf(track) + tracks.distinct()
+        context = when {
+            occurrence != null -> tracks
+            track in tracks -> tracks.distinct()
+            else -> listOf(track) + tracks.distinct()
+        }
         history.clear()
         pending.clear()
         shuffled = shuffle
-        pending.addAll(initialOrder(track).map(::entry))
+        val order = when {
+            occurrence == null -> initialOrder(track)
+            shuffled -> context.filterIndexed { index, _ -> index != occurrence }.shuffled(random)
+            else -> context.drop(occurrence + 1)
+        }
+        pending.addAll(order.map(::entry))
     }
 
     fun restore(track: T, next: List<T>, shuffle: Boolean) {
@@ -87,6 +96,19 @@ internal class PlaybackQueue<T : Any>(private val random: kotlin.random.Random =
         pending.removeAll { predicate(it.track) }
         history.removeAll { predicate(it.track) }
         context = context.filterNot(predicate)
+    }
+
+    fun remap(transform: (T) -> T?) {
+        fun QueueEntry<T>.remapped() = transform(track)?.let { copy(track = it) }
+        fun MutableList<QueueEntry<T>>.remapEntries() {
+            val entries = mapNotNull { it.remapped() }
+            clear()
+            addAll(entries)
+        }
+        nowPlaying = nowPlaying?.remapped()
+        context = context.mapNotNull(transform)
+        pending.remapEntries()
+        history.remapEntries()
     }
 
     fun peek(repeat: RepeatMode = RepeatMode.OFF, automatic: Boolean = false): T? = when {

@@ -3,8 +3,11 @@ package pixelplayer.desktop.online
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
 import java.net.http.HttpClient
@@ -12,13 +15,26 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
@@ -31,11 +47,14 @@ import kotlinx.serialization.json.int
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.MusicLibrary
 import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.DownloadQuality
+import pixelplayer.desktop.i18n.tr
 
 class MusicServerTest {
     @Test
     fun serverOnlyCatalogCanGenerateAndRestoreAnAiPlaylistAfterReconnecting() {
-        if (!System.getProperty("os.name").startsWith("Windows")) return
+        if (!System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("TONESHELF_TEST_SECRET_SERVICE") != "1") return
         val directory = Files.createTempDirectory("toneshelf-server-playlist")
         try {
             withFixture { exchange ->
@@ -53,6 +72,7 @@ class MusicServerTest {
                     } else """{"status":"ok","albumList2":{}}"""
                     "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[
                         {"id":"song","title":"Server Song","artist":"Server Artist","duration":5,"suffix":"mp3"}]}}"""
+                    "/rest/getPlaylists.view" -> """{"status":"ok","playlists":{}}"""
                     else -> """{"status":"ok"}"""
                 }
                 exchange.respond(200, """{"subsonic-response":$response}""")
@@ -63,8 +83,11 @@ class MusicServerTest {
                             withTimeout(10_000) { model.startupReady.first { it } }
                             suspend fun connect(): Track {
                                 model.connectServer(ServerKind.SUBSONIC, fixture.base, "fixture-user", "fixture-password")
-                                return withTimeout(10_000) { model.state.first { it.serverTracks.isNotEmpty() } }
-                                    .serverTracks.single()
+                                val connected = withTimeout(10_000) {
+                                    model.state.first { !it.serverBusy && (it.serverTracks.isNotEmpty() || it.serverSyncError != null) }
+                                }
+                                check(connected.serverSyncError == null) { connected.serverSyncError.orEmpty() }
+                                return connected.serverTracks.single()
                             }
                             val original = connect()
                             check(model.state.value.tracks.isEmpty())
@@ -78,6 +101,7 @@ class MusicServerTest {
                             val playlist = withTimeout(10_000) { model.state.first { it.playlists.isNotEmpty() } }.playlists.single()
                             check(model.tracksInPlaylist(playlist.id).single() == original)
                             model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
                             check(model.tracksInPlaylist(playlist.id).isEmpty())
                             val reconnected = connect()
                             check(reconnected.path != original.path && model.tracksInPlaylist(playlist.id).single() == reconnected)
@@ -260,16 +284,102 @@ class MusicServerTest {
                 check(media.headers().firstValue("Content-Range").orElse("") == "bytes 1-2/4")
                 check(get(checkNotNull(track.artworkUrl)).body() == "cover")
                 val dir = Files.createTempDirectory("pixelplayer-online-test")
+                check(MusicServer.downloadedFile(track, dir) == null)
                 val file = server.download(track, dir)
                 try {
                     check(file.fileName.toString().endsWith(".flac"))
                     check(Files.readString(file) == "flac")
                     check(server.download(track, dir) == file)
                     check(requests.count { it.endsWith("/Download") } == 1)
+                    check(MusicServer.downloadedFile(track, dir) == file)
+                    check(MusicServer.downloadedFile(tracks.last(), dir) == null)
+                    Files.delete(file)
+                    check(MusicServer.downloadedFile(track, dir) == null)
+                    check(server.download(track, dir, DownloadQuality.MP3_128) == file)
+                    check(Files.readString(file) == "flac")
+                    check(get(track.streamUrl).body() == "flac")
                 } finally {
                     Files.deleteIfExists(file)
                     Files.deleteIfExists(dir)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun subsonicCompressedDownloadsRequireTheRequestedMp3QualityAndPreserveExistingFiles() {
+        fun mp3Frames(bitrateMarker: Int, frameSize: Int) = ByteArray(frameSize * 6).apply {
+            for (offset in indices step frameSize) {
+                this[offset] = 0xff.toByte()
+                this[offset + 1] = 0xfb.toByte()
+                this[offset + 2] = bitrateMarker.toByte()
+            }
+        }
+        val mp3 = mp3Frames(0x90, 417)
+        val highBitrate = mp3Frames(0xb0, 626)
+        val requests = ConcurrentLinkedQueue<Map<String, String>>()
+        withFixture { exchange ->
+            val params = exchange.query()
+            val payload = when (exchange.requestURI.path) {
+                "/rest/ping.view" -> """{"status":"ok"}"""
+                "/rest/getAlbumList2.view" -> if (params["offset"] == "0") {
+                    """{"status":"ok","albumList2":{"album":[{"id":"album"}]}}"""
+                } else """{"status":"ok","albumList2":{}}"""
+                "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[
+                    {"id":"transcoded","suffix":"flac"},{"id":"raw","suffix":"flac"},
+                    {"id":"invalid","suffix":"flac"},{"id":"too-high","suffix":"flac"},
+                    {"id":"unchanged-mp3","suffix":"mp3"},{"id":"cached-transcode","suffix":"mp3"}
+                ]}}"""
+                "/rest/getSong.view" -> {
+                    val size = if (params["id"] == "cached-transcode") highBitrate.size else mp3.size
+                    """{"status":"ok","song":{"size":$size}}"""
+                }
+                "/rest/download.view" -> {
+                    requests.add(params)
+                    when {
+                        params["format"] == "raw" || params["id"] == "raw" -> exchange.respond(200, "fLaC", "audio/flac")
+                        params["id"] == "invalid" -> exchange.respond(200, "fLaC", "audio/mpeg")
+                        else -> {
+                            val bytes = if (params["id"] == "too-high") highBitrate else mp3
+                            exchange.responseHeaders.set("Content-Type", "audio/mpeg")
+                            exchange.responseHeaders.set("Accept-Ranges", "bytes")
+                            exchange.sendResponseHeaders(200, bytes.size.toLong())
+                            exchange.responseBody.use { it.write(bytes) }
+                        }
+                    }
+                    return@withFixture
+                }
+                else -> error("Unexpected API request")
+            }
+            exchange.respond(200, """{"subsonic-response":$payload}""")
+        }.use { fixture ->
+            val dir = Files.createTempDirectory("toneshelf-download-quality")
+            try {
+                MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture-password").use { server ->
+                    val tracks = server.tracks().associateBy(RemoteTrack::id)
+                    val original = server.download(tracks.getValue("raw"), dir)
+                    check(original.fileName.toString().endsWith(".flac"))
+                    check(requests.single()["format"] == "raw")
+                    check(server.download(tracks.getValue("raw"), dir, DownloadQuality.MP3_128) == original)
+                    check(requests.size == 1)
+
+                    for (id in listOf("transcoded", "cached-transcode")) {
+                        val file = server.download(tracks.getValue(id), dir, DownloadQuality.MP3_128)
+                        check(file.fileName.toString().endsWith(".mp3"))
+                        check(Files.readAllBytes(file).contentEquals(mp3))
+                    }
+                    check(requests.drop(1).all { it["format"] == "mp3" && it["bitrate"] == "128" })
+
+                    Files.delete(original)
+                    for (id in listOf("raw", "invalid", "too-high", "unchanged-mp3")) {
+                        val track = tracks.getValue(id)
+                        assertFailsWith<IOException> { server.download(track, dir, DownloadQuality.MP3_128) }
+                        check(MusicServer.downloadedFile(track, dir) == null)
+                    }
+                    check(Files.list(dir).use { paths -> paths.count() } == 2L)
+                }
+            } finally {
+                dir.toFile().deleteRecursively()
             }
         }
     }
@@ -308,6 +418,851 @@ class MusicServerTest {
     }
 
     @Test
+    fun navidromeCatalogReadsPagedSongsWithoutRequestingAlbumDetails() {
+        val offsets = mutableListOf<String>()
+        val secondPage = AtomicReference(""","searchResult3":{"song":[{"id":"b","title":"B","suffix":"flac"}]}""")
+        withFixture { exchange ->
+            val payload = when (exchange.requestURI.path) {
+                "/rest/ping.view" -> ""","type":"navidrome""""
+                "/rest/search3.view" -> {
+                    val args = exchange.query()
+                    check(args["query"] == "" && args["albumCount"] == "0" && args["artistCount"] == "0")
+                    val offset = args.getValue("songOffset")
+                    offsets += offset
+                    when (offset) {
+                        "0" -> ""","searchResult3":{"song":[{"id":"a","title":"A","album":"Album"}]}"""
+                        "1" -> secondPage.get()
+                        else -> ""","searchResult3":{}"""
+                    }
+                }
+                else -> error("Unexpected catalog endpoint")
+            }
+            exchange.respond(200, """{"subsonic-response":{"status":"ok"$payload}}""")
+        }.use { fixture ->
+            MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture").use { server ->
+                val tracks = server.tracks()
+                check(tracks.map { it.id } == listOf("a", "b"))
+                check(tracks.first().album == "Album" && tracks.last().format == "flac")
+                check(offsets == listOf("0", "1", "2"))
+                for (malformed in listOf(
+                    "",
+                    ""","searchResult3":{"song":{}}""",
+                    ""","searchResult3":{"song":[{"id":"b"},{}]}""",
+                    ""","searchResult3":{"song":[{"id":"a"}]}""",
+                )) {
+                    secondPage.set(malformed)
+                    assertFailsWith<IOException> { server.tracks() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun subsonicCatalogLoadsAlbumDetailsConcurrentlyAndRestoresWithoutRequests() {
+        val directory = Files.createTempDirectory("toneshelf-server-catalog-")
+        val firstBatch = CountDownLatch(6)
+        val requests = AtomicInteger()
+        val active = AtomicInteger()
+        val peak = AtomicInteger()
+        val ids = (1..7).map(Int::toString)
+        try {
+            Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+                withFixture(executor) { exchange ->
+                    requests.incrementAndGet()
+                    val query = exchange.query()
+                    val data = when (exchange.requestURI.path) {
+                        "/rest/ping.view" -> ""
+                        "/rest/getPlaylists.view" -> ""","playlists":{}"""
+                        "/rest/getAlbumList2.view" -> if (query["offset"] == "0") {
+                            val albums = ids.joinToString { """{"id":"$it"}""" }
+                            ""","albumList2":{"album":[$albums]}"""
+                        } else ""","albumList2":{}"""
+                        "/rest/getAlbum.view" -> {
+                            peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+                            firstBatch.countDown()
+                            try {
+                                check(firstBatch.await(4, TimeUnit.SECONDS))
+                                val id = query.getValue("id")
+                                ""","album":{"song":[{"id":"track-$id","title":"Track $id"}]}"""
+                            } finally {
+                                active.decrementAndGet()
+                            }
+                        }
+                        else -> error("Unexpected API request")
+                    }
+                    exchange.respond(200, """{"subsonic-response":{"status":"ok"$data}}""")
+                }.use { fixture ->
+                    val store = ServerCatalogStore(directory.resolve("server-catalog.json"))
+                    val catalog = MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "example-user", "example-password").use {
+                        val catalog = it.catalog()
+                        check(catalog.tracks.map(ServerTrackMetadata::id) == ids.map { id -> "track-$id" })
+                        check(peak.get() == 6)
+                        store.write(catalog)
+                        catalog
+                    }
+                    val count = requests.get()
+                    MusicServer.prepareSubsonic(fixture.base, "example-user", "example-password").use { session ->
+                        val cached = checkNotNull(store.read(session.downloadNamespace))
+                        check(cached == catalog)
+                        check(session.tracks(cached).map(RemoteTrack::title) == ids.map { "Track $it" })
+                        check(requests.get() == count)
+                    }
+                    check(store.read("other-profile") == null)
+                    val persisted = Files.readString(directory.resolve("server-catalog.json"))
+                    check(listOf("example-user", "example-password", fixture.base, "streamUrl").none { it in persisted })
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun subsonicReportsMalformedAlbumAndPlaylistPayloadsAsRefreshErrors() {
+        val altered = AtomicReference<Pair<String, String>?>()
+        subsonicPlaylistFixture(beforeRequest = { exchange ->
+            val override = altered.get()?.takeIf { it.first == exchange.requestURI.path }
+            if (override == null) false else {
+                exchange.respond(200, """{"subsonic-response":{"status":"ok"${override.second}}}""")
+                true
+            }
+        }).use { fixture ->
+            MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password").use { server ->
+                val catalog = server.catalog()
+                check(catalog.tracks.size == 2 && catalog.playlists.last().trackIds.isEmpty())
+                for (malformed in listOf(
+                    "/rest/getAlbumList2.view" to ""","albumList2":{"album":[{"id":"album"}]}""",
+                    "/rest/getAlbum.view" to ""","album":{"songCount":2}""",
+                    "/rest/getAlbum.view" to ""","album":{"song":[{"id":"a"},{}]}""",
+                    "/rest/getPlaylists.view" to ""","playlists":{"playlist":{}}""",
+                    "/rest/getPlaylist.view" to ""","playlist":{"entry":[{"id":"a"},null]}""",
+                )) {
+                    altered.set(malformed)
+                    assertFailsWith<IOException> { server.catalog() }
+                }
+                altered.set(null)
+                check(server.catalog() == catalog)
+            }
+        }
+    }
+
+    @Test
+    fun subsonicPlaylistsLoadWithCatalogAndRestoreAfterRestart() {
+        val directory = Files.createTempDirectory("toneshelf-subsonic-")
+        val unavailable = AtomicBoolean()
+        try {
+            subsonicPlaylistFixture(beforeRequest = { exchange ->
+                unavailable.get().also { if (it) exchange.respond(503, "Offline") }
+            }).use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        val remembered = PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val state = withTimeout(10_000) {
+                                model.state.first { it.serverLabel != null && !it.serverBusy }
+                            }
+                            check(state.playlists.isEmpty())
+                            val (mix, empty) = state.serverPlaylists
+                            check(state.serverPlaylists.size == 2 && mix.id == "mix + one")
+                            check(mix.tracks.map(Track::title) == listOf("B", "A", "B"))
+                            check(empty.id == "empty" && empty.tracks.isEmpty())
+                            state.navidromeRemembered
+                        }
+                        if (System.getProperty("os.name").startsWith("Windows") ||
+                            System.getenv("TONESHELF_TEST_SECRET_SERVICE") == "1") {
+                            check(remembered) { "Test requires an unlocked credential store" }
+                        }
+                        if (remembered) {
+                            check("fixture-navidrome-password" !in Files.readString(directory.resolve("preferences.json")))
+                            unavailable.set(true)
+                            PlayerModel(directory).use { model ->
+                                val state = withTimeout(10_000) {
+                                    model.state.first { it.serverSyncError != null && !it.serverBusy }
+                                }
+                                check(state.serverPlaylists.first().tracks.map(Track::title) == listOf("B", "A", "B"))
+                                unavailable.set(false)
+                                model.retryServerSync()
+                                val recovered = withTimeout(10_000) {
+                                    model.state.first { it.serverSyncError == null && !it.serverBusy }
+                                }
+                                check(recovered.serverTracks == state.serverTracks)
+                                model.disconnectServer()
+                                val disconnected = withTimeout(10_000) {
+                                    model.state.first { !it.navidromeRemembered && !it.serverBusy }
+                                }
+                                check(disconnected.serverPlaylists.isEmpty())
+                            }
+                            PlayerModel(directory).use { model ->
+                                withTimeout(10_000) { model.startupReady.first { it } }
+                                val state = model.state.value
+                                check(!state.navidromeRemembered && state.serverLabel == null)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun subsonicPlaylistDownloadsInOrderAndRetriesOnlyMissingTracks() {
+        val requests = ConcurrentLinkedQueue<String>()
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val directory = Files.createTempDirectory("toneshelf-playlist-download-").toRealPath()
+        val firstFolder = Files.createDirectory(directory.resolve("first"))
+        val nextFolder = Files.createDirectory(directory.resolve("next"))
+        val disconnectedFolder = Files.createDirectory(directory.resolve("disconnected"))
+        val unrelated = Files.writeString(firstFolder.resolve("keep.txt"), "keep")
+        try {
+            subsonicPlaylistFixture { exchange ->
+                requests += exchange.query().getValue("id")
+                if (requests.size == 1) {
+                    exchange.respond(404, "Not found")
+                } else {
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { it.write(wav) }
+                }
+            }.use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy }
+                            }
+                            val id = connected.serverPlaylists.first().id
+                            model.dismissError()
+                            model.downloadServerPlaylist(id)
+                            withTimeout(10_000) {
+                                model.state.first { it.error != null }
+                            }
+                            check(requests.isEmpty() && model.state.value.offlineTransfers.isEmpty())
+                            model.dismissError()
+                            model.downloadServerCatalog()
+                            withTimeout(10_000) { model.state.first { it.error != null } }
+                            check(requests.isEmpty() && model.state.value.offlineTransfers.isEmpty())
+                            model.dismissError()
+                            model.setServerDownloadFolder(firstFolder)
+                            val firstRoot = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != null }
+                            }.offlineFolder!!)
+                            check(firstRoot == firstFolder.resolve("ToneShelf-Offline"))
+                            Files.write(firstRoot.resolve("${"0".repeat(64)}.wav"), wav)
+                            model.downloadServerPlaylist(id)
+                            val queued = withTimeout(10_000) {
+                                model.state.first { it.offlineTransfers.isNotEmpty() && it.offlineFiles.isEmpty() }
+                            }
+                            check(queued.offlinePlaylists.single().tracks.isEmpty())
+                            withTimeout(10_000) {
+                                model.state.first { !it.serverBusy && it.offlineFiles.size == 1 && it.error != null }
+                            }
+                            check(requests.toList() == listOf("b", "a"))
+                            model.dismissError()
+                            model.setServerDownloadFolder(disconnectedFolder)
+                            val disconnectedRoot = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != firstRoot.toString() }
+                            }.offlineFolder!!)
+                            check(disconnectedRoot.parent == disconnectedFolder)
+                            model.setServerDownloadFolder(nextFolder)
+                            val nextRoot = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != disconnectedRoot.toString() }
+                            }.offlineFolder!!)
+                            check(nextRoot.parent == nextFolder)
+                            Files.delete(disconnectedRoot)
+                            model.downloadServerCatalog()
+                            val complete = withTimeout(10_000) {
+                                model.state.first { !it.serverBusy && it.offlineFiles.size == 2 && it.offlineTransfers.isEmpty() }
+                            }
+                            check(complete.error == null && complete.offlineTransfers.isEmpty()) {
+                                "Unexpected download error: ${complete.error}"
+                            }
+                            check(complete.offlineCatalogDownload == null)
+                            check(requests.toList() == listOf("b", "a", "b"))
+                            val folders = complete.offlineFiles.map { Path.of(it.track.path).parent.parent }.toSet()
+                            check(folders == setOf(firstFolder, nextFolder))
+                            val playlist = complete.offlinePlaylists.single()
+                            check(playlist.tracks.size == 3 && playlist.tracks.first() == playlist.tracks.last())
+                            check(connected.serverTracks.all { it.path in complete.downloadedPaths })
+                            model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        }
+                        PlayerModel(directory).use { offline ->
+                            withTimeout(10_000) { offline.startupReady.first { it } }
+                            val state = offline.state.value
+                            check(state.serverLabel == null && state.offlineFiles.size == 2)
+                            check(state.offlinePlaylists.single().tracks.size == 3)
+                            check(Path.of(state.offlineFolder!!).parent == nextFolder)
+                            offline.clearOfflineDownloads()
+                            val cleared = withTimeout(10_000) {
+                                offline.state.first { it.offlineFiles.size == 1 }
+                            }
+                            check(cleared.error == null)
+                            check(Path.of(cleared.offlineFiles.single().track.path).parent.parent == firstFolder)
+                            check(cleared.offlinePlaylists.single().tracks.isNotEmpty())
+                            offline.setServerDownloadFolder(firstFolder)
+                            withTimeout(10_000) {
+                                offline.state.first { it.offlineFolder == firstFolder.resolve("ToneShelf-Offline").toString() }
+                            }
+                            offline.clearOfflineDownloads()
+                            val empty = withTimeout(10_000) { offline.state.first { it.offlineFiles.isEmpty() } }
+                            check(empty.offlinePlaylists.isEmpty() && empty.offlineTransfers.isEmpty())
+                            check(Files.readString(unrelated) == "keep")
+                            check(Files.list(firstFolder).use { folders ->
+                                folders.filter(Files::isDirectory).anyMatch { Files.isRegularFile(it.resolve("${"0".repeat(64)}.wav")) }
+                            })
+                        }
+                        PlayerModel(directory).use { offline ->
+                            withTimeout(10_000) { offline.startupReady.first { it } }
+                            check(offline.state.value.offlinePlaylists.isEmpty())
+                            offline.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            withTimeout(10_000) { offline.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy } }
+                            offline.downloadServerCatalog()
+                            val bulkQueued = withTimeout(10_000) { offline.state.first { it.offlineCatalogDownload != null } }
+                            check(bulkQueued.offlinePlaylists.isEmpty())
+                            withTimeout(10_000) {
+                                offline.state.first { it.offlineCatalogDownload == null && it.offlinePlaylists.singleOrNull()?.tracks?.size == 3 }
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun selectedServerPlaylistAutomaticallyDownloadsNewTracksAfterRefresh() {
+        val requests = ConcurrentLinkedQueue<String>()
+        val expanded = AtomicBoolean(false)
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val directory = Files.createTempDirectory("toneshelf-auto-playlist-")
+        try {
+            subsonicPlaylistFixture(
+                beforeRequest = { exchange ->
+                    if (exchange.requestURI.path != "/rest/getPlaylist.view" || exchange.query()["id"] != "mix + one") {
+                        false
+                    } else {
+                        val tracks = if (expanded.get()) """{"id":"a"},{"id":"b"}""" else """{"id":"a"}"""
+                        exchange.respond(200, """{"subsonic-response":{"status":"ok","playlist":{"name":"Mix","entry":[$tracks]}}}""")
+                        true
+                    }
+                },
+                download = { exchange ->
+                    requests += exchange.query().getValue("id")
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { it.write(wav) }
+                },
+            ).use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.setServerDownloadFolder(directory)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder != null } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy }
+                            }
+                            val mix = connected.serverPlaylists.first { it.name == "Mix" }
+                            model.setAutoDownloadPlaylist(mix.offlineId, true)
+                            withTimeout(10_000) {
+                                model.state.first { it.offlineFiles.size == 1 && it.offlineTransfers.isEmpty() }
+                            }
+                            check(requests.toList() == listOf("a"))
+                            expanded.set(true)
+                            model.syncServer()
+                            val synced = withTimeout(10_000) {
+                                model.state.first { it.offlineFiles.size == 2 && it.offlineTransfers.isEmpty() }
+                            }
+                            check(synced.offlinePlaylists.single().total == 2)
+                            check(requests.toList() == listOf("a", "b"))
+                            model.setAutoDownloadPlaylist(mix.offlineId, false)
+                            withTimeout(10_000) { model.state.first { it.autoDownloadPlaylists.isEmpty() } }
+                            check(model.state.value.offlineFiles.size == 2)
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelingBulkDownloadKeepsCompletedPlaylistsAndSeparatelyQueuedTracks() {
+        val allowSlowResponse = CountDownLatch(1)
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val directory = Files.createTempDirectory("toneshelf-bulk-cancel-")
+        try {
+            subsonicPlaylistFixture(
+                beforeRequest = { exchange ->
+                    val payload = when (exchange.requestURI.path) {
+                        "/rest/getAlbum.view" -> ""","album":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"}]}"""
+                        "/rest/getPlaylists.view" -> ""","playlists":{"playlist":[{"id":"solo"},{"id":"others"}]}"""
+                        "/rest/getPlaylist.view" -> if (exchange.query()["id"] == "solo") {
+                            ""","playlist":{"name":"Solo","entry":[{"id":"a"},{"id":"a"}]}"""
+                        } else {
+                            ""","playlist":{"name":"Others","entry":[{"id":"b"},{"id":"c"}]}"""
+                        }
+                        else -> null
+                    }
+                    if (payload == null) false else {
+                        exchange.respond(200, """{"subsonic-response":{"status":"ok"$payload}}""")
+                        true
+                    }
+                },
+                download = { exchange ->
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { stream ->
+                        if (exchange.query()["id"] == "b") {
+                            stream.write(wav, 0, wav.size / 2)
+                            stream.flush()
+                            allowSlowResponse.await(12, TimeUnit.SECONDS)
+                        } else stream.write(wav)
+                    }
+                },
+            ).use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.setServerDownloadFolder(directory)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder != null } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.size == 2 && !it.serverBusy }
+                            }
+                            model.downloadServerCatalog()
+                            val progress = withTimeout(10_000) {
+                                model.state.first { it.offlineTransfers.any { job -> job.title == "B" && job.received > 0 } }
+                            }
+                            check(progress.offlineCatalogDownload?.ready == 1)
+                            check(progress.offlinePlaylists.single().let { it.name == "Solo" && it.tracks.size == 2 })
+                            model.download(connected.serverTracks.single { it.title == "C" })
+                            val store = OfflineDownloadsStore(directory.resolve("offline-downloads.json"))
+                            withTimeout(5_000) {
+                                while (store.read().queue.none { it.title == "C" && it.catalogOnly == false }) delay(10)
+                            }
+                            model.cancelServerCatalogDownload()
+                            val cancelNotice = tr("Массовая загрузка отменена. Скачанные треки сохранены.")
+                            withTimeout(10_000) {
+                                model.state.first { it.offlineCatalogDownload == null && it.notice == cancelNotice }
+                            }
+                            allowSlowResponse.countDown()
+                            val canceled = withTimeout(10_000) {
+                                model.state.first {
+                                    it.offlineCatalogDownload == null && it.offlineTransfers.isEmpty() && it.offlineFiles.size == 2
+                                }
+                            }
+                            check(canceled.offlinePlaylists.single().name == "Solo")
+                            check(canceled.error == null) { "Canceling a transfer showed an error: ${canceled.error}" }
+                            check(canceled.offlineFiles.all { it.track.path in canceled.downloadedPaths })
+                            check(connected.serverTracks.single { it.title == "B" }.path !in canceled.downloadedPaths)
+                            model.disconnectServer()
+                            withTimeout(10_000) { model.state.first { it.serverLabel == null && !it.serverBusy } }
+                        }
+                        PlayerModel(directory).use { restored ->
+                            withTimeout(10_000) { restored.startupReady.first { it } }
+                            check(restored.state.value.offlinePlaylists.single().tracks.size == 2)
+                        }
+                    }
+                }
+            }
+        } finally {
+            allowSlowResponse.countDown()
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadRejectsUnsupportedAudioAndCanRetryUnavailableServer() {
+        val transient = AtomicBoolean(true)
+        subsonicPlaylistFixture(beforeRequest = { exchange ->
+            if (exchange.requestURI.path == "/rest/getAlbum.view") {
+                exchange.respond(200, """{"subsonic-response":{"status":"ok","album":{"song":[
+                    {"id":"a","suffix":"webm"},{"id":"b","suffix":"wav"}]}}}""")
+                true
+            } else false
+        }) { exchange ->
+            when {
+                exchange.query()["id"] == "a" -> exchange.respond(200, "audio", "audio/webm")
+                transient.getAndSet(false) -> exchange.respond(503, "Offline")
+                else -> exchange.respond(200, "audio", "audio/wav")
+            }
+        }.use { fixture ->
+            val directory = Files.createTempDirectory("toneshelf-transient-download")
+            try {
+                MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password").use { server ->
+                    val tracks = server.tracks().associateBy(RemoteTrack::id)
+                    assertFailsWith<IOException> { server.download(tracks.getValue("a"), directory) }
+                    assertFailsWith<MusicServerUnavailable> { server.download(tracks.getValue("b"), directory) }
+                    check(Files.list(directory).use { it.count() } == 0L)
+                    check(Files.readString(server.download(tracks.getValue("b"), directory)) == "audio")
+                }
+            } finally {
+                directory.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun serverJsonTimesOutWhenHeadersArriveButTheBodyStalls() {
+        val release = CountDownLatch(1)
+        withFixture { exchange ->
+            exchange.sendResponseHeaders(200, 8)
+            exchange.responseBody.write("{".encodeToByteArray())
+            exchange.responseBody.flush()
+            release.await(5, TimeUnit.SECONDS)
+        }.use { fixture ->
+            try {
+                val failure = assertFailsWith<MusicServerUnavailable> {
+                    json(Endpoint(URI.create(fixture.base)), timeout = java.time.Duration.ofSeconds(1), timedBody = true)
+                }
+                check(failure.message == tr("Сервер не ответил вовремя"))
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun downloadChecksCloseDelimitedOriginalAgainstServerSize() {
+        val directory = Files.createTempDirectory("toneshelf-close-delimited-download")
+        try {
+            ServerSocket().use { fixture ->
+                fixture.bind(InetSocketAddress("127.0.0.1", 0))
+                fixture.soTimeout = 5_000
+                Executors.newSingleThreadExecutor().use { worker ->
+                    val served = worker.submit {
+                        repeat(4) { request ->
+                            fixture.accept().use { socket ->
+                                socket.soTimeout = 5_000
+                                val input = socket.getInputStream().bufferedReader()
+                                val path = input.readLine().split(' ')[1].substringBefore('?')
+                                val headers = generateSequence(input::readLine).takeWhile(String::isNotEmpty).toList()
+                                val length = headers.firstOrNull { it.startsWith("Content-Length:", ignoreCase = true) }
+                                    ?.substringAfter(':')?.trim()?.toInt() ?: 0
+                                repeat(length) { check(input.read() >= 0) }
+                                val (type, body) = when (path) {
+                                    "/Users/AuthenticateByName" -> "application/json" to """{"AccessToken":"token","User":{"Id":"listener"}}"""
+                                    "/Items" -> "application/json" to """{"TotalRecordCount":1,"Items":[{
+                                        "Id":"track","MediaSources":[{"Container":"flac","Size":4}]
+                                    }]}"""
+                                    else -> "audio/flac" to if (request == 2) "fl" else "flac"
+                                }
+                                socket.getOutputStream().write(
+                                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: $type\r\n\r\n$body".encodeToByteArray(),
+                                )
+                            }
+                        }
+                    }
+                    try {
+                        val base = "http://127.0.0.1:${fixture.localPort}"
+                        MusicServer.connect(ServerKind.JELLYFIN, base, "listener", "fixture-password").use { server ->
+                            val track = server.tracks().single()
+                            assertFailsWith<IOException> { server.download(track, directory) }
+                            check(Files.list(directory).use { it.count() } == 0L)
+                            check(Files.readString(server.download(track, directory)) == "flac")
+                        }
+                        served.get(5, TimeUnit.SECONDS)
+                    } finally {
+                        fixture.close()
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun jellyfinRejectsIncompleteCatalogAndReportsExpiredAuthentication() {
+        val catalogStatus = AtomicInteger(200)
+        val catalogPage = AtomicReference("""{"TotalRecordCount":1,"Items":[{"Id":"track"}]}""")
+        withFixture { exchange ->
+            when (exchange.requestURI.path) {
+                "/Users/AuthenticateByName" -> exchange.respond(200, """{"AccessToken":"token","User":{"Id":"listener"}}""")
+                "/Items" -> exchange.respond(catalogStatus.get(), catalogPage.get())
+                else -> exchange.respond(404, "")
+            }
+        }.use { fixture ->
+            MusicServer.connect(ServerKind.JELLYFIN, fixture.base, "listener", "fixture-password").use { server ->
+                check(server.tracks().map(RemoteTrack::id) == listOf("track"))
+                for (page in listOf(
+                    """{"TotalRecordCount":1,"Items":[]}""",
+                    """{"Items":{}}""",
+                    """{"TotalRecordCount":2,"Items":[{"Id":"track"}]}""",
+                )) {
+                    catalogPage.set(page)
+                    assertFailsWith<IOException> { server.tracks() }
+                }
+                catalogStatus.set(401)
+                assertFailsWith<MusicServerAuthenticationExpired> { server.tracks() }
+            }
+        }
+    }
+
+    @Test
+    fun removingBulkDownloadedPlaylistReclaimsItsFilesAndDisablesSubscription() {
+        val directory = Files.createTempDirectory("toneshelf-offline-removal").toRealPath()
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        val requests = AtomicInteger()
+        try {
+            subsonicPlaylistFixture { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.set("Content-Type", "audio/wav")
+                exchange.sendResponseHeaders(200, wav.size.toLong())
+                exchange.responseBody.use { it.write(wav) }
+            }.use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.setServerDownloadFolder(directory)
+                            val root = Path.of(withTimeout(10_000) {
+                                model.state.first { it.offlineFolder != null }
+                            }.offlineFolder!!)
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy }
+                            }
+                            val id = connected.serverPlaylists.first().offlineId
+                            val playlistKeys = connected.serverPlaylists.first().downloadKeys.toSet()
+                            model.downloadServerCatalog()
+                            val finished = withTimeout(10_000) {
+                                model.state.first { it.offlinePlaylists.singleOrNull()?.tracks?.size == 3 && it.offlineTransfers.isEmpty() }
+                            }
+                            check(finished.offlineFiles.map { it.track.title }.toSet() == setOf("A", "B"))
+                            val original = finished.offlineFiles.map { Path.of(it.track.path) }
+                            model.setAutoDownloadPlaylist(id, true)
+                            withTimeout(10_000) { model.state.first { id in it.autoDownloadPlaylists } }
+                            val next = Files.createDirectory(directory.resolve("next"))
+                            model.setServerDownloadFolder(next)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder == next.resolve("ToneShelf-Offline").toString() } }
+                            val moved = Files.move(root, directory.resolve("unmounted"))
+                            model.dismissError()
+                            model.removeOfflinePlaylist(id, playlistKeys)
+                            withTimeout(10_000) { model.state.first { it.error != null } }
+                            val store = OfflineDownloadsStore(directory.resolve("offline-downloads.json"))
+                            check(store.read().playlists.any { it.id == id })
+                            check(original.all { Files.isRegularFile(moved.resolve(it.fileName)) })
+                            Files.move(moved, root)
+                            model.dismissError()
+                            model.removeOfflinePlaylist(id, playlistKeys)
+                            withTimeout(10_000) {
+                                model.state.first { it.offlineFiles.isEmpty() && id !in it.autoDownloadPlaylists }
+                            }
+                            check(original.none { Files.exists(it) } && requests.get() == 2)
+                            check(store.read().playlists.none { it.id == id })
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removingPlaylistFilesAfterItsDownloadEntryWasRemovedDeletesSharedFilesWithinItsScope() {
+        val directory = Files.createTempDirectory("toneshelf-legacy-offline-removal").toRealPath()
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        try {
+            subsonicPlaylistFixture(beforeRequest = { exchange ->
+                val response = when (exchange.requestURI.path) {
+                    "/rest/getAlbum.view" -> """"album":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"},{"id":"d","title":"D"}]}"""
+                    "/rest/getPlaylist.view" -> if (exchange.query()["id"] == "mix + one")
+                        """"playlist":{"name":"Mix","entry":[{"id":"a"},{"id":"b"},{"id":"c"}]}""" else null
+                    else -> null
+                }
+                if (response != null) exchange.respond(200, """{"subsonic-response":{"status":"ok",$response}}""")
+                response != null
+            }).use { fixture ->
+                val store = OfflineDownloadsStore(directory.resolve("offline-downloads.json"))
+                val root = Files.createDirectory(directory.resolve("ToneShelf-Offline"))
+                val (id, keys) = MusicServer.connect(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password").use { server ->
+                    "${server.downloadNamespace}:mix + one" to server.tracks().associate { it.id to it.downloadKey }
+                }
+                val unrelated = keys.getValue("d")
+                val shared = SavedServerPlaylist("${id.substringBeforeLast(':')}:shared", "Shared", listOf(keys.getValue("b"), unrelated))
+                val files = keys.mapValues { (_, key) -> Files.write(root.resolve("$key.wav"), wav) }
+                store.write(OfflineDownloads(
+                    singles = keys.values.toSet(),
+                    playlists = listOf(shared),
+                    folder = root.toString(), pastFolders = setOf(root.toString()),
+                    metadata = keys.map { (id, key) -> key to OfflineTrackMetadata(id.uppercase(), "", setOf(root.toString())) }.toMap(),
+                ))
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) { model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy } }
+                            check(connected.downloadedServerKeys == keys.values.toSet())
+                            check(connected.offlinePlaylists.none { it.id == id })
+                            model.removeOfflinePlaylist(shared.id, setOf(keys.getValue("b")))
+                            withTimeout(10_000) {
+                                model.state.first { it.error == tr("Состав загрузки изменился. Открой удаление ещё раз.") }
+                            }
+                            check(store.read().playlists == listOf(shared) && files.values.all(Files::isRegularFile))
+                            model.dismissError()
+
+                            model.removeOfflinePlaylist(id, connected.serverPlaylists.first().downloadKeys.toSet())
+                            val cleaned = withTimeout(10_000) {
+                                model.state.first { it.notice == tr("Удалено файлов · {0}", 3) }
+                            }
+                            check(cleaned.downloadedServerKeys == setOf(unrelated))
+                            check(cleaned.offlinePlaylists.single().let { it.id == shared.id && it.tracks.size == 1 })
+                            check(files.filterKeys { it != "d" }.values.none(Files::exists) && Files.isRegularFile(files.getValue("d")))
+                            check(store.read().singles == setOf(unrelated) && store.read().playlists == listOf(shared))
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unavailableDownloadExhaustsRetryBudgetAndUnblocksNextTrack() {
+        val directory = Files.createTempDirectory("toneshelf-offline-retry-budget").toRealPath()
+        val attempts = AtomicInteger()
+        val wav = ByteArrayOutputStream().also { out ->
+            val format = AudioFormat(8000f, 16, 1, true, false)
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000)), format, 8000).use { audio ->
+                AudioSystem.write(audio, AudioFileFormat.Type.WAVE, out)
+            }
+        }.toByteArray()
+        try {
+            subsonicPlaylistFixture { exchange ->
+                if (exchange.query()["id"] == "b") {
+                    attempts.incrementAndGet()
+                    exchange.respond(503, "Offline")
+                } else {
+                    exchange.responseHeaders.set("Content-Type", "audio/wav")
+                    exchange.sendResponseHeaders(200, wav.size.toLong())
+                    exchange.responseBody.use { it.write(wav) }
+                }
+            }.use { fixture ->
+                runBlocking {
+                    withContext(Dispatchers.Swing) {
+                        PlayerModel(directory).use { model ->
+                            withTimeout(10_000) { model.startupReady.first { it } }
+                            model.setServerDownloadFolder(directory)
+                            withTimeout(10_000) { model.state.first { it.offlineFolder != null } }
+                            model.connectServer(ServerKind.SUBSONIC, fixture.base, "user", "fixture-navidrome-password")
+                            val connected = withTimeout(10_000) {
+                                model.state.first { it.serverPlaylists.isNotEmpty() && !it.serverBusy }
+                            }
+                            model.downloadServerPlaylist(connected.serverPlaylists.first().id)
+                            withTimeout(10_000) { model.state.first { it.offlineTransfers.any { job -> job.waiting } } }
+                            val settled = withTimeout(10_000) {
+                                model.state.first {
+                                    it.offlineFiles.size == 1 && it.offlineTransfers.singleOrNull()?.failure != null
+                                }
+                            }
+                            check(attempts.get() == 3)
+                            check(settled.offlineTransfers.single().title == "B" && settled.offlineTransfers.single().retryable)
+                            check(settled.offlineFiles.single().track.title == "A")
+                        }
+                    }
+                }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removingPlaylistRequestsPreservesOtherSources() {
+        val pending = DownloadRequest("track", "account", "Track", "Artist", catalogOnly = true)
+        val initial = OfflineDownloads(catalogDownloads = mapOf("account" to setOf(pending.key))).enqueue(listOf(pending))
+        val first = SavedServerPlaylist("first", "First", listOf(pending.key))
+        val second = SavedServerPlaylist("second", "Second", listOf(pending.key))
+        val shared = initial.enqueue(listOf(pending.copy(catalogOnly = false)), first)
+            .enqueue(listOf(pending.copy(catalogOnly = false)), second)
+        val remaining = shared.removePlaylistRequests(first.id)
+        check(remaining.playlistOwners(remaining.queue.single()) == setOf(second.id))
+        val catalog = remaining.removePlaylistRequests(second.id)
+        check(!catalog.isStandalone(catalog.queue.single()) && catalog.playlistOwners(catalog.queue.single()).isEmpty())
+        val independent = shared.enqueue(listOf(pending.copy(catalogOnly = false)))
+            .removePlaylistRequests(first.id).removePlaylistRequests(second.id)
+        check(independent.isStandalone(independent.queue.single()))
+        check(independent.removeBatchKeys(setOf(pending.key)).queue.single().key == pending.key)
+        val withoutStandalone = shared.enqueue(listOf(pending.copy(catalogOnly = false))).removeStandaloneRequest(pending.key)
+        check(!withoutStandalone.isStandalone(withoutStandalone.queue.single()))
+        check(withoutStandalone.playlistOwners(withoutStandalone.queue.single()) == setOf(first.id, second.id))
+        val catalogOnly = independent.removeStandaloneRequest(pending.key)
+        check(catalogOnly.queue.single().catalogOnly == true)
+        check(independent.removeBatchKeys(setOf(pending.key)).removeStandaloneRequest(pending.key).queue.isEmpty())
+        val old = OfflineDownloads(queue = listOf(pending.copy(catalogOnly = null)), catalogDownloads = initial.catalogDownloads)
+        check(old.isStandalone(old.queue.single()))
+    }
+
+    private fun subsonicPlaylistFixture(
+        beforeRequest: (HttpExchange) -> Boolean = { false },
+        download: (HttpExchange) -> Unit = { it.respond(404, "") },
+    ): Fixture =
+        withFixture { exchange ->
+            if (beforeRequest(exchange)) return@withFixture
+            val params = exchange.query()
+            val hash = MessageDigest.getInstance("MD5").digest(("fixture-navidrome-password" + params["s"]).encodeToByteArray())
+            val token = HexFormat.of().formatHex(hash)
+            check(params["u"] == "user" && params["t"] == token)
+            val response = when (exchange.requestURI.path) {
+                "/rest/ping.view" -> """{"status":"ok"}"""
+                "/rest/getAlbumList2.view" -> if (exchange.query()["offset"] == "0") {
+                    """{"status":"ok","albumList2":{"album":[{"id":"album"}]}}"""
+                } else """{"status":"ok","albumList2":{}}"""
+                "/rest/getAlbum.view" -> """{"status":"ok","album":{"song":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}}"""
+                "/rest/getPlaylists.view" -> """{"status":"ok","playlists":{"playlist":[
+                    {"id":"mix + one","name":"Mix"},{"id":"empty","name":"Empty"},{"id":"gone","name":"Gone"}]}}"""
+                "/rest/getPlaylist.view" -> when (exchange.query()["id"]) {
+                    "mix + one" -> """{"status":"ok","playlist":{"name":"Mix","entry":[{"id":"b"},{"id":"a"},{"id":"b"}]}}"""
+                    "empty" -> """{"status":"ok","playlist":{"name":"Empty"}}"""
+                    else -> """{"status":"failed","error":{"code":70}}"""
+                }
+                "/rest/download.view" -> return@withFixture download(exchange)
+                else -> error("Unexpected API request")
+            }
+            exchange.respond(200, """{"subsonic-response":$response}""")
+        }
+
+    @Test
     fun lrclibSearchPreservesVersionsAndIndependentLyricsFormats() {
         withFixture { exchange ->
             val params = exchange.query()
@@ -326,6 +1281,23 @@ class MusicServerTest {
             check(results[0].durationMs == 42_100L)
             check(results[0].plain == "Plain line" && results[0].synced == "[00:00.00]First line")
             check(results[1].plain == "Different version" && results[1].synced == null)
+        }
+    }
+
+    @Test
+    fun lrclibLyricsfileTakesPriorityAndShowsWordTimingOnlyForTimedWords() {
+        withFixture { exchange ->
+            val withWords = "version: 1.0\nlines:\n- start_ms: 1000\n  text: One two\n  words:\n  - {start_ms: 1000, text: One}\n  - {start_ms: 1400, text: two}\n"
+            val lineOnly = "version: 1.0\nlines:\n- start_ms: 1000\n  text: One two\n"
+            val payload = listOf(withWords, lineOnly, "version: 2.0").mapIndexed { index, lyricsfile ->
+                """{"id":${index + 1},"name":"Fixture","syncedLyrics":"[00:01.00]One two","lyricsfile":${kotlinx.serialization.json.JsonPrimitive(lyricsfile)}}"""
+            }.joinToString(prefix = "[", postfix = "]")
+            exchange.respond(200, payload)
+        }.use { fixture ->
+            val results = OnlineLyrics.search("Fixture", "", URI.create(fixture.base))
+            check(results.map { it.hasWordTiming } == listOf(true, false, false))
+            check(results.first().synced == "[00:01.00]<00:01.00>One <00:01.40>two")
+            check(results.drop(1).all { it.synced == "[00:01.00]One two" })
         }
     }
 
@@ -500,8 +1472,9 @@ class MusicServerTest {
         responseBody.use { it.write(bytes) }
     }
 
-    private fun withFixture(handler: (HttpExchange) -> Unit): Fixture {
+    private fun withFixture(executor: Executor? = null, handler: (HttpExchange) -> Unit): Fixture {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = executor
         server.createContext("/") { exchange -> exchange.use(handler) }
         server.start()
         return Fixture(server)

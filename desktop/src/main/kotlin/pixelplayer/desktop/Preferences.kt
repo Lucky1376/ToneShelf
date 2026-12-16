@@ -10,6 +10,8 @@ import java.nio.file.StandardCopyOption
 import pixelplayer.desktop.i18n.AppLanguage
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
+import pixelplayer.desktop.online.PlaybackCache
+import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
 
 @Serializable
 internal data class Preferences(
@@ -53,10 +55,16 @@ internal data class Preferences(
     val jioSaavnSearchArtwork: Boolean = false,
     val searchScale: Float = 1.15f,
     val jioSaavnDownloadFolder: String? = null,
+    val vkDownloadFolder: String? = null,
+    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",
     val useOnlineServiceProxy: Boolean = false,
     val dailyMixFromAi: Boolean = false,
+    val navidromeRemembered: Boolean = false,
+    val playbackCacheEnabled: Boolean = false,
+    val playbackCacheLimit: Long = PlaybackCache.DEFAULT_LIMIT,
+    val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
 )
 
 internal class PreferencesStore(private val path: Path) {

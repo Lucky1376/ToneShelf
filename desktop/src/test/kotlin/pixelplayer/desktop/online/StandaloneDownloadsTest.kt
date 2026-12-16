@@ -1,0 +1,81 @@
+package pixelplayer.desktop.online
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.io.TempDir
+import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.Preferences
+import pixelplayer.desktop.PreferencesStore
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class StandaloneDownloadsTest {
+    @TempDir
+    lateinit var root: Path
+
+    @Test
+    fun `counts completed files from each service once and omits partial files`() {
+        val shared = Files.createDirectory(root.resolve("Shared"))
+        val vk = Files.createDirectory(root.resolve("VK"))
+        val soulseekFile = Files.write(shared.resolve("Artist - Soulseek.flac"), ByteArray(9))
+        val jioFile = Files.write(shared.resolve("Artist - JioSaavn.m4a"), byteArrayOf(0, 0, 0, 12) + "ftypM4A ".encodeToByteArray())
+        val vkFile = Files.write(vk.resolve("Artist - VK track [VK -10_25].mp3"), ByteArray(15))
+        Files.write(vk.resolve("unfinished.part"), ByteArray(22))
+        Files.write(vk.resolve("Empty [VK -10_26].mp3"), byteArrayOf())
+        Files.write(vk.resolve("Unrelated.mp3"), ByteArray(63))
+        Files.write(shared.resolve("a".repeat(64) + ".flac"), ByteArray(99))
+        Files.write(shared.resolve("Unrelated legacy.flac"), ByteArray(99))
+        val folders = mapOf(DownloadService.Soulseek to shared, DownloadService.JioSaavn to shared, DownloadService.VkMusic to vk)
+        val registered = mapOf(soulseekFile to DownloadService.Soulseek, jioFile to DownloadService.JioSaavn).map { (file, service) ->
+            val stored = checkNotNull(downloadAttributes(file))
+            file.toRealPath().toString() to StandaloneDownloadRecord(service, stored.size(), stored.lastModifiedTime().toMillis())
+        }.toMap()
+
+        val downloads = scanStandaloneDownloads(folders, registered).associateBy { Path.of(it.file.track.path) }
+        assertEquals(36L, downloads.values.sumOf { it.file.bytes })
+        assertEquals(setOf(DownloadService.Soulseek), downloads.getValue(soulseekFile).services)
+        assertEquals(setOf(DownloadService.JioSaavn), downloads.getValue(jioFile).services)
+        assertEquals(setOf(DownloadService.VkMusic), downloads.getValue(vkFile).services)
+        assertEquals("VK track", downloads.getValue(vkFile).file.track.title)
+        assertEquals(mapOf(vkFile to "-10_25"), existingVkDownloadFiles(vk))
+        Files.delete(vkFile)
+        assertEquals(setOf(soulseekFile, jioFile), scanStandaloneDownloads(folders, registered).map { Path.of(it.file.track.path) }.toSet())
+        Files.write(jioFile, ByteArray(20))
+        assertEquals(listOf(soulseekFile), scanStandaloneDownloads(folders, registered).map { Path.of(it.file.track.path) })
+    }
+
+    @Test
+    fun `removing a VK download refreshes the manager and keeps the playback cache and other files`() = runBlocking {
+        val profile = Files.createDirectory(root.resolve("profile"))
+        val folder = Files.createDirectory(root.resolve("VK"))
+        val target = Files.write(folder.resolve("Artist - Track [VK -10_25].mp3"), ByteArray(9))
+        val other = Files.write(folder.resolve("Artist - Other [VK -10_26].mp3"), ByteArray(15))
+        val unrelated = Files.write(folder.resolve("Keep me.mp3"), ByteArray(11))
+        PreferencesStore(profile.resolve("preferences.json")).write(Preferences(vkDownloadFolder = folder.toString()))
+
+        withContext(Dispatchers.Swing) {
+            PlayerModel(profile).use { model ->
+                withTimeout(10_000) { model.startupReady.first { it } }
+                val cache = Files.write(profile.resolve("vk-play/-10_25.audio"), ByteArray(20))
+                model.refreshStandaloneDownloads()
+                withTimeout(10_000) { model.state.first { it.standaloneDownloads.size == 2 && it.vkDownloaded.size == 2 } }
+                model.removeVkDownload(VkTrack("fixture", -10, 25, "Track", "Artist", 0))
+                val updated = withTimeout(10_000) {
+                    model.state.first { it.standaloneDownloads.size == 1 && it.vkDownloaded == setOf("-10_26") }
+                }
+                assertEquals(other.toRealPath(), Path.of(updated.standaloneDownloads.single().file.track.path))
+                assertFalse(Files.exists(target))
+                assertTrue(Files.exists(cache))
+                assertTrue(Files.exists(unrelated))
+            }
+        }
+    }
+}

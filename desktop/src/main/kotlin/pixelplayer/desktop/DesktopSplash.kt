@@ -56,7 +56,6 @@ internal fun DesktopSplash(
     darkOverride: Boolean?,
     animate: Boolean,
     contentReady: Boolean,
-    onEntranceFinished: () -> Unit,
     onFinished: () -> Unit,
 ) {
     val dark = darkOverride ?: isSystemInDarkTheme()
@@ -109,7 +108,6 @@ internal fun DesktopSplash(
         }
         }
         entranceFinished = true
-        onEntranceFinished()
     }
     LaunchedEffect(entranceFinished, contentReady) {
         if (!entranceFinished || !contentReady) return@LaunchedEffect

@@ -24,6 +24,7 @@ private fun identity(value: String) = value.trim().lowercase(Locale.ROOT)
 
 // Defaults and the double-backslash escape are from PixelPlayerOSS Extensions.kt and UserPreferencesRepository.kt.
 private val delimiters = listOf("/", ";", ",", "+", "&")
+private val escapes = delimiters.mapIndexed { index, delimiter -> "\u0001$index\u0001" to delimiter }
 private const val words = """featuring|feat\.?|ft\.?|vs\.?|versus|with|prod\.?"""
 private val separators = Regex("""\s+(?:$words)(?:\s+|$)|^(?:$words)\s+|\s+[x×]\s+|[/;,&]|(?<=\s)\+(?=\s)""", RegexOption.IGNORE_CASE)
 private val featured = Regex("""[(\[]\s*(?:featuring|feat\.?|ft\.?|with|prod\.?)\s+(.+?)\s*[)\]]""", RegexOption.IGNORE_CASE)
@@ -31,28 +32,34 @@ private val featured = Regex("""[(\[]\s*(?:featuring|feat\.?|ft\.?|with|prod\.?)
 internal fun splitArtistCredits(text: String): List<String> {
     val original = text.knownTag()
     if (original.isEmpty()) return emptyList()
+    val escaped = "\\\\" in original
     var protected = original
-    val escapes = delimiters.mapIndexed { index, delimiter -> "\u0001$index\u0001" to delimiter }
-    for ((placeholder, delimiter) in escapes) protected = protected.replace("\\\\$delimiter", placeholder)
+    if (escaped) for ((placeholder, delimiter) in escapes) protected = protected.replace("\\\\$delimiter", placeholder)
     return separators.split(protected).map { part ->
-        escapes.fold(part) { restored, (placeholder, delimiter) -> restored.replace(placeholder, delimiter) }.trim()
+        if (!escaped) part.trim()
+        else escapes.fold(part) { restored, (placeholder, delimiter) -> restored.replace(placeholder, delimiter) }.trim()
     }.filter(String::isNotEmpty).distinctBy(::identity).ifEmpty { listOf(original) }
 }
 
-internal fun Track.artistCredits(): List<String> =
-    (splitArtistCredits(artist) + featured.findAll(title).flatMap { splitArtistCredits(it.groupValues[1]) }).distinctBy(::identity)
+private fun String.mayHaveFeature() = '(' in this || '[' in this
 
-internal fun Track.displayTitle(): String = featured.replace(title, "").trim().ifBlank { title }
+internal fun Track.artistCredits(): List<String> {
+    val main = splitArtistCredits(artist)
+    if (!title.mayHaveFeature()) return main
+    return (main + featured.findAll(title).flatMap { splitArtistCredits(it.groupValues[1]) }).distinctBy(::identity)
+}
+
+internal fun Track.displayTitle(): String =
+    (if (title.mayHaveFeature()) featured.replace(title, "") else title).trim().ifBlank { title }
 internal fun Track.displayArtist(): String = artistCredits().joinToString(", ").ifBlank { tr("Неизвестный исполнитель") }
 
 internal fun Track.albumKey(): AlbumKey {
     val title = album.knownTag()
     val credit = albumArtist.knownTag()
-    val fallback = artistCredits().firstOrNull()
     val identity = when {
         credit.isNotBlank() -> splitArtistCredits(credit).map(::identity).sorted().joinToString("\u0001")
-        !fallback.isNullOrBlank() -> identity(fallback)
-        else -> runCatching { Path.of(path).parent?.toString()?.let(::identity) }.getOrNull().orEmpty()
+        else -> artistCredits().firstOrNull()?.takeIf(String::isNotBlank)?.let(::identity)
+            ?: runCatching { Path.of(path).parent?.toString()?.let(::identity) }.getOrNull().orEmpty()
     }
     return AlbumKey(identity(title), identity)
 }
@@ -68,11 +75,13 @@ private fun Track.releaseFolder(): String? = runCatching {
 private fun resolveAlbumKeys(tracks: List<Track>): Map<String, AlbumKey> = buildMap {
     for ((title, members) in tracks.groupBy { identity(it.album.knownTag()) }) {
         val explicit = members.filter { it.albumArtist.knownTag().isNotBlank() }.groupBy(Track::albumKey)
+        explicit.forEach { (key, tracks) -> tracks.forEach { put(it.path, key) } }
         for (track in members) {
+            if (track.path in this) continue
             val ownKey = track.albumKey()
-            val folder = track.releaseFolder()
-            val credits = splitArtistCredits(track.artist).map(::identity).toSet()
-            val inherited = if (title.isNotBlank() && track.albumArtist.knownTag().isBlank() && folder != null) {
+            val folder = if (title.isNotBlank() && explicit.isNotEmpty()) track.releaseFolder() else null
+            val inherited = if (folder != null) {
+                val credits = splitArtistCredits(track.artist).map(::identity).toSet()
                 explicit.entries.filter { (key, siblings) ->
                     siblings.any { it.releaseFolder() == folder } &&
                         (credits.isEmpty() || key.credit.split('\u0001').any { it in credits }) &&
@@ -105,8 +114,9 @@ internal fun groupLibrary(tracks: List<Track>): LibraryGroups {
 
     val contributions = linkedMapOf<String, Pair<String, MutableList<Track>>>()
     for (track in ordered) {
-        val credits = (track.artistCredits() + splitArtistCredits(track.albumArtist))
-            .distinctBy(::identity).ifEmpty { listOf("") }
+        val main = track.artistCredits()
+        val credits = (if (track.artist == track.albumArtist || track.albumArtist.isBlank()) main
+            else (main + splitArtistCredits(track.albumArtist)).distinctBy(::identity)).ifEmpty { listOf("") }
         for (credit in credits) {
             contributions.getOrPut(identity(credit).ifEmpty { "неизвестный исполнитель" }) { credit to mutableListOf() }.second.add(track)
         }

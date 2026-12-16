@@ -19,6 +19,8 @@ internal class LibraryQuery(text: String) {
     val active: Boolean get() = tokens.isNotEmpty()
 
     fun matches(vararg fields: String): Boolean {
+        if (!active) return true
+        if (tokens.size == 1) return fields.any { tokens[0] in foldSearch(it) }
         val folded = fields.map(::foldSearch)
         return tokens.all { token -> folded.any { token in it } }
     }
@@ -28,25 +30,32 @@ internal class LibraryQuery(text: String) {
         return tokens.any { it in field }
     }
 
-    fun matches(track: Track): Boolean = matches(track.title, track.artist, track.album, track.albumArtist, track.genre)
+    fun matches(track: Track): Boolean = !active || matches(track.title, track.artist, track.album, track.albumArtist, track.genre)
 }
 
 internal fun searchLibrary(
     query: String,
     tracks: List<Track>,
     groups: LibraryGroups = groupLibrary(tracks),
+    checkCancellation: () -> Unit = {},
 ): LibrarySearchResults {
     val terms = LibraryQuery(query)
     if (!terms.active) return LibrarySearchResults()
-    val matchingTracks = tracks.distinctBy(Track::path).filter(terms::matches)
-    val paths = matchingTracks.mapTo(hashSetOf(), Track::path)
+    val seen = HashSet<String>(tracks.size)
+    val paths = hashSetOf<String>()
+    val matchingTracks = tracks.filter {
+        checkCancellation()
+        seen.add(it.path) && terms.matches(it) && paths.add(it.path)
+    }
     return LibrarySearchResults(
         tracks = matchingTracks,
         albums = groups.albums.filter { album ->
+            checkCancellation()
             terms.matches(album.title, album.artist) ||
                 (terms.touches(album.title) || terms.touches(album.artist)) && album.tracks.any { it.path in paths }
         },
         artists = groups.artists.filter { artist ->
+            checkCancellation()
             terms.matches(artist.name) || terms.touches(artist.name) && artist.tracks.any { it.path in paths }
         },
     )

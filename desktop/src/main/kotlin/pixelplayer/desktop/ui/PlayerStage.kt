@@ -1,6 +1,7 @@
 package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.online.downloadId
 import pixelplayer.desktop.i18n.currentLocale
 
 import androidx.compose.animation.*
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
@@ -18,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -33,8 +36,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -57,16 +60,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +77,7 @@ import java.util.Locale
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pixelplayer.desktop.PlayerModel
@@ -110,10 +113,11 @@ internal fun PlayerStage(
     val animated = LocalPixelMotion.current
     val liveStage = if (stage == Stage.Lyrics && current == null) Stage.Now else stage
     val appearance = state.appearance
-    val changingShape = rememberPlayerArtworkShape(appearance.artworkShape, appearance.artworkCornerRadiusDp.dp,
+    val changingShape = rememberArtworkOutline(appearance.artworkShape, appearance.artworkCornerRadiusDp.dp,
         appearance.artworkPetalCount, compact = liveStage != Stage.Now)
     Column(modifier.fillMaxSize().clipToBounds()) {
-        PlaybackCapsule(state, model, liveStage, onStage, editTrack)
+        val timeline = rememberLyricTimeline(state, model)
+        PlaybackCapsule(state, model, liveStage, timeline, onStage, editTrack)
         Surface(
             modifier = Modifier.fillMaxWidth().weight(1f), shape = LargeCorner,
             color = if (current != null) colors.primaryContainer else colors.surfaceContainerLow,
@@ -157,7 +161,7 @@ internal fun PlayerStage(
                         ) else Modifier
                         when (route) {
                             Stage.Now -> NowPlayingBody(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
-                            Stage.Lyrics -> LyricsPane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
+                            Stage.Lyrics -> LyricsPane(state, model, timeline, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
                             Stage.Queue -> QueuePane(state, model, cover, artworkModifier, changingShape, openAlbum, artists, openArtist)
                         }
                     }
@@ -173,7 +177,7 @@ private fun NowPlayingBody(
     model: PlayerModel,
     cover: CoverData?,
     artworkModifier: Modifier,
-    artworkShape: Shape,
+    artworkShape: State<Shape>,
     openAlbum: (() -> Unit)?,
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
@@ -202,13 +206,13 @@ private fun NowPlayingBody(
         val short = maxHeight < 460.dp
         val placeArt: @Composable (Modifier) -> Unit = { bounds ->
             Box(artworkModifier.then(bounds).coverSwipe(model, current.path)
-                .clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
+                .clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
                 trackTransition.AnimatedContent(
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = { trackEnter(animated) togetherWith trackExit(animated) },
                     contentKey = { it.track.path },
                 ) { displayed ->
-                    Cover(displayed.cover, Modifier.fillMaxSize(), artworkShape, displayed.track, true)
+                    Cover(displayed.cover, Modifier.fillMaxSize().clipArtwork(artworkShape), null, displayed.track, true)
                 }
             }
         }
@@ -223,7 +227,7 @@ private fun NowPlayingBody(
                         TrackLabel(displayed.track, Modifier.fillMaxWidth(), large = true,
                             artists = artists.takeIf { displayed.track.path == current.path }.orEmpty(), openArtist = openArtist)
                     }
-                    JioSaavnDownloadAction(state, model)
+                    PlayerDownloadAction(state, model)
                 }
                 Spacer(Modifier.height(if (landscape) 10.dp else 4.dp))
                 SeekBar(state, model, showFile = state.appearance.fileInfo)
@@ -285,8 +289,12 @@ internal fun TrackLabel(
         else -> { { chooser = true } }
     }
     Column(modifier) {
-        Text(track.displayTitle(), style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(track.displayTitle(), Modifier.weight(1f, fill = false),
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TrackDownloadBadge(track)
+        }
         Box {
             Text(track.displayArtist(), Modifier.clip(RoundedCornerShape(8.dp))
                 .playerLink(if (artists.size > 1) tr("Выбрать исполнителя") else tr("Открыть исполнителя"), click)
@@ -319,28 +327,158 @@ internal fun Modifier.playerLink(label: String, action: (() -> Unit)?, onArt: Bo
         .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = action)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel) {
-    val match = model.jioSaavnMatch(state.current?.path) ?: return
-    if (match.id in state.jioSaavnDownloaded) return
-    val transfer by model.jioSaavnDownload.collectAsState()
-    if (transfer?.match?.id == match.id) {
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-            val progress = transfer?.progress
-            if (progress == null) {
-                CircularWavyProgressIndicator(modifier = Modifier.fillMaxSize().padding(3.dp))
-            } else {
-                CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(3.dp))
-                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
+    val track = state.current ?: return
+    val key = model.serverDownloadKey(track.path)
+    if (key == null) {
+        val vkTrack = model.vkTrack(track.path)
+        if (vkTrack == null) JioSaavnDownloadAction(state, model, track)
+        else {
+            val transfer by model.vkDownload.collectAsState()
+            val active = transfer
+            val status = when {
+                vkTrack.downloadId in state.vkDownloaded -> null
+                active?.id == vkTrack.downloadId -> PlayerDownloadStatus.Progress(active.progress)
+                else -> PlayerDownloadStatus.Button(enabled = active == null, label = tr("Скачать"))
+            }
+            key(track.path) {
+                PlayerDownloadControl(status) { model.downloadVk(vkTrack) }
             }
         }
-    } else {
-        FilledTonalIconButton(
-            onClick = { model.downloadJioSaavn(match) },
-            enabled = state.jioSaavnDownloadFolder != null && transfer == null,
+        return
+    }
+
+    val transfer = remember(state.offlineTransfers, key) {
+        state.offlineTransfers.firstOrNull { it.key == key }
+    }
+    val status = when {
+        track.path in state.downloadedPaths -> null
+        transfer?.active == true -> {
+            val progress = if (transfer.total > 0) {
+                (transfer.received.toDouble() / transfer.total).toFloat().coerceIn(0f, 1f)
+            } else null
+            PlayerDownloadStatus.Progress(progress)
+        }
+        transfer != null && transfer.failure == null -> {
+            val label = if (transfer.waiting) tr("Ожидает подключения") else tr("В очереди")
+            PlayerDownloadStatus.Button(enabled = false, label = label)
+        }
+        else -> PlayerDownloadStatus.Button(enabled = true, label = tr("Скачать"))
+    }
+    key(track.path) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayerDownloadControl(status) { model.download(track) }
+            if (track.path in state.queuedStandaloneDownloadPaths && transfer?.failure == null && status != null) {
+                val label = tr("Отменить загрузку")
+                DownloadTooltip(label) {
+                    ToolIcon(Glyph.Close, label, Modifier.size(36.dp), onClick = { model.cancelStandaloneDownload(key) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel, track: Track) {
+    val match = model.jioSaavnMatch(track.path) ?: return
+    val transfer by model.jioSaavnDownload.collectAsState()
+    val active = transfer
+    val status = when {
+        match.id in state.jioSaavnDownloaded -> null
+        active?.match?.id == match.id -> PlayerDownloadStatus.Progress(active.progress)
+        else -> PlayerDownloadStatus.Button(enabled = active == null, label = tr("Скачать"))
+    }
+    key(track.path) {
+        PlayerDownloadControl(status) { model.downloadJioSaavn(match) }
+    }
+}
+
+private sealed interface PlayerDownloadStatus {
+    data class Button(val enabled: Boolean, val label: String) : PlayerDownloadStatus
+    data class Progress(val fraction: Float?) : PlayerDownloadStatus
+}
+
+@Composable
+private fun PlayerDownloadControl(status: PlayerDownloadStatus?, onClick: () -> Unit) {
+    val motion = LocalPixelMotion.current
+    var wasDownloading by remember { mutableStateOf(false) }
+    SideEffect {
+        if (status != null) wasDownloading = status is PlayerDownloadStatus.Progress
+    }
+    LaunchedEffect(status == null, motion) {
+        if (status == null && wasDownloading) {
+            if (motion) delay(380)
+            wasDownloading = false
+        }
+    }
+    val finishing = status == null && wasDownloading && motion
+    val displayedStatus = if (finishing) PlayerDownloadStatus.Progress(1f) else status
+    AnimatedVisibility(
+        visible = displayedStatus != null,
+        enter = if (motion) fadeIn(tween(160)) + expandHorizontally(tween(180), clip = false) else EnterTransition.None,
+        exit = if (motion) fadeOut(tween(140)) + shrinkHorizontally(tween(180), clip = false) else ExitTransition.None,
+    ) {
+        AnimatedContent(
+            targetState = displayedStatus,
             modifier = Modifier.size(46.dp),
-        ) { PixelIcon(Glyph.Download, tr("Скачать")) }
+            contentKey = {
+                when (it) {
+                    null, is PlayerDownloadStatus.Button -> "button"
+                    is PlayerDownloadStatus.Progress -> if (it.fraction == null) "waiting" else "progress"
+                }
+            },
+            transitionSpec = {
+                if (motion) fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                else EnterTransition.None togetherWith ExitTransition.None
+            },
+            label = "Player download",
+        ) { displayed ->
+            when (displayed) {
+                is PlayerDownloadStatus.Button -> FilledTonalIconButton(
+                    onClick = onClick,
+                    enabled = displayed.enabled && (status as? PlayerDownloadStatus.Button)?.enabled == true,
+                    modifier = Modifier.fillMaxSize(),
+                ) { PixelIcon(Glyph.Download, displayed.label) }
+                is PlayerDownloadStatus.Progress -> PlayerDownloadProgress(displayed.fraction)
+                null -> Unit
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerDownloadProgress(progress: Float?) {
+    val motion = LocalPixelMotion.current
+    val label = tr("Скачивается")
+    Box(Modifier.fillMaxSize().semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        val indicator = Modifier.fillMaxSize().padding(3.dp)
+        when {
+            progress != null && motion -> {
+                var target by remember { mutableFloatStateOf(0f) }
+                SideEffect { target = progress }
+                val arc = animateFloatAsState(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 1f, stiffness = 500f, visibilityThreshold = .001f),
+                    label = "Download progress",
+                )
+                val percent by remember { derivedStateOf { (arc.value.coerceIn(0f, 1f) * 100).roundToInt() } }
+                CircularWavyProgressIndicator(progress = { arc.value.coerceIn(0f, 1f) }, modifier = indicator)
+                Text("$percent%", style = MaterialTheme.typography.labelSmall)
+            }
+            progress != null -> {
+                CircularWavyProgressIndicator(
+                    progress = { progress },
+                    modifier = indicator,
+                    amplitude = { 0f },
+                    waveSpeed = 0.dp,
+                )
+                Text("${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+            }
+            motion -> CircularWavyProgressIndicator(modifier = indicator)
+            else -> PixelIcon(Glyph.Download, null)
+        }
     }
 }
 
@@ -359,9 +497,14 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
     val duration = state.audio.durationMs.takeIf { it > 0 } ?: (state.current?.durationMs ?: 0L)
     val color = colors.onPrimaryContainer
     var drag by remember(state.current?.path) { mutableStateOf<Float?>(null) }
-    val progress = if (duration > 0) (state.audio.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val position = model.collectPlaybackPosition(state.current?.path)
+    val elapsedSeconds by remember(position, duration) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            ((drag?.let { (it * duration).toLong() } ?: position.value).coerceAtLeast(0L)) / 1000
+        }
+    }
     WavySliderExpressive(
-        value = { drag ?: progress },
+        value = { drag ?: if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f },
         onValueChange = { drag = it },
         onValueCommit = {
             model.seek((it.toDouble() * duration).toLong())
@@ -378,20 +521,22 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
         semanticsLabel = tr("Позиция воспроизведения"),
     )
     Row(Modifier.fillMaxWidth().padding(bottom = if (tight) 0.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(formatClock(drag?.let { (it * duration).toLong() } ?: state.audio.positionMs), style = MaterialTheme.typography.labelSmall)
-        if (showFile) {
+        Text(formatClock(elapsedSeconds * 1000), style = MaterialTheme.typography.labelSmall)
+        val track = state.current
+        if (showFile && track != null) {
             val info = state.fileInfo
-            if (info != null) {
-                var open by remember(state.current?.path) { mutableStateOf(false) }
-                val codec = info.codec.uppercase(Locale.ROOT)
-                val rate = info.sampleRateHz.takeIf { it > 0 }?.let {
-                    if (it % 1000 == 0) tr("{0} кГц", it / 1000) else String.format(currentLocale, tr("%.1f кГц"), it / 1000f)
-                }
-                val depth = info.bitDepth.takeIf { it > 0 }?.let { tr("{0} бит", it) }
-                val bitrate = info.bitrateKbps.takeIf { it > 0 }?.let { tr("{0} кбит/с", it) }
+            var open by remember(track.path) { mutableStateOf(false) }
+            val codec = info?.codec?.uppercase(Locale.ROOT)
+            val location = model.trackLocation(track)
+            val rate = info?.sampleRateHz?.takeIf { it > 0 }?.let {
+                if (it % 1000 == 0) tr("{0} кГц", it / 1000) else String.format(currentLocale, tr("%.1f кГц"), it / 1000f)
+            }
+            val depth = info?.bitDepth?.takeIf { it > 0 }?.let { tr("{0} бит", it) }
+            val bitrate = info?.bitrateKbps?.takeIf { it > 0 }?.let { tr("{0} кбит/с", it) }
                 Box(Modifier.weight(1f, fill = false).padding(horizontal = 6.dp)) {
                     Text(
-                        listOfNotNull(codec, rate, depth, bitrate).joinToString(" · "),
+                        listOfNotNull(codec, rate, depth, bitrate).joinToString(" · ")
+                            .ifEmpty { tr("Расположение трека") },
                         Modifier.clip(CircleShape).background(colors.onPrimaryContainer.copy(alpha = .13f))
                             .clickable(onClickLabel = tr("Информация о файле")) { open = true }
                             .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -406,21 +551,29 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
                                         contentAlignment = Alignment.Center) {
                                         PixelIcon(Glyph.Music, null, Modifier.size(16.dp), colors.onSecondaryContainer)
                                     }
-                                    Text(tr("Формат {0}", codec), style = MaterialTheme.typography.titleSmall)
+                                    Text(codec?.let { tr("Формат {0}", it) } ?: tr("Информация о файле"),
+                                        style = MaterialTheme.typography.titleSmall)
                                 }
-                                Column(Modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainer)
-                                    .padding(horizontal = 11.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    listOfNotNull(rate, depth, bitrate,
-                                        info.channels.takeIf { it > 0 }?.let { tr("Каналы · {0}", it) },
-                                        info.sizeBytes.takeIf { it > 0 }?.let {
-                                            String.format(currentLocale, tr("%.2f МБ"), it / 1_000_000.0)
-                                        },
-                                    ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                                if (info != null) {
+                                    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(colors.surfaceContainer)
+                                        .padding(horizontal = 11.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        listOfNotNull(rate, depth, bitrate,
+                                            info.channels.takeIf { it > 0 }?.let { tr("Каналы · {0}", it) },
+                                            info.sizeBytes.takeIf { it > 0 }?.let {
+                                                String.format(currentLocale, tr("%.2f МБ"), it / 1_000_000.0)
+                                            },
+                                        ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                                    }
                                 }
+                                SelectionContainer {
+                                    Column(Modifier.widthIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(tr("Расположение трека"), style = MaterialTheme.typography.labelLarge)
+                                        Text(location, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
         }
         Text(formatClock(duration), style = MaterialTheme.typography.labelSmall)
     }
@@ -506,6 +659,7 @@ private fun TransportKey(
 internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
     val colors = MaterialTheme.colorScheme
     val track = state.current
+    val showFavorite = track == null || (!model.isVkTrack(track.path) && !isJioSaavnStream(track.path))
     val favorite = track?.path in state.favorites
     val repeatLabel = when (state.repeat) {
         RepeatMode.OFF -> tr("Повтор выключен")
@@ -521,8 +675,10 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
             StageToggle(Glyph.Shuffle, tr("Перемешивание"), state.shuffle, Modifier.weight(1f), start = true, action = model::toggleShuffle)
             StageToggle(if (state.repeat == RepeatMode.ONE) Glyph.RepeatOne else Glyph.Repeat, repeatLabel, state.repeat != RepeatMode.OFF,
                 Modifier.weight(1f), action = model::cycleRepeat)
-            StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f),
-                enabled = track != null && !isJioSaavnStream(track.path)) { track?.let(model::toggleFavorite) }
+            if (showFavorite) {
+                StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f),
+                    enabled = track != null) { track?.let(model::toggleFavorite) }
+            }
             Box(Modifier.weight(1f)) {
                 StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true) { sleepMenu = true }
                 PlayerMenu(sleepMenu, { sleepMenu = false }) {
@@ -582,7 +738,7 @@ private fun QueuePane(
     model: PlayerModel,
     cover: CoverData?,
     artworkModifier: Modifier,
-    artworkShape: Shape,
+    artworkShape: State<Shape>,
     openAlbum: (() -> Unit)?,
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
@@ -602,9 +758,10 @@ private fun QueuePane(
 private fun LyricsPane(
     state: PlayerState,
     model: PlayerModel,
+    timeline: LyricTimeline,
     cover: CoverData?,
     artworkModifier: Modifier,
-    artworkShape: Shape,
+    artworkShape: State<Shape>,
     openAlbum: (() -> Unit)?,
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
@@ -618,14 +775,16 @@ private fun LyricsPane(
     var adjustTiming by remember(track.path) { mutableStateOf(false) }
     var controlsOpen by remember(track.path) { mutableStateOf(false) }
     val lyrics = state.lyrics
-    val timed = remember(lyrics) { lyrics.any { it.timeMs != null } }
+    val timed = timeline.rows.isNotEmpty()
     val synced = settings.lyricsView == LyricsView.SYNCED && timed
-    val rows = if (synced) rememberTimedLyricRows(state) else lyrics
-    val timestamps = remember(rows) { rows.mapNotNull { it.timeMs } }
-    val lyricPosition = state.audio.positionMs - state.lyricsOffsetMs
-    val active = if (synced) lyricIndex(timestamps, lyricPosition).takeIf { it >= 0 } else null
-    val scroll = key(track.path) { rememberLazyListState() }
+    val rows = if (synced) timeline.rows else lyrics
     val motion = LocalPixelMotion.current && settings.lyricsMotion
+    val position = timeline.position
+    val offset = state.lyricsOffsetMs
+    val initialRow = remember(track.path) {
+        if (synced && settings.lyricsAutoScroll) timeline.active.value ?: 0 else 0
+    }
+    val scroll = key(track.path) { rememberLazyListState(initialRow) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val proportion = ((maxWidth.value - 470f) / 650f).coerceIn(0f, 1f)
         val font = (settings.lyricsFontSizeSp * (1f + .38f * proportion)).sp
@@ -656,13 +815,15 @@ private fun LyricsPane(
                         LyricsAnchor.BOTTOM -> anchorSpace
                     } else 0.dp
                     val trailing = if (aligned) anchorSpace - leading else 0.dp
-                    LaunchedEffect(active, aligned, leading, motion) {
-                        if (aligned && active != null) {
-                            val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+                    val activeLine = if (synced) timeline.active.value else null
+                    LaunchedEffect(activeLine, aligned, leading, motion) {
+                        if (aligned && activeLine != null) {
+                            val visible = scroll.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeLine }
+                            if (visible?.offset == 0) return@LaunchedEffect
                             if (visible != null && motion) {
                                 scroll.animateScrollBy(visible.offset.toFloat(), spatialMotion(true))
                             } else {
-                                scroll.scrollToItem(active)
+                                scroll.scrollToItem(activeLine)
                             }
                         }
                     }
@@ -690,7 +851,7 @@ private fun LyricsPane(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(rows) { index, line ->
-                            val highlight = index == active
+                            val highlight = index == activeLine
                             if (synced && line.text.isBlank()) {
                                 Box(Modifier.fillMaxWidth().height(nominalRow), contentAlignment = Alignment.Center) {
                                     if (highlight) {
@@ -704,31 +865,26 @@ private fun LyricsPane(
                                 animationSpec = spatialMotion(motion), label = "Active lyric line",
                             )
                             val blurRadius by animateDpAsState(
-                                if (synced && active != null && !highlight && settings.lyricsBlur) {
+                                if (synced && activeLine != null && !highlight && settings.lyricsBlur) {
                                     val distance = if (settings.lyricsDistanceBlur) {
-                                        1f + (abs(index - active) - settings.lyricsBlurNearLines).coerceIn(0, 5) * .22f
+                                        1f + (abs(index - activeLine) - settings.lyricsBlurNearLines).coerceIn(0, 5) * .22f
                                     } else 1f
                                     (settings.lyricsBlurStrength * 2f * distance).dp
                                 } else 0.dp,
                                 spatialMotion(motion), label = "Inactive lyric blur",
                             )
-                            val focusText = if (highlight && line.words.isNotEmpty()) buildAnnotatedString {
-                                line.words.forEach { word ->
-                                    withStyle(SpanStyle(color = if (word.timeMs <= lyricPosition) color else color.copy(alpha = .60f))) {
-                                        append(word.text)
-                                    }
-                                }
-                            } else buildAnnotatedString { append(line.text) }
                             val seek = line.timeMs?.let { (it + state.lyricsOffsetMs).coerceAtLeast(0) }
-                            Text(
-                                focusText,
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            TimedLyricText(
+                                line, position.takeIf { highlight }, offset, color, motion,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     .then(if (seek != null && synced) Modifier.clickable(onClickLabel = tr("Перейти к строке")) { model.seek(seek) } else Modifier)
                                     .padding(horizontal = (7 + 34 * proportion).dp, vertical = 7.dp)
-                                    .blur(blurRadius.coerceAtLeast(0.dp), BlurredEdgeTreatment.Unbounded),
-                                color = color.copy(alpha = opacity.coerceIn(0f, 1f)),
-                                textAlign = alignment,
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = font, lineHeight = font * 1.24f),
+                                    .graphicsLayer {
+                                        alpha = opacity.coerceIn(0f, 1f)
+                                        val radius = blurRadius.toPx()
+                                        renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Decal) else null
+                                    },
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = font, lineHeight = font * 1.24f, textAlign = alignment),
                             )
                         }
                     }
@@ -897,7 +1053,7 @@ private fun NowChip(
     state: PlayerState,
     cover: CoverData?,
     artworkModifier: Modifier,
-    artworkShape: Shape,
+    artworkShape: State<Shape>,
     openAlbum: (() -> Unit)?,
     artists: List<ArtistOption>,
     openArtist: (String) -> Unit,
@@ -919,8 +1075,8 @@ private fun NowChip(
             Modifier.fillMaxWidth().height(51.dp * scale).padding(horizontal = 6.dp * scale), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Box(artworkModifier.size(39.dp * scale).clip(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
-                Cover(cover, Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value }, artworkShape, track)
+            Box(artworkModifier.size(39.dp * scale).clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
+                Cover(cover, Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value }.clipArtwork(artworkShape), null, track)
             }
             TrackLabel(track, Modifier.weight(1f), large = scale > 1.2f, artists = artists, openArtist = openArtist)
             if (toggle != null) {
@@ -930,6 +1086,25 @@ private fun NowChip(
             } else if (state.audio.playing) {
                 PixelIcon(Glyph.Stats, tr("Воспроизводится"), Modifier.padding(end = 9.dp).size(18.dp))
             }
+        }
+    }
+}
+
+// Read the morph in the layer so moving the cover doesn't recompose the entire player.
+private fun Modifier.clipArtwork(outline: State<Shape>) = graphicsLayer {
+    shape = outline.value
+    clip = true
+}
+
+// Load the text field and GPU effects during startup, behind the opaque home surface.
+@Composable
+internal fun PreparePlayerEffects(state: PlayerState, model: PlayerModel, cover: CoverData?) {
+    Box(Modifier.size(400.dp, 540.dp).graphicsLayer { alpha = .8f }.clearAndSetSemantics { }) {
+        OutlinedTextField("", {}, enabled = false, singleLine = true)
+        if (state.current != null && state.lyrics.isNotEmpty()) {
+            val timeline = rememberLyricTimeline(state, model)
+            val outline = remember { mutableStateOf<Shape>(CircleShape) }
+            LyricsPane(state, model, timeline, cover, Modifier, outline, null, emptyList(), {})
         }
     }
 }

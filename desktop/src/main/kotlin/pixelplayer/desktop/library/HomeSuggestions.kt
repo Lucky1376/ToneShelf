@@ -5,6 +5,30 @@ import java.time.LocalDate
 import kotlin.math.ln
 import kotlin.random.Random
 
+internal class DailyMixCatalog(local: List<Track>, server: List<Track>) {
+    private val localCopies = matchCopies(local, server)
+    val tracks = if (server.isEmpty()) local.distinctBy(Track::path)
+        else (local + localCopies.values).distinctBy(Track::path)
+
+    fun representative(track: Track): Track = localCopies[track.path] ?: track
+}
+
+private fun matchCopies(local: List<Track>, server: List<Track>): Map<String, Track> {
+    if (server.isEmpty()) return emptyMap()
+    val byRecording = local.filter { it.durationMs > 0 }.groupBy(Track::mixRecording)
+    return server.associate { track ->
+        val localCopy = track.takeIf { it.durationMs > 0 && it.album.isNotBlank() && it.artist.isNotBlank() }
+            ?.let { remote -> byRecording[remote.mixRecording()]?.singleOrNull { candidate ->
+                kotlin.math.abs(candidate.durationMs - remote.durationMs) <= 2_000 &&
+                    (candidate.number == 0 || remote.number == 0 || candidate.number == remote.number) &&
+                    (candidate.disc == 0 || remote.disc == 0 || candidate.disc == remote.disc)
+            } }
+        track.path to (localCopy ?: track)
+    }
+}
+
+private fun Track.mixRecording() = listOf(title, artist, album).map { it.trim().lowercase(Locale.ROOT) }
+
 internal fun dailyMix(
     tracks: List<Track>, favorites: Set<String>, history: List<TrackStats>, recent: List<Track>, day: LocalDate,
 ): List<Track> {
@@ -17,8 +41,8 @@ internal fun dailyMix(
     val ranked = tracks.distinctBy(Track::path).sortedBy(Track::path).map { track ->
         val stats = engagement[track.path]
         val score = (if (track.path in favorites) 2.0 else 0.0) +
-            (if (track.artistCredits().any { it.lowercase(Locale.ROOT) in artists }) 1.4 else 0.0) +
-            (if (track.genre.normalizedGenre() in genres) 1.0 else 0.0) +
+            (if (artists.isNotEmpty() && track.artistCredits().any { it.lowercase(Locale.ROOT) in artists }) 1.4 else 0.0) +
+            (if (genres.isNotEmpty() && track.genre.normalizedGenre() in genres) 1.0 else 0.0) +
             ln(1.0 + (stats?.playCount ?: 0L)) * 0.55 +
             ln(1.0 + (stats?.listenedMs ?: 0L) / 60_000.0) * 0.3 -
             (if (track.path in recentPaths) 2.0 else 0.0) +

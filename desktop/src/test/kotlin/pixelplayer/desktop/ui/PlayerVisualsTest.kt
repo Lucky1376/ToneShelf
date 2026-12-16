@@ -9,6 +9,31 @@ import pixelplayer.desktop.library.parseLyrics
 
 class PlayerVisualsTest {
     @Test
+    fun `artist sorting uses displayed credits and keeps duplicate playlist entries`() {
+        val a = pixelplayer.desktop.library.Track("a", "One", artist = "A;B")
+        val b = a.copy(path = "b", title = "Two", artist = "a, b")
+        val c = a.copy(path = "c", title = "Three", artist = "Z")
+        val songs = listOf(c, b, a, b)
+        assertEquals(listOf(a, b, b, c), songs.sortedTracks(LibrarySort.Artist, false))
+        assertEquals(listOf(c, b, b, a), songs.sortedTracks(LibrarySort.Artist, true))
+    }
+
+    @Test
+    fun `compact and expanded lyrics share timing through offsets and backward seeks`() {
+        val lines = parseLyrics("[00:01.00]<00:01.00>A <00:01.50>B\n[00:02.00]C\n[00:02.00]D")
+        val clock = androidx.compose.runtime.mutableLongStateOf(1_249L)
+        val timeline = LyricTimeline(lines, clock, 250L)
+        assertNull(timeline.active.value)
+        clock.longValue = 1_250L
+        assertEquals(0, timeline.active.value)
+        clock.longValue = 2_250L
+        assertEquals(2, timeline.active.value)
+        clock.longValue = 1_810L
+        assertEquals(0, timeline.active.value)
+        assertNull(LyricTimeline(emptyList(), null, 0).active.value)
+    }
+
+    @Test
     fun `lyric position stays silent before intro and selects last duplicate`() {
         val timestamps = listOf(1_000L, 3_000L, 3_000L, 6_000L)
         assertEquals(-1, lyricIndex(timestamps, 999L))

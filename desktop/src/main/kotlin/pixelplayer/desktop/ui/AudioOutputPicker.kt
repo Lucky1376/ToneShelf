@@ -1,5 +1,7 @@
 package pixelplayer.desktop.ui
 
+import com.sun.jna.Platform
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import pixelplayer.desktop.i18n.tr
 
 @Composable
 internal fun AudioOutputPicker(model: PlayerModel, tint: Color) {
+    if (!Platform.isWindows()) return
     val outputs by model.audioOutputs.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val requested = outputs.devices.firstOrNull { it.id == outputs.preferredId }

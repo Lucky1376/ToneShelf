@@ -2,6 +2,8 @@ package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.i18n.tr
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -46,14 +49,20 @@ import androidx.compose.ui.unit.Density
 import java.nio.file.Path
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
+import pixelplayer.desktop.ServerPlaylist
 import pixelplayer.desktop.library.AlbumGroup
 import pixelplayer.desktop.library.AlbumKey
 import pixelplayer.desktop.library.ArtistGroup
 import pixelplayer.desktop.library.LibraryQuery
+import pixelplayer.desktop.library.LibrarySearchResults
+import pixelplayer.desktop.library.Playlist
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.displayArtist
@@ -61,6 +70,8 @@ import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.searchLibrary
 import pixelplayer.desktop.library.suggestHomeTracks
 import pixelplayer.desktop.online.SoulseekMatch
+import pixelplayer.desktop.online.OfflinePlaylist
+import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.AiProvider
 
@@ -72,6 +83,7 @@ internal fun HomePage(
     showSettings: () -> Unit,
     edit: (Track) -> Unit,
     openLibrary: (LibraryDestination) -> Unit = { showLibrary() },
+    onHeroArtworkReady: (() -> Unit)? = null,
 ) {
 
     val tracks = state.tracks
@@ -82,15 +94,20 @@ internal fun HomePage(
     val current = state.current
     val groups = model.libraryGroups
     val recent = state.recentTracks
-    val favorites = remember(tracks, state.favorites) { tracks.filter { it.path in state.favorites }.take(8) }
-    val suggestions = remember(tracks, state.favorites, recent, current) {
-        suggestHomeTracks(tracks, state.favorites, recent, current)
+    val favorites = state.favoriteTracks.take(8)
+    val suggestions = remember(tracks, state.favorites, recent, current) { mutableStateOf(emptyList<Track>()) }
+    LaunchedEffect(suggestions) {
+        suggestions.value = withContext(Dispatchers.Default) { suggestHomeTracks(tracks, state.favorites, recent, current) }
+    }
+    val byKey = remember(groups) { groups.albums.associateBy(AlbumGroup::key) }
+    val latest = remember(groups) {
+        groups.albums.filter { it.key.title.isNotBlank() }.sortedByDescending { album ->
+            album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0
+        }.take(16)
     }
     val albums = remember(groups, recent, current) {
-        val byKey = groups.albums.associateBy(AlbumGroup::key)
         val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(byKey::get) }
-        (played + groups.albums.sortedByDescending { album -> album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0 })
-            .filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
+        (played + latest).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
     }
     val artists = remember(groups, recent, favorites) {
         val active = (recent + favorites).flatMap { it.artistCredits() }.map { it.lowercase(java.util.Locale.ROOT) }
@@ -101,7 +118,7 @@ internal fun HomePage(
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(17.dp),
         contentPadding = PaddingValues(bottom = 16.dp)) {
         item("home-main") {
-            HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model)
+            HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
         }
         item("home-shortcuts") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,8 +132,8 @@ internal fun HomePage(
                 if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
         }
         if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model) }
-        if (suggestions.isNotEmpty()) item("home-suggestions") {
-            HomeTrackRows(tr("Может понравиться"), suggestions, model, recommendations = true)
+        if (suggestions.value.isNotEmpty()) item("home-suggestions") {
+            HomeTrackRows(tr("Может понравиться"), suggestions.value, model, recommendations = true)
         }
         if (albums.isNotEmpty()) item("home-albums") {
             BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
@@ -145,13 +162,14 @@ internal fun HomePage(
 }
 
 @Composable
-private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
+private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, onArtworkReady: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val current = state.current
     val playing = state.audio.playing
     val populated = state.tracks.isNotEmpty()
     val cover = rememberArtwork(model, artTrack, size = ArtworkSize.CARD,
-        quality = if (current != null) ArtworkQuality.ORIGINAL else LocalArtworkQuality.current)
+        quality = if (current != null) ArtworkQuality.ORIGINAL else LocalArtworkQuality.current,
+        onLoaded = onArtworkReady)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(38.dp)).background(colors.primaryContainer)) {
         val wide = maxWidth >= 500.dp
         val artwork = (maxWidth * (if (wide) .37f else .39f)).coerceIn(106.dp, 238.dp)
@@ -184,8 +202,9 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel) {
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (current != null && state.audio.durationMs > 0) {
                         val duration = state.audio.durationMs
+                        val position by model.collectPlaybackPosition(current.path)
                         LinearProgressIndicator(
-                            progress = { (state.audio.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
+                            progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                             color = colors.onPrimaryContainer, trackColor = colors.onPrimaryContainer.copy(alpha = .18f),
                         )
@@ -247,6 +266,8 @@ internal sealed interface LibraryDestination {
     data class Album(val key: AlbumKey) : LibraryDestination
     data class Artist(val key: String) : LibraryDestination
     data class Playlist(val id: Long) : LibraryDestination
+    data class ServerPlaylist(val id: String) : LibraryDestination
+    data class OfflinePlaylist(val id: String) : LibraryDestination
     data class Group(val tab: LibraryTab, val key: String) : LibraryDestination
 }
 
@@ -270,10 +291,28 @@ internal fun LibraryPage(
     var showAi by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<Long?>(null) }
+    var offlineToRemove by remember { mutableStateOf<OfflinePlaylist?>(null) }
     val library = state.tracks
     val tabs = if (state.serverLabel == null) LibraryTab.entries.filterNot { it == LibraryTab.Server } else LibraryTab.entries
     val colors = MaterialTheme.colorScheme
     val playlistFilter = remember { FileNameExtensionFilter(tr("Плейлисты M3U"), "m3u8", "m3u") }
+
+    fun renamePlaylist(playlist: Playlist) {
+        renameId = playlist.id
+        name = playlist.name
+        showName = true
+    }
+
+    fun exportPlaylist(playlist: Playlist) {
+        choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
+            val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
+            model.exportPlaylist(playlist.id, path)
+        }
+    }
+
+    fun downloadPlaylist(playlist: ServerPlaylist) {
+        model.downloadServerPlaylist(playlist.id)
+    }
 
     val catalog = model.libraryGroups
     val sectionState = rememberSaveableStateHolder()
@@ -309,32 +348,63 @@ internal fun LibraryPage(
                 else {
                     val tracks = state.playlistTracks.takeIf { state.selectedPlaylist == destination.id }.orEmpty()
                     TrackGroup(playlist.name, tracks, state, model, edit, onBack,
-                        remove = { model.removeFromPlaylist(playlist.id, it) }, playlistId = playlist.id,
+                        remove = { model.removeFromPlaylist(playlist.id, it) },
+                        playPlaylist = { model.playPlaylist(playlist.id, shuffle = it) },
                     ) {
-                        var showActions by remember { mutableStateOf(false) }
-                        Box {
-                            ToolIcon(Glyph.More, tr("Действия с плейлистом")) { showActions = true }
-                            PlayerMenu(showActions, { showActions = false }) {
-                                PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = {
-                                    showActions = false
-                                    renameId = playlist.id
-                                    name = playlist.name
-                                    showName = true
-                                })
-                                PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = {
-                                    showActions = false
-                                    choosePath(tr("Сохранить плейлист"), save = true, defaultName = "playlist.m3u8", filter = playlistFilter)?.let {
-                                        val path = if (it.fileName.toString().endsWith(".m3u8", true)) it else it.resolveSibling(it.fileName.toString() + ".m3u8")
-                                        model.exportPlaylist(playlist.id, path)
-                                    }
-                                })
-                                PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = {
-                                    showActions = false
-                                    model.deletePlaylist(playlist.id)
-                                    onBack()
-                                })
-                            }
+                        LocalPlaylistMenu(rename = { renamePlaylist(playlist) }, export = { exportPlaylist(playlist) }) {
+                            model.deletePlaylist(playlist.id)
+                            onBack()
                         }
+                    }
+                }
+            }
+            is LibraryDestination.ServerPlaylist -> {
+                val playlist = state.serverPlaylists.firstOrNull { it.id == destination.id }
+                if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
+                else {
+                    val status = ServerPlaylistDownload(playlist, state)
+                    val download = { downloadPlaylist(playlist) }
+                    TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
+                        playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
+                        keepOccurrences = true,
+                        titleStatus = { if (status.allReady) DownloadedBadge() },
+                        extraControl = {
+                            if (status.canDownload) {
+                                DownloadTooltip(status.action) {
+                                    FilledTonalIconButton(enabled = !status.pending, onClick = download, modifier = Modifier.size(40.dp)) {
+                                        PixelIcon(Glyph.Download, status.action, Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        },
+                        playlistActions = {
+                            if (status.inQueue || status.ready > 0 && !status.allReady) {
+                                Text(tr("{0} из {1}", status.ready, status.total), style = MaterialTheme.typography.labelMedium)
+                                if (status.inQueue && status.total > 0) {
+                                    LinearProgressIndicator({ status.ready.toFloat() / status.total }, Modifier.fillMaxWidth())
+                                }
+                            }
+                        },
+                    ) {
+                        ServerPlaylistMenu(status, download, { model.cancelServerPlaylistDownload(playlist.offlineId) }) {
+                            offlineToRemove = it
+                        }
+                    }
+                }
+            }
+            is LibraryDestination.OfflinePlaylist -> {
+                val playlist = state.offlinePlaylists.firstOrNull { it.id == destination.id }
+                if (playlist == null) MissingLibraryGroup(tr("Плейлист не найден"), onBack)
+                else {
+                    TrackGroup(playlist.name, playlist.tracks, state, model, edit, onBack,
+                        playPlaylist = { model.playOfflinePlaylist(playlist.tracks, shuffle = it) },
+                        keepOccurrences = true,
+                        titleStatus = { if (playlist.tracks.size == playlist.total) DownloadedBadge() },
+                        playlistActions = {
+                            Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
+                        },
+                    ) {
+                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { offlineToRemove = playlist }
                     }
                 }
             }
@@ -343,6 +413,7 @@ internal fun LibraryPage(
     } else {
     val tab = section.tab
     sectionState.SaveableStateProvider(tab.name) {
+    var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val browsing = state.libraryBrowsing.section(tab.name)
     val query = browsing.query
     val descending = browsing.descending
@@ -396,7 +467,12 @@ internal fun LibraryPage(
         }
         when (tab) {
             LibraryTab.Playlists -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = downloadedOnly, onClick = {
+                        downloadedOnly = !downloadedOnly
+                        resetSectionScroll()
+                    },
+                        label = { Text(tr("Скачанные")) })
                     FilledTonalButton(onClick = { renameId = null; name = ""; showName = true }) {
                         PixelIcon(Glyph.PlaylistAdd, null, Modifier.size(19.dp))
                         Spacer(Modifier.width(8.dp))
@@ -414,7 +490,43 @@ internal fun LibraryPage(
                         sort, descending, title = { it.name }, count = { it.trackCount },
                     )
                 }
-                if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
+                val serverEntries = remember(state.serverPlaylists, matcher, sort, descending) {
+                    state.serverPlaylists.filter { matcher.matches(it.name) }.sortedForDisplay(
+                        sort, descending, title = { it.name }, count = { it.tracks.size },
+                    )
+                }
+                val downloadedEntries = state.offlinePlaylists.filter { matcher.matches(it.name) }.sortedForDisplay(
+                    sort, descending, title = { it.name }, count = { it.tracks.size },
+                )
+                if (downloadedOnly) {
+                    val queuedKeys = remember(state.offlineTransfers) {
+                        state.offlineTransfers.filter { it.failure == null }.mapTo(hashSetOf(), OfflineTransfer::key)
+                    }
+                    if (downloadedEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Скачанные плейлисты"),
+                        tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Playlist)
+                    else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
+                        items(downloadedEntries, key = { "offline:${it.id}" }) { list ->
+                            PlaylistCard(list.name, list.total, list.tracks, model,
+                                open = { onOpen(LibraryDestination.OfflinePlaylist(list.id)) },
+                                play = { model.playOfflinePlaylist(list.tracks) },
+                                shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
+                                source = tr("{0} из {1}", list.tracks.size, list.total),
+                                progress = {
+                                    if (list.tracks.size < list.total && list.keys.any { it in queuedKeys }) {
+                                        PlaylistDownloadProgress(list.tracks.size, list.keys, state.offlineTransfers, showCount = false)
+                                    }
+                                },
+                            ) {
+                                PlaylistOptions { close ->
+                                    PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
+                                        close()
+                                        offlineToRemove = list
+                                    })
+                                }
+                            }
+                        }
+                    }
+                } else if (entries.isEmpty() && serverEntries.isEmpty()) EmptyLibraryList(matcher.active, tr("Здесь будут плейлисты"), tr("Добавляй песни через меню рядом с треком."), Glyph.Playlist)
                 else CollectionGrid(tiles, 245.dp, checkNotNull(gridScroll)) {
                     items(entries, key = { it.id }) { list ->
                         val tracks by produceState(emptyList<Track>(), model, list, state.tracks, state.serverTracks) {
@@ -424,16 +536,46 @@ internal fun LibraryPage(
                             open = { onOpen(LibraryDestination.Playlist(list.id)) },
                             play = { model.playPlaylist(list.id, shuffle = false) },
                             shuffle = { model.playPlaylist(list.id, shuffle = true) },
-                        )
+                        ) {
+                            LocalPlaylistMenu(rename = { renamePlaylist(list) }, export = { exportPlaylist(list) }) {
+                                model.deletePlaylist(list.id)
+                            }
+                        }
+                    }
+                    items(serverEntries, key = { "server:${it.id}" }) { list ->
+                        val status = ServerPlaylistDownload(list, state)
+                        PlaylistCard(list.name, list.tracks.size, list.tracks, model,
+                            open = { onOpen(LibraryDestination.ServerPlaylist(list.id)) },
+                            play = { model.playOfflinePlaylist(list.tracks) },
+                            shuffle = { model.playOfflinePlaylist(list.tracks, shuffle = true) },
+                            source = when {
+                                status.allReady -> tr("Скачано")
+                                status.ready > 0 -> tr("Скачано {0} из {1}", status.ready, status.total)
+                                else -> state.serverLabel
+                            },
+                            progress = {
+                                if (status.saved != null && status.inQueue) {
+                                    PlaylistDownloadProgress(status.ready, list.downloadKeys, state.offlineTransfers)
+                                }
+                            },
+                        ) {
+                            ServerPlaylistMenu(status, { downloadPlaylist(list) }, { model.cancelServerPlaylistDownload(list.offlineId) }) {
+                                offlineToRemove = it
+                            }
+                        }
                     }
                 }
             }
             LibraryTab.Albums -> {
-                val entries = remember(catalog, matcher, sort, descending) {
+                val entries = rememberCatalogList(catalog, matcher, sort, descending) {
                     catalog.albums.filter { matcher.matches(it.title, it.artist) }.sortedForDisplay(
                         sort, descending, title = { it.title }, artist = { it.artist },
                         count = { it.tracks.size }, year = { it.tracks.firstOrNull()?.year.orEmpty() },
                     )
+                }
+                if (entries == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    return@Column
                 }
                 val albumScroll = checkNotNull(gridScroll)
                 if (albumGrid) {
@@ -468,10 +610,14 @@ internal fun LibraryPage(
                 }
             }
             LibraryTab.Artists -> {
-                val entries = remember(catalog, matcher, sort, descending) {
+                val entries = rememberCatalogList(catalog, matcher, sort, descending) {
                     catalog.artists.filter { matcher.matches(it.name) }.sortedForDisplay(
                         sort, descending, title = { it.name }, count = { it.tracks.size },
                     )
+                }
+                if (entries == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    return@Column
                 }
                 if (!state.artistArtworkOnline && !tiles) {
                     PrefetchLibraryArtwork(entries, scroll, { scroll.artworkViewport() }) { artist, revision, quality ->
@@ -492,11 +638,12 @@ internal fun LibraryPage(
                 }
             }
             LibraryTab.Genres, LibraryTab.Folders -> {
-                val entries = remember(library, tab, matcher, sort, descending) {
-                    library.groupBy { it.sectionGroup(tab) }.entries.filter { matcher.matches(it.key) }
+                val entries = rememberCatalogList(library, tab, matcher, sort, descending) {
+                    library.groupBy { ensureActive(); it.sectionGroup(tab) }.entries.filter { matcher.matches(it.key) }
                         .sortedForDisplay(sort, descending, title = { it.key }, count = { it.value.size })
                 }
-                if (entries.isEmpty()) EmptyLibraryList(matcher.active)
+                if (entries == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                else if (entries.isEmpty()) EmptyLibraryList(matcher.active)
                 else if (tab == LibraryTab.Genres && tiles) CollectionGrid(true, 212.dp, checkNotNull(gridScroll)) {
                     items(entries, key = { it.key }) { (title, tracks) ->
                         GenreTile(title, tracks, model) { onOpen(LibraryDestination.Group(tab, title)) }
@@ -511,29 +658,62 @@ internal fun LibraryPage(
                 }
             }
             else -> {
-                val tracks = remember(library, state.serverTracks, state.favorites, tab, matcher, sort, descending) {
-                    val source = when (tab) {
-                        LibraryTab.Favorites -> library.filter { it.path in state.favorites }
-                        LibraryTab.Server -> state.serverTracks
-                        else -> library
-                    }
-                    source.filter(matcher::matches).sortedTracks(sort, descending)
+                val downloadedPaths = state.downloadedPaths.takeIf { tab == LibraryTab.Server && downloadedOnly }
+                val source = when (tab) {
+                    LibraryTab.Favorites -> state.favoriteTracks
+                    LibraryTab.Server -> state.serverTracks
+                    LibraryTab.Songs -> library
                 }
-                if (tracks.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = { model.playCollection(tracks, shuffle = true) },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.tertiaryContainer),
-                    ) {
-                        PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(tr("Перемешать"))
+                val server = if (tab == LibraryTab.Songs) state.navidromeTracks else emptyList()
+                val result = rememberTrackList(source, matcher, sort, descending, server, downloadedPaths)
+                val tracks = result.orEmpty()
+                if (tab == LibraryTab.Server || tracks.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (tab == LibraryTab.Server) {
+                            FilterChip(selected = downloadedOnly, onClick = {
+                                downloadedOnly = !downloadedOnly
+                                resetSectionScroll()
+                            }, label = { Text(tr("Скачанные")) }, modifier = Modifier.align(Alignment.CenterVertically))
+                            FilledTonalButton(
+                                onClick = model::syncServer,
+                                enabled = !state.serverBusy && !state.serverNeedsLogin,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            ) {
+                                if (state.serverBusy) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(tr(if (state.serverBusy) "Синхронизация…" else "Синхронизировать"))
+                            }
+                        }
+                        if (tracks.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = { model.playCollection(tracks, shuffle = true) },
+                                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.tertiaryContainer),
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            ) {
+                                PixelIcon(Glyph.Shuffle, null, Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Перемешать"))
+                            }
+                        }
+                        if (tab == LibraryTab.Server && state.serverTracks.isNotEmpty()) {
+                            Box(Modifier.align(Alignment.CenterVertically)) { ServerCatalogDownloadAction(state, model) }
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
+                }
+                if (tracks.isNotEmpty()) {
                     TrackList(tracks, state, model, edit, modifier = Modifier.weight(1f), remote = tab == LibraryTab.Server, scroll = scroll)
+                } else if (result == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                } else if (downloadedPaths != null) {
+                    EmptyLibraryList(matcher.active, tr("Скачанных треков пока нет"),
+                        tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Download)
                 } else {
                     val message = when (tab) {
                         LibraryTab.Favorites -> tr("Нажми сердечко возле любимого трека.")
-                        LibraryTab.Server -> tr("Обнови медиатеку сервера в настройках.")
+                        LibraryTab.Server -> tr("Синхронизируй медиатеку, чтобы получить треки с сервера.")
                         else -> tr("Добавь папку с музыкой или открой файл.")
                     }
                     EmptyLibraryList(matcher.active, tr("Здесь пока пусто"), message, Glyph.Library)
@@ -544,6 +724,17 @@ internal fun LibraryPage(
     }
     }
 
+    offlineToRemove?.let { playlist ->
+        val keys = playlist.keys.toSet()
+        val shared = state.offlinePlaylists.any { other ->
+            other.id != playlist.id && other.keys.any { it in keys && it in state.downloadedServerKeys }
+        }
+        RemoveSavedPlaylistDialog(playlist.name, keys.count { it in state.downloadedServerKeys }, shared, { offlineToRemove = null }) {
+            offlineToRemove = null
+            model.removeOfflinePlaylist(playlist.id, keys)
+            if (destination == LibraryDestination.OfflinePlaylist(playlist.id)) onBack()
+        }
+    }
     if (showAi) AiPlaylistDialog(state, model) { showAi = false }
     if (showName) {
         AlertDialog(
@@ -559,6 +750,129 @@ internal fun LibraryPage(
             },
             dismissButton = { TextButton(onClick = { showName = false }) { Text(tr("Отмена")) } },
         )
+    }
+}
+
+@Composable
+private fun PlaylistDownloadProgress(ready: Int, keys: List<String>, transfers: List<OfflineTransfer>, showCount: Boolean = true) {
+    if (keys.isEmpty()) return
+    val active = transfers.firstOrNull { it.active && it.total > 0 }
+    val partial = if (active == null) 0.0 else {
+        (active.received.toDouble() / active.total).coerceIn(0.0, 1.0) * keys.count { it == active.key }
+    }
+    val progress = ((ready + partial) / keys.size).toFloat().coerceIn(0f, 1f)
+    if (showCount) {
+        Text(tr("{0} из {1}", ready, keys.size), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun ServerCatalogDownloadAction(state: PlayerState, model: PlayerModel) {
+    val batch = state.offlineCatalogDownload
+    val transfers = state.offlineTransfers.filter { batch != null && it.key in batch.keys }
+    if (batch != null && transfers.any { it.failure == null }) {
+        val active = transfers.firstOrNull { it.active && it.total > 0 }
+        val partial = if (active == null) 0.0 else (active.received.toDouble() / active.total).coerceIn(0.0, 1.0)
+        val fraction = ((batch.ready + partial) / batch.keys.size).toFloat().coerceIn(0f, 1f)
+        val colors = MaterialTheme.colorScheme
+        Surface(shape = SoftCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+            Row(
+                Modifier.width(176.dp).padding(start = 10.dp, end = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PixelIcon(Glyph.Download, tr("Скачивается"), Modifier.size(16.dp))
+                Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr("{0} из {1}", batch.ready, batch.keys.size), style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    LinearProgressIndicator(
+                        { fraction }, Modifier.fillMaxWidth().height(4.dp),
+                        color = colors.primary, trackColor = colors.outlineVariant, gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
+                val cancel = tr("Отменить массовую загрузку")
+                DownloadTooltip(cancel) {
+                    ToolIcon(Glyph.Close, cancel, Modifier.size(36.dp), onClick = model::cancelServerCatalogDownload)
+                }
+            }
+        }
+    } else {
+        val allSaved = state.serverTracks.all { it.path in state.downloadedPaths }
+        FilledTonalButton(enabled = !allSaved, onClick = model::downloadServerCatalog) {
+            PixelIcon(if (allSaved) Glyph.Check else Glyph.Download, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (allSaved) tr("Всё скачано") else tr("Скачать всё"), maxLines = 1)
+        }
+    }
+}
+
+private class ServerPlaylistDownload(playlist: ServerPlaylist, state: PlayerState) {
+    val saved = state.offlinePlaylists.firstOrNull { it.id == playlist.offlineId }
+    val total = playlist.tracks.size + playlist.unresolvedCount
+    private val missing = playlist.tracks.filterNot { it.path in state.downloadedPaths }
+    val ready = playlist.tracks.size - missing.size
+    val allReady = total > 0 && ready == total
+    val removable = if (saved != null || ready > 0) OfflinePlaylist(
+        playlist.offlineId, playlist.name, saved?.tracks.orEmpty(), (playlist.downloadKeys + saved?.keys.orEmpty()).distinct(),
+    ) else null
+    private val updated = saved != null && (saved.keys != playlist.downloadKeys || saved.name != playlist.name)
+    private val complete = saved != null && !updated && allReady
+    val canCancel = state.downloadsByPlaylist[playlist.offlineId].orEmpty().isNotEmpty()
+    val inQueue = missing.any { it.path in state.queuedDownloadPaths }
+    val pending = state.offlineFolder != null && saved != null && !updated && missing.isNotEmpty() &&
+        missing.all { it.path in state.queuedDownloadPaths }
+    val canDownload = playlist.unresolvedCount == 0 && ((!complete && total > 0) || updated)
+    val action: String get() = when {
+        updated -> tr("Обновить загрузку")
+        saved != null -> tr("Доскачать")
+        else -> tr("Скачать плейлист")
+    }
+}
+
+@Composable
+private fun PlaylistOptions(actions: @Composable (close: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val close = { expanded = false }
+    Box {
+        ToolIcon(Glyph.More, tr("Действия с плейлистом")) { expanded = true }
+        PlayerMenu(expanded, close) { actions(close) }
+    }
+}
+
+@Composable
+private fun LocalPlaylistMenu(rename: () -> Unit, export: () -> Unit, delete: () -> Unit) {
+    PlaylistOptions { close ->
+        PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = { close(); rename() })
+        PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = { close(); export() })
+        PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = { close(); delete() })
+    }
+}
+
+@Composable
+private fun ServerPlaylistMenu(
+    status: ServerPlaylistDownload, download: () -> Unit, cancel: () -> Unit, remove: (OfflinePlaylist) -> Unit,
+) {
+    PlaylistOptions { close ->
+        if (status.canDownload || status.saved == null) {
+            PlayerMenuItem(text = { Text(status.action) }, enabled = status.canDownload && !status.pending, onClick = {
+                close()
+                download()
+            })
+        }
+        if (status.canCancel) {
+            PlayerMenuItem(text = { Text(tr("Отменить загрузку")) }, onClick = {
+                close()
+                cancel()
+            })
+        }
+        status.removable?.let { saved ->
+            PlayerMenuItem(text = { Text(tr("Удалить загрузку")) }, onClick = {
+                close()
+                remove(saved)
+            })
+        }
     }
 }
 
@@ -586,9 +900,44 @@ private fun <T> List<T>.sortedForDisplay(
     return sortedWith(if (descending) comparator.reversed() else comparator)
 }
 
-internal fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean) = sortedForDisplay(
-    sort, descending, title = Track::displayTitle, artist = Track::displayArtist, year = Track::year, duration = Track::durationMs,
-)
+internal fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean): List<Track> {
+    if (sort == LibrarySort.Artist) {
+        // Splitting featured artists for every comparison makes a large sort disproportionately expensive.
+        val byArtist = compareBy(String.CASE_INSENSITIVE_ORDER) { entry: Pair<Track, String> -> entry.second }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first.displayTitle() }
+        return map { it to it.displayArtist() }.sortedWith(if (descending) byArtist.reversed() else byArtist)
+            .map { it.first }
+    }
+    return sortedForDisplay(sort, descending, title = Track::displayTitle, year = Track::year, duration = Track::durationMs)
+}
+
+@Composable
+private fun rememberTrackList(
+    source: List<Track>, matcher: LibraryQuery, sort: LibrarySort, descending: Boolean,
+    server: List<Track> = emptyList(), downloaded: Set<String>? = null,
+): List<Track>? {
+    if (!matcher.active && downloaded == null && server.isEmpty() && sort == LibrarySort.Original) {
+        return remember(source, descending) { if (descending) source.asReversed() else source }
+    }
+    return rememberCatalogList(source, server, matcher, sort, descending, downloaded) {
+        val catalog = if (server.isEmpty()) source else pixelplayer.desktop.library.DailyMixCatalog(source, server).tracks
+        val filtered = if (!matcher.active && downloaded == null) catalog else catalog.filter { track ->
+            ensureActive()
+            (downloaded == null || track.path in downloaded) && matcher.matches(track)
+        }
+        filtered.sortedTracks(sort, descending)
+    }
+}
+
+// Each query owns its result, so a cancelled sort can never replace a newer catalog or filter.
+@Composable
+private fun <T> rememberCatalogList(
+    vararg keys: Any?, build: suspend kotlinx.coroutines.CoroutineScope.() -> List<T>,
+): List<T>? {
+    val result = remember(*keys) { mutableStateOf<List<T>?>(null) }
+    LaunchedEffect(result) { result.value = withContext(Dispatchers.Default, build) }
+    return result.value
+}
 
 @Composable
 internal fun LibraryListControls(
@@ -691,9 +1040,33 @@ private fun CollectionGrid(tiles: Boolean, minimumWidth: Dp, state: LazyGridStat
 }
 
 @Composable
+private fun RemoveSavedPlaylistDialog(
+    name: String, downloaded: Int, shared: Boolean, dismiss: () -> Unit, remove: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(tr("Удалить загрузку")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Удалить с диска все скачанные треки плейлиста «{0}»?", name))
+                Text(tr("Скачано треков · {0}", downloaded), style = MaterialTheme.typography.bodyMedium)
+                if (shared) Text(tr("Общие треки также исчезнут из офлайна других плейлистов."))
+            }
+        },
+        confirmButton = { TextButton(onClick = remove) { Text(tr(if (shared) "Удалить и общие треки" else "Удалить загрузку")) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },
+    )
+}
+
+@Composable
 private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
-    remove: ((Track) -> Unit)? = null, playlistId: Long? = null, actions: @Composable () -> Unit = {},
+    remove: ((Track) -> Unit)? = null, playPlaylist: ((Boolean) -> Unit)? = null,
+    keepOccurrences: Boolean = false,
+    titleStatus: @Composable () -> Unit = {},
+    extraControl: @Composable () -> Unit = {},
+    playlistActions: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortName by rememberSaveable { mutableStateOf(LibrarySort.Original.name) }
@@ -701,14 +1074,18 @@ private fun TrackGroup(
     val matcher = remember(query) { LibraryQuery(query) }
     val sort = LibrarySort.valueOf(sortName)
     val scroll = rememberLazyListState()
-    val entries = remember(tracks, matcher, sort, descending) { tracks.filter(matcher::matches).sortedTracks(sort, descending) }
+    val entries = rememberTrackList(tracks, matcher, sort, descending)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                titleStatus()
+            }
             actions()
         }
-        if (playlistId != null) {
+        if (playPlaylist != null) {
             val colors = MaterialTheme.colorScheme
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(LargeCorner)
@@ -721,16 +1098,18 @@ private fun TrackGroup(
                     val credits = remember(tracks) { playlistArtists(tracks) }
                     if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    PlaylistControls(tracks.isNotEmpty(), { model.playPlaylist(playlistId, shuffle = false) },
-                        { model.playPlaylist(playlistId, shuffle = true) })
+                    PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) }, extraControl)
+                    playlistActions()
                 }
             }
         }
         LibraryListControls(query, { query = it }, sort, { sortName = it.name }, descending, { descending = !descending },
             listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
             resetScroll = { scroll.requestScrollToItem(0) })
-        if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
-        else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove)
+        if (entries == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+        else if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
+        else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove,
+            keepOccurrences = keepOccurrences)
     }
 }
 
@@ -742,9 +1121,8 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
     val matcher = remember(query) { LibraryQuery(query) }
     val sort = LibrarySort.valueOf(sortName)
     val scroll = rememberLazyListState()
-    val entries = remember(album.tracks, matcher, sort, descending) {
-        album.tracks.filter(matcher::matches).sortedTracks(sort, descending)
-    }
+    val result = rememberTrackList(album.tracks, matcher, sort, descending)
+    val entries = result.orEmpty()
     val discGroups = remember(entries, sort) {
         if (sort == LibrarySort.Original) entries.groupBy { it.disc.coerceAtLeast(1) } else mapOf(1 to entries)
     }
@@ -767,7 +1145,8 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
                 listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
                 resetScroll = { scroll.requestScrollToItem(0) })
         }
-        if (entries.isEmpty()) item("album-empty") { SearchResultHeading(tr("Совпадений нет")) }
+        if (result == null) item("album-loading") { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
+        else if (entries.isEmpty()) item("album-empty") { SearchResultHeading(tr("Совпадений нет")) }
         discGroups.forEach { (disc, tracks) ->
             if (discGroups.size > 1) item("disc-$disc") {
                 Text(tr("Диск {0}", disc), Modifier.padding(start = 11.dp, top = 14.dp, bottom = 5.dp),
@@ -879,22 +1258,26 @@ private fun SearchContents(
     }
     val selected = SearchResultTab.valueOf(tabName)
         .takeIf { it in tabs } ?: SearchResultTab.All
-    val scroll = rememberLazyListState()
-    val updateQuery: (String) -> Unit = { value ->
-        if (value != query) {
-            scroll.requestScrollToItem(0)
-            query = value
-        }
-    }
+    // A new query owns its scroll anchor, including when its results arrive later.
+    val scroll = remember(query, selected) { LazyListState() }
+    val updateQuery: (String) -> Unit = { query = it }
     LaunchedEffect(focus, autofocus) { if (autofocus) focus.requestFocus() }
     val catalog = model.libraryGroups
-    val results = remember(query, catalog, state.tracks, state.serverTracks) {
-        searchLibrary(query, state.tracks + state.serverTracks, catalog)
+    // This state belongs to this query and catalog revision. Outdated work cannot publish into it.
+    val resultState = remember(query, catalog, state.tracks, state.serverTracks) {
+        mutableStateOf<LibrarySearchResults?>(null)
     }
+    LaunchedEffect(resultState) {
+        if (query.isBlank()) return@LaunchedEffect
+        resultState.value = withContext(Dispatchers.Default) {
+            searchLibrary(query, state.tracks + state.serverTracks, catalog) { ensureActive() }
+        }
+    }
+    val results = resultState.value
     val remotePaths = remember(state.serverTracks) { state.serverTracks.mapTo(hashSetOf(), Track::path) }
-    val tracks = results.tracks.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
-    val albums = results.albums.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
-    val artists = results.artists.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
+    val tracks = results?.tracks?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
+    val albums = results?.albums?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
+    val artists = results?.artists?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
     val songQuery = query.trim().take(512).takeIf { it.length >= 3 }
     val sharedSearch = selected == SearchResultTab.All || selected == SearchResultTab.Tracks
     val soulseekQuery = songQuery.takeIf { soulseekUser != null && (sharedSearch || selected == SearchResultTab.Soulseek) }
@@ -927,6 +1310,10 @@ private fun SearchContents(
             soulseekError = e.message ?: tr("Не удалось связаться с Soulseek. Попробуй ещё раз.")
         }
     }
+    val motion = LocalPixelMotion.current
+    val localArrival = key(resultState, selected) { searchArrival(results, motion) }
+    val jioArrival = key(jioQuery) { searchArrival(jioMatches, motion) }
+    val soulseekArrival = key(soulseekQuery) { searchArrival(soulseekMatches, motion) }
     Column(Modifier.fillMaxSize().pointerInput(model) {
         awaitPointerEventScope {
             while (true) {
@@ -949,12 +1336,7 @@ private fun SearchContents(
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 tabs.forEach { option ->
-                    Pill(option.label, selected == option, compact = true) {
-                        if (option != selected) {
-                            scroll.requestScrollToItem(0)
-                            tabName = option.name
-                        }
-                    }
+                    Pill(option.label, selected == option, compact = true) { tabName = option.name }
                 }
             }
         }
@@ -989,7 +1371,11 @@ private fun SearchContents(
                 TextButton(onClick = model::cancelJioSaavnDownload) { Text(tr("Отмена")) }
             }
         }
-        if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
+        val localPending = query.isNotBlank() && results == null && selected in
+            listOf(SearchResultTab.All, SearchResultTab.Tracks, SearchResultTab.Albums, SearchResultTab.Artists)
+        if (localPending) {
+            Spacer(Modifier.weight(1f))
+        } else if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
             val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
             val detail = when {
                 query.isBlank() -> tr("Введи название композиции, альбома или исполнителя.")
@@ -998,19 +1384,21 @@ private fun SearchContents(
                 else -> tr("Попробуй другой запрос.")
             }
             Hint(text, detail, Glyph.Search, Modifier.fillMaxWidth().weight(1f))
-        } else LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы")) }
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы"), localArrival) }
             itemsIndexed(albums, key = { _, album -> album.key }) { _, album ->
-                AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) }
+                Box(localArrival) { AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) } }
             }
-            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading(tr("Исполнители")) }
+            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading(tr("Исполнители"), localArrival) }
             itemsIndexed(artists, key = { _, artist -> "artist:" + artist.key }) { _, artist ->
-                ArtistRow(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) }
+                Box(localArrival) { ArtistRow(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) } }
             }
-            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading(tr("Треки")) }
+            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading(tr("Треки"), localArrival) }
             itemsIndexed(tracks, key = { _, track -> "track:" + track.path }) { index, track ->
-                TrackRow(track, state, model, { model.play(track, tracks) }, edit,
-                    leading = index + 1, remote = track.path in remotePaths)
+                Box(localArrival) {
+                    TrackRow(track, state, model, { model.play(track, tracks) }, edit,
+                        leading = index + 1, remote = track.path in remotePaths)
+                }
             }
             if (jioQuery != null) {
                 val matches = jioMatches
@@ -1033,7 +1421,7 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "jiosaavn:${match.id}" }) { _, match ->
-                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(jioArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val playing = state.current?.path == match.track.path && state.audio.playing
@@ -1048,7 +1436,7 @@ private fun SearchContents(
                                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .46f)))
                                     }
                                     PixelIcon(if (playing) Glyph.Pause else Glyph.Play,
-                                        tr(if (playing) "Пауза" else "Воспроизвести"),
+                                        if (playing) tr("Пауза") else tr("Воспроизвести"),
                                         tint = if (cover != null) Color.White else LocalContentColor.current)
                                 }
                             }
@@ -1063,7 +1451,7 @@ private fun SearchContents(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             if (match.id !in state.jioSaavnDownloaded) {
-                                TextButton(enabled = state.jioSaavnDownloadFolder != null && jioDownload == null,
+                                TextButton(enabled = jioDownload == null,
                                     onClick = { model.downloadJioSaavn(match) }) { Text(tr("Скачать")) }
                             }
                         }
@@ -1094,7 +1482,7 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "soulseek:${match.user.length}:${match.user}:${match.path}" }) { _, match ->
-                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(soulseekArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
@@ -1112,7 +1500,7 @@ private fun SearchContents(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                             TextButton(
-                                enabled = state.soulseekDownloadFolder != null && transfer == null,
+                                enabled = transfer == null,
                                 onClick = { model.downloadSoulseek(match) },
                             ) { Text(tr("Скачать")) }
                         }
@@ -1130,8 +1518,22 @@ private enum class SearchResultTab(private val sourceLabel: String) {
 }
 
 @Composable
-private fun SearchResultHeading(text: String) {
-    Text(text, Modifier.padding(start = 9.dp, top = 7.dp, bottom = 3.dp), style = MaterialTheme.typography.titleMedium)
+private fun searchArrival(results: Any?, motion: Boolean): Modifier {
+    val progress = remember(results) { Animatable(0f) }
+    LaunchedEffect(progress, motion) {
+        if (results != null) {
+            if (motion) progress.animateTo(1f, tween(190)) else progress.snapTo(1f)
+        }
+    }
+    return if (!motion) Modifier else Modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = 6.dp.toPx() * (1f - progress.value)
+    }
+}
+
+@Composable
+private fun SearchResultHeading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(start = 9.dp, top = 7.dp, bottom = 3.dp), style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
@@ -1141,6 +1543,7 @@ internal fun TrackList(
     remote: Boolean = false,
     scroll: LazyListState = rememberLazyListState(),
     remove: ((Track) -> Unit)? = null,
+    keepOccurrences: Boolean = false,
 ) {
     if (tracks.isEmpty()) {
         Hint(tr("Нет треков"), tr("Треки появятся здесь после добавления."))
@@ -1154,7 +1557,10 @@ internal fun TrackList(
     }
     LazyColumn(modifier.fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         itemsIndexed(tracks, key = { index, track -> track.path + "#" + index }) { index, track ->
-            TrackRow(track, state, model, { model.play(track, tracks) }, edit, leading = index + 1,
+            TrackRow(track, state, model, {
+                if (keepOccurrences) model.playOfflinePlaylist(tracks, index = index)
+                else model.play(track, tracks)
+            }, edit, leading = index + 1,
                 remote = remote || track.path in remotePaths, remove = remove?.let { { it(track) } })
         }
     }
@@ -1182,8 +1588,11 @@ internal fun TrackRow(
         }
         Cover(rememberArtwork(model, track), Modifier.size(44.dp), track = track)
         Column(Modifier.weight(1f)) {
-            Text(track.displayTitle(), style = MaterialTheme.typography.titleMedium, color = if (current) colors.onPrimaryContainer else colors.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(track.displayTitle(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                    color = if (current) colors.onPrimaryContainer else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TrackDownloadBadge(track)
+            }
             Text(track.displayArtist(), style = MaterialTheme.typography.bodySmall,
                 color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1199,8 +1608,21 @@ internal fun TrackRow(
                     menu = false
                     model.toggleFavorite(track)
                 })
-                if (!remote) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
-                if (remote) PlayerMenuItem(text = { Text(tr("Скачать для офлайн")) }, onClick = { menu = false; model.download(track) })
+                val serverTrack = remote || model.serverDownloadKey(track.path) != null
+                if (!serverTrack) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
+                if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
+                    onClick = { menu = false; model.removeOfflineTrack(track) })
+                else if (serverTrack) {
+                    if (track.path in state.queuedStandaloneDownloadPaths) {
+                        PlayerMenuItem(text = { Text(tr("Отменить загрузку")) }, onClick = {
+                            menu = false
+                            model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
+                        })
+                    } else {
+                        val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
+                        PlayerMenuItem(text = { Text(label) }, onClick = { menu = false; model.download(track) })
+                    }
+                }
                 remove?.let { action ->
                     PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
                 }

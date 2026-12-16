@@ -2,20 +2,28 @@ package pixelplayer.desktop
 
 import pixelplayer.desktop.audio.AudioEffectsSettings
 import pixelplayer.desktop.audio.AudioState
+import pixelplayer.desktop.library.DailyMixCatalog
 import pixelplayer.desktop.library.LyricLine
 import pixelplayer.desktop.library.Playlist
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.TrackStats
 import pixelplayer.desktop.library.ListeningDay
 import pixelplayer.desktop.online.MusicBrainzMatch
+import pixelplayer.desktop.online.ServerKind
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
+import pixelplayer.desktop.online.OfflineFile
+import pixelplayer.desktop.online.OfflinePlaylist
+import pixelplayer.desktop.online.OfflineTransfer
+import pixelplayer.desktop.online.StandaloneDownload
+import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
     val tracks: List<Track> = emptyList(),
     val folders: List<String> = emptyList(),
     val favorites: Set<String> = emptySet(),
+    val favoriteTracks: List<Track> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val selectedPlaylist: Long? = null,
     val playlistTracks: List<Track> = emptyList(),
@@ -36,8 +44,26 @@ data class PlayerState(
     val lyricsOnline: Boolean = false,
     val effects: AudioEffectsSettings = AudioEffectsSettings(),
     val serverTracks: List<Track> = emptyList(),
+    val serverPlaylists: List<ServerPlaylist> = emptyList(),
     val serverLabel: String? = null,
+    val serverKind: ServerKind? = null,
     val serverBusy: Boolean = false,
+    val serverSyncError: String? = null,
+    val serverNeedsLogin: Boolean = false,
+    val offlineFiles: List<OfflineFile> = emptyList(),
+    internal val standaloneDownloads: List<StandaloneDownload> = emptyList(),
+    val offlinePlaylists: List<OfflinePlaylist> = emptyList(),
+    val offlineTransfers: List<OfflineTransfer> = emptyList(),
+    val downloadsByPlaylist: Map<String, Set<String>> = emptyMap(),
+    val offlineFolder: String? = null,
+    val offlineAutoDownloadFavorites: Boolean = false,
+    val downloadedPaths: Set<String> = emptySet(),
+    val downloadedServerKeys: Set<String> = emptySet(),
+    val queuedDownloadPaths: Set<String> = emptySet(),
+    val queuedStandaloneDownloadPaths: Set<String> = emptySet(),
+    val offlineCatalogDownload: pixelplayer.desktop.online.OfflineCatalogDownload? = null,
+    val autoDownloadPlaylists: Set<String> = emptySet(),
+    val navidromeRemembered: Boolean = false,
     val notice: String? = null,
     val metadataMatches: List<MusicBrainzMatch>? = null,
     val artistArtworkOnline: Boolean = false,
@@ -45,6 +71,7 @@ data class PlayerState(
     val artworkRevision: Long = 0,
     val appearance: AppearanceSettings = AppearanceSettings(),
     val playback: PlaybackSettings = PlaybackSettings(),
+    val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val lyricsOffsetMs: Long = 0,
     val fileInfo: SongFileInfo? = null,
     val recentTracks: List<Track> = emptyList(),
@@ -69,6 +96,9 @@ data class PlayerState(
     val searchScale: Float = 1.15f,
     val jioSaavnDownloaded: Set<String> = emptySet(),
     val jioSaavnDownloadFolder: String? = null,
+    val vkDownloadFolder: String? = null,
+    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
+    val vkDownloaded: Set<String> = emptySet(),
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",
     val onlineServiceProxyRevision: Int = 0,
@@ -76,7 +106,14 @@ data class PlayerState(
     val dailyMixFromAi: Boolean = false,
 ) {
     internal val aiCatalog get() = (tracks + serverTracks).distinctBy(Track::path)
+    internal val navidromeTracks get() = serverTracks.takeIf { serverKind == ServerKind.SUBSONIC }.orEmpty()
+    internal val dailyMixCatalog get() = DailyMixCatalog(tracks, navidromeTracks)
 }
+
+data class ServerPlaylist(
+    val id: String, val name: String, val tracks: List<Track>, val offlineId: String, val downloadKeys: List<String>,
+    val unresolvedCount: Int = 0,
+)
 
 data class SongFileInfo(
     val codec: String,

@@ -10,6 +10,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.images.StandardArtwork
 import pixelplayer.desktop.library.Track
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -23,6 +26,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.Executors
+import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal data class JioSaavnMatch(val id: String, val track: Track, val artwork: String?) {
     val filename: String get() = listOf(track.artist, track.title).filter(String::isNotBlank).joinToString(" - ") + ".m4a"
@@ -37,24 +42,26 @@ internal fun existingJioSaavnDownloads(folder: Path, matches: Collection<JioSaav
         val filename = safeDownloadedFilename(match.filename).lowercase()
         val numbered = Regex(Regex.escape(filename.substringBeforeLast('.')) + """ \([0-9]+\)\.m4a""")
         filenames.any { (name, file) ->
-            (name == filename || numbered.matches(name)) && Files.isRegularFile(file) &&
-                runCatching {
-                    val bytes = Files.newInputStream(file).use { it.readNBytes(12) }
-                    bytes.size == 12 && bytes.decodeToString(4, 8) == "ftyp"
-                }.getOrDefault(false)
+            (name == filename || numbered.matches(name)) && Files.isRegularFile(file) && isJioSaavnDownload(file)
         }
     }.mapTo(linkedSetOf(), JioSaavnMatch::id)
 }
 
+internal fun isJioSaavnDownload(file: Path): Boolean = runCatching {
+    val bytes = Files.newInputStream(file).use { it.readNBytes(12) }
+    bytes.size == 12 && bytes.decodeToString(4, 8) == "ftyp"
+}.getOrDefault(false)
+
 internal class JioSaavn(
     private val catalog: URI = URI("https://melotune.harshbits.com/api/search/songs"),
     private val mediaHost: String = "aac.saavncdn.com",
+    private val artworkHost: String = "c.saavncdn.com",
 ) : AutoCloseable {
     private val playback = lazy { PlaybackProxy() }
 
     suspend fun search(query: String, proxy: OnlineServiceProxy? = null): List<JioSaavnMatch> = runInterruptible(Dispatchers.IO) {
         val encoded = URLEncoder.encode(query, Charsets.UTF_8)
-        val body = request(URI("$catalog?query=$encoded&page=0&limit=25"), proxy) { response ->
+        val body = withOnlineConnection(URI("$catalog?query=$encoded&page=0&limit=25"), proxy) { response ->
             if (response.responseCode != 200) throw IOException()
             response.inputStream.use { input ->
                 input.readNBytes(1_048_577).also { if (it.size > 1_048_576) throw IOException() }.decodeToString()
@@ -70,7 +77,7 @@ internal class JioSaavn(
     ): Path = runInterruptible(Dispatchers.IO) {
         val directory = folder.toRealPath()
         val stream = mediaUrl(match.track.path) ?: throw IOException()
-        request(URI(stream), proxy) { response ->
+        withOnlineConnection(URI(stream), proxy) { response ->
             if (response.responseCode != 200) throw IOException()
             val length = response.contentLengthLong
             if (length == 0L || length > MAX_AUDIO_BYTES) throw IOException()
@@ -102,6 +109,13 @@ internal class JioSaavn(
                         }
                     }
                     if (length >= 0 && length != received) throw IOException()
+                    val cover = try {
+                        match.artwork?.let { artwork(it, proxy) }
+                    } catch (failure: IOException) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                        null
+                    }
+                    tagJioSaavnDownload(partial, match.track, cover)
                     publishDownloadedTrack(partial, match.filename)
                 } finally {
                     Files.deleteIfExists(partial)
@@ -116,8 +130,8 @@ internal class JioSaavn(
     }
 
     fun artwork(source: String, proxy: OnlineServiceProxy?): ByteArray? {
-        val url = trustedUrl(source, "c.saavncdn.com", "https") ?: return null
-        return request(URI(url), proxy) { response ->
+        val url = trustedUrl(source, artworkHost, catalog.scheme) ?: return null
+        return withOnlineConnection(URI(url), proxy) { response ->
             if (response.responseCode != 200) null
             else response.inputStream.use { it.readNBytes(8_000_001).takeIf { data -> data.size <= 8_000_000 } }
         }
@@ -139,7 +153,7 @@ internal class JioSaavn(
         val album = (song["album"] as? JsonObject)?.value("name").orEmpty()
         val duration = (song["duration"] as? JsonPrimitive)?.longOrNull?.coerceIn(0, 86_400)?.times(1000L) ?: 0L
         val artwork = (song["image"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().asReversed()
-            .firstNotNullOfOrNull { trustedUrl(it.value("url").ifBlank { it.value("link") }, "c.saavncdn.com", "https") }
+            .firstNotNullOfOrNull { trustedUrl(it.value("url").ifBlank { it.value("link") }, artworkHost, catalog.scheme) }
         return JioSaavnMatch(id, Track(stream, title, credits.joinToString(", "), album, duration, year = song.value("year")), artwork)
     }
 
@@ -148,8 +162,47 @@ internal class JioSaavn(
 
 }
 
-private inline fun <T> request(uri: URI, proxy: OnlineServiceProxy?, block: (HttpURLConnection) -> T): T {
-    val relay = if (proxy?.credentials != null && uri.scheme == "https") AuthenticatedMediaTunnel(uri, proxy) else null
+internal fun tagJioSaavnDownload(file: Path, track: Track, cover: ByteArray?) {
+    val audio = AudioFileIO.readAs(file.toFile(), "m4a")
+    val tag = audio.tagOrCreateAndSetDefault
+    tag.setField(FieldKey.TITLE, track.title)
+    if (track.artist.isNotBlank()) tag.setField(FieldKey.ARTIST, track.artist)
+    if (track.album.isNotBlank()) tag.setField(FieldKey.ALBUM, track.album)
+    if (track.year.isNotBlank()) tag.setField(FieldKey.YEAR, track.year)
+    if (tag.firstArtwork == null && cover != null) {
+        val artwork = try { jioSaavnCover(cover) } catch (_: IOException) { null }
+        if (artwork != null) tag.setField(artwork)
+    }
+    AudioFileIO.write(audio)
+}
+
+private fun jioSaavnCover(bytes: ByteArray): StandardArtwork? =
+    MemoryCacheImageInputStream(bytes.inputStream()).use { input ->
+        val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+        try {
+            val type = when (reader.formatName.lowercase(java.util.Locale.ROOT)) {
+                "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                else -> return null
+            }
+            reader.setInput(input, true, true)
+            val imageWidth = reader.getWidth(0)
+            val imageHeight = reader.getHeight(0)
+            if (imageWidth !in 1..2400 || imageHeight !in 1..2400) return null
+            StandardArtwork().apply {
+                binaryData = bytes
+                mimeType = type
+                pictureType = 3
+                width = imageWidth
+                height = imageHeight
+            }
+        } finally {
+            reader.dispose()
+        }
+    }
+
+internal fun <T> withOnlineConnection(uri: URI, proxy: OnlineServiceProxy?, block: (HttpURLConnection) -> T): T {
+    val relay = if (proxy != null && uri.scheme == "https") AuthenticatedMediaTunnel(uri, proxy) else null
     return relay.use {
         val connection = when {
             relay != null -> (uri.toURL().openConnection(relay.address) as HttpURLConnection).apply {
@@ -269,7 +322,7 @@ private class PlaybackProxy : AutoCloseable {
         }
         var started = false
         try {
-            request(route.uri, route.proxy) { upstream ->
+            withOnlineConnection(route.uri, route.proxy) { upstream ->
                 upstream.requestMethod = method
                 range?.let { upstream.setRequestProperty("Range", it) }
                 val status = upstream.responseCode
@@ -282,7 +335,7 @@ private class PlaybackProxy : AutoCloseable {
                         exchange.responseHeaders.set("Content-Length", it)
                     }
                     exchange.sendResponseHeaders(if (status in setOf(200, 206, 404, 416)) status else 502, -1)
-                    return
+                    return@withOnlineConnection
                 }
                 exchange.sendResponseHeaders(status, upstream.contentLengthLong.coerceAtLeast(0))
                 upstream.inputStream.use { input -> exchange.responseBody.use { input.transferTo(it) } }

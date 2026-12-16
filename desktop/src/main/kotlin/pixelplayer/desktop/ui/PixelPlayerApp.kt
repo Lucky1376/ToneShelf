@@ -21,14 +21,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sun.jna.Platform
 import java.awt.Frame
 import java.nio.file.Path
 import java.util.Locale
@@ -46,10 +49,12 @@ import pixelplayer.desktop.SettingsSection
 import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.online.VkMusicAccount
+import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
-    Stats("Статистика", Glyph.Stats), Settings("Настройки", Glyph.Settings);
+    Stats("Статистика", Glyph.Stats), VkMusic("VK Music", Glyph.Music), Settings("Настройки", Glyph.Settings);
 
     val label: String get() = tr(sourceLabel)
 }
@@ -66,49 +71,41 @@ private data class PageEntry(
 internal fun PixelPlayerApp(
     model: PlayerModel,
     updates: UpdateController,
-    onInstallerStarted: () -> Unit,
+    profileDirectory: Path,
+    onInstallerStarted: (ProcessBuilder?) -> Unit,
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
+    onMinimizeToTray: (() -> Unit)? = null,
+    motionEnabled: Boolean = true,
     onStartupPrepared: () -> Unit,
+    onInitialArtworkReady: () -> Unit,
 ) {
-    val state by model.state.collectAsState()
+    val state by model.displayState.collectAsState(model.state.value)
+    val vkMusic = remember(profileDirectory) { VkMusicAccount(profileDirectory) }
+    val vkProfile by vkMusic.profile.collectAsState()
+    SideEffect { model.attachVkMusic(vkMusic) }
+    LaunchedEffect(vkMusic) { vkMusic.checkBrowserInstallation() }
+    // тихое восстановление VK-сессии по сохранённым кукам (без окна и QR) —
+    // ровно одна попытка за запуск, чтобы «Отключить» не превращался в мгновенный релогин
+    var vkRestoreAttempted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!vkRestoreAttempted && vkProfile == null) {
+            vkRestoreAttempted = true
+            runCatching { vkMusic.restoreSession() }
+        }
+    }
     val updateNotice by updates.notice.collectAsState()
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
     val page = backStack.last()
-    var startupPage by remember { mutableStateOf<PageEntry?>(null) }
-    var startupStage by remember { mutableStateOf<Stage?>(null) }
-    var startupFullscreen by remember { mutableStateOf(false) }
-    var startupPrepared by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(Platform.isWindows() && !motionEnabled) }
     LaunchedEffect(Unit) {
-        suspend fun drawFrames() { repeat(3) { withFrameNanos { } } }
-        drawFrames()
-        if (!fullscreen && model.state.value.current != null) {
-            startupFullscreen = true
-            drawFrames()
-            startupFullscreen = false
-            startupStage = Stage.Lyrics
-            drawFrames()
-            startupStage = Stage.Queue
-            drawFrames()
-            startupStage = null
-        }
-        for (destination in listOf(Page.Library, Page.Search, Page.Stats, Page.Settings)) {
-            startupPage = PageEntry(destination, "startup-${destination.name}")
-            drawFrames()
-            if (destination == Page.Library && model.state.value.tracks.isNotEmpty()) {
-                for (tab in listOf(LibraryTab.Albums, LibraryTab.Artists, LibraryTab.Playlists, LibraryTab.Genres)) {
-                    startupPage = PageEntry(destination, "startup-${tab.name}", LibraryDestination.Section(tab))
-                    drawFrames()
-                }
-            }
-        }
-        startupPage = null
-        drawFrames()
-        startupPrepared = true
+        // Allow the initial composition and its measured content to reach the window.
+        repeat(2) { withFrameNanos { } }
+        preparing = false
         onStartupPrepared()
     }
     var nextRoute by remember { mutableIntStateOf(0) }
@@ -116,10 +113,19 @@ internal fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
-    val showLargeCover = fullscreen || startupFullscreen || startupStage != null || playerOnly || windowUsesDock
+    val showLargeCover = fullscreen || playerOnly || windowUsesDock
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
         quality = ArtworkQuality.ORIGINAL,
-        size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL)
+        size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
+        onLoaded = onInitialArtworkReady.takeIf { fullscreen && !motionEnabled })
+    val upcoming = state.queue.firstOrNull()?.track
+    LaunchedEffect(model, upcoming, state.artworkRevision, showLargeCover, motionEnabled) {
+        if (!motionEnabled || !showLargeCover || upcoming == null || model.vkTrack(upcoming.path) != null ||
+            model.serverDownloadKey(upcoming.path) != null) return@LaunchedEffect
+        // Wait for rapid skips to settle. Don't start a network request for a future song.
+        delay(180)
+        prefetchTrackArtwork(model, upcoming, state.artworkRevision, ArtworkQuality.ORIGINAL, ArtworkSize.HERO)
+    }
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
     var settingsStart by remember { mutableStateOf<SettingsSection?>(null) }
@@ -189,13 +195,14 @@ internal fun PixelPlayerApp(
         }
     }
 
-    val animated = state.appearance.animations
+    val animated = state.appearance.animations && motionEnabled
     CompositionLocalProvider(
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
-        LocalPixelMotion provides (animated && startupPrepared),
+        LocalDownloadedPaths provides state.downloadedPaths,
+        LocalPixelMotion provides animated,
     ) {
-        if (fullscreen || startupFullscreen) {
+        if (fullscreen) {
             PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
                 Box(Modifier.fillMaxSize()) {
                     ImmersivePlayer(state, model, cover, onExitFullscreen)
@@ -205,6 +212,9 @@ internal fun PixelPlayerApp(
             return@CompositionLocalProvider
         }
         PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
+        if (preparing) {
+            PreparePlayerEffects(state, model, cover)
+        }
         Surface(
             Modifier.fillMaxSize().onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -226,7 +236,7 @@ internal fun PixelPlayerApp(
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
-                val showStage = wide || startupStage != null || playerOnly || expansion > .01f
+                val showStage = wide || playerOnly || expansion > .01f
                 val dockSide by animateFloatAsState(
                     if (state.appearance.playerOnLeft) 1f else 0f, spatialMotion(animated), label = "Side of player",
                 )
@@ -235,14 +245,22 @@ internal fun PixelPlayerApp(
                     spatialMotion(animated), label = "Dock height",
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
-                    Header(page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, state.busy, logo)
+                    Header(
+                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
+                        state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
+                            if (state.serverNeedsLogin) {
+                                selectPage(Page.Settings)
+                                settingsStart = SettingsSection.LIBRARY
+                            } else model.retryServerSync()
+                        }, logo, onMinimizeToTray, vkProfile != null,
+                    )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
                         val stageHeight = maxHeight
                         val dockedWidth = (stageSpace * .33f).coerceIn(310.dp, 438.dp)
                         val fullWidth = stageSpace.coerceAtMost(1130.dp)
                         val startWidth = if (wide) dockedWidth else (fullWidth * .92f)
-                        val factor = if (startupStage != null) 1f else expansion.coerceIn(-.035f, 1.035f)
+                        val factor = expansion.coerceIn(-.035f, 1.035f)
                         val panelWidth = (startWidth + (fullWidth - startWidth) * factor).coerceIn(0.dp, stageSpace)
                         val side = dockSide.coerceIn(0f, 1f)
                         val startX = if (wide) (stageSpace - dockedWidth) * (1f - side) else (stageSpace - startWidth) / 2f
@@ -264,13 +282,17 @@ internal fun PixelPlayerApp(
                         ContentVisibility(
                             !playerOnly,
                             modifier = Modifier.offset(x = if (wide) (dockedWidth + 20.dp) * side else 0.dp)
-                                .width(pageWidth).fillMaxHeight(),
-                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
+                                .width(pageWidth).fillMaxHeight()
+                                // Exercise the same GPU layer used when fading Home behind the expanding player.
+                                .then(if (preparing && state.appearance.animations) Modifier.graphicsLayer {
+                                    alpha = .99f
+                                } else Modifier),
+                            enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             AnimatedContent(
-                                startupPage ?: page, modifier = Modifier.fillMaxSize(),
+                                page, modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
-                                    routeEnter(animated && startupPrepared) togetherWith routeExit(animated && startupPrepared)
+                                    routeEnter(animated) togetherWith routeExit(animated)
                                 },
                                 label = "Page",
                                 contentKey = { it.key },
@@ -278,13 +300,16 @@ internal fun PixelPlayerApp(
                                 pageState.SaveableStateProvider(selected.key) {
                                     Box(Modifier.fillMaxSize().clipToBounds()) {
                                         when (selected.page) {
-                                            Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it }, openLibrary = ::openLibrary)
-                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary,
-                                                autofocus = startupPrepared)
+                                            Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it },
+                                                openLibrary = ::openLibrary, onHeroArtworkReady = onInitialArtworkReady.takeUnless { motionEnabled })
+                                            Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
+                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state) { selectPage(Page.Settings) }
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
-                                                resetKey = settingsReset, initialSection = settingsStart)
+                                                resetKey = settingsReset, initialSection = settingsStart,
+                                                vkMusic = vkMusic, openVkMusic = { selectPage(Page.VkMusic) },
+                                                openOfflinePlaylist = { openLibrary(LibraryDestination.OfflinePlaylist(it)) })
                                         }
                                     }
                                 }
@@ -293,10 +318,10 @@ internal fun PixelPlayerApp(
                         ContentVisibility(
                             showStage,
                             modifier = Modifier.offset(x = panelX, y = panelY).width(panelWidth).height(panelHeight),
-                            enter = routeEnter(animated && startupPrepared), exit = routeExit(animated && startupPrepared),
+                            enter = routeEnter(animated), exit = routeExit(animated),
                         ) {
                             PlayerStage(
-                                state, model, cover, startupStage ?: stage, { stage = it }, { editTrack = it },
+                                state, model, cover, stage, { stage = it }, { editTrack = it },
                                 openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
                                 artists = currentArtists,
                                 openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
@@ -325,7 +350,9 @@ internal fun PixelPlayerApp(
                     onDismissRequest = updates::dismissNotice,
                     icon = { PixelIcon(Glyph.Download, null) },
                     title = { Text(tr("Доступна версия {0}", release.version)) },
-                    text = { Text(tr("Открой обновления, чтобы посмотреть изменения и скачать установщик.")) },
+                    text = { Text(tr(if (updates.linuxFormat == null) {
+                        "Открой обновления, чтобы посмотреть изменения и скачать установщик."
+                    } else "Открой обновления, чтобы посмотреть изменения и скачать новую версию.")) },
                     confirmButton = {
                         FilledTonalButton(onClick = {
                             updates.dismissNotice()
@@ -398,6 +425,7 @@ private fun ContentVisibility(
     AnimatedVisibility(visible, modifier, enter, exit, content = content)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Header(
     activePage: Page,
@@ -406,7 +434,13 @@ private fun Header(
     playerOnly: Boolean,
     openPlayer: () -> Unit,
     busy: Boolean,
+    serverBusy: Boolean,
+    serverError: String?,
+    serverNeedsLogin: Boolean,
+    retryServer: () -> Unit,
     logo: Painter?,
+    onMinimizeToTray: (() -> Unit)?,
+    showVkMusic: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
@@ -428,7 +462,7 @@ private fun Header(
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Page.entries.forEach { page ->
+            Page.entries.filter { it != Page.VkMusic || showVkMusic }.forEach { page ->
                 val selected = activePage == page && !playerOnly
                 val interaction = remember { MutableInteractionSource() }
                 val container by animateColorAsState(
@@ -450,6 +484,27 @@ private fun Header(
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (serverBusy) {
+                val label = tr("Обновление серверной медиатеки")
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp).semantics { contentDescription = label },
+                        strokeWidth = 2.dp,
+                    )
+                }
+            } else if (serverError != null) {
+                val retryLabel = tr(if (serverNeedsLogin) "Войти снова" else "Повторить обновление серверной медиатеки")
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                    tooltip = { PlainTooltip { Text("$serverError $retryLabel") } },
+                    state = rememberTooltipState(),
+                ) {
+                    ToolIcon(Glyph.Info, "$serverError $retryLabel", tint = colors.error, onClick = retryServer)
+                }
+            }
+            if (onMinimizeToTray != null && !compact) {
+                ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
+            }
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
                 if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),
@@ -537,6 +592,11 @@ internal fun choosePath(
     title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
 ): Path? {
+    val parent = Frame.getFrames().firstOrNull { it.isActive }
+    if (Platform.isLinux()) {
+        val selection = chooseLinuxPath(parent, title, mode == JFileChooser.DIRECTORIES_ONLY, save, defaultName, filter)
+        if (selection.isSuccess) return selection.getOrNull()
+    }
     val chooser = JFileChooser().apply {
         locale = currentLocale
         dialogTitle = title
@@ -544,7 +604,6 @@ internal fun choosePath(
         filter?.let { fileFilter = it }
         defaultName?.let { selectedFile = java.io.File(it) }
     }
-    val parent = Frame.getFrames().firstOrNull { it.isActive }
     val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
     if (result != JFileChooser.APPROVE_OPTION) return null
     val selected = chooser.selectedFile
