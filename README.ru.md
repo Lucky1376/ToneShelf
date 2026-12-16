@@ -2,7 +2,7 @@
 
 # ToneShelf для Windows
 
-Руководство по разработке для активной ветки `windows-v1.0.0`. Настольный проект использует Kotlin/JVM, Compose Multiplatform, SQLite и FFmpeg.
+Руководство по разработке для активной ветки `windows`. Настольный проект использует Kotlin/JVM, Compose Multiplatform, SQLite и FFmpeg.
 
 ## Запуск и тесты
 

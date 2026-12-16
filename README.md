@@ -2,7 +2,7 @@
 
 # ToneShelf for Windows
 
-Developer guide for the `windows-v1.0.0` branch. The desktop project uses Kotlin/JVM, Compose Multiplatform, SQLite and FFmpeg.
+Developer guide for the `windows` branch. The desktop project uses Kotlin/JVM, Compose Multiplatform, SQLite and FFmpeg.
 
 ## Run and test
 
