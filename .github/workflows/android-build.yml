@@ -1,0 +1,144 @@
+name: Build ToneShelf Android
+
+on:
+  push:
+    branches: ['android-*']
+  pull_request:
+    branches: [toneshelf, 'android-*']
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign with the ToneShelf update key
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      sign:
+        type: boolean
+        default: false
+    secrets:
+      TONESHELF_ANDROID_KEYSTORE_B64:
+        required: false
+      TONESHELF_ANDROID_KEYSTORE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-apks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Locate Android project
+        id: project
+        shell: bash
+        run: |
+          project=.
+          if [[ -f android/app/build.gradle.kts ]]; then
+            project=android
+          fi
+          test -f "$project/app/build.gradle.kts"
+          printf 'path=%s\n' "$project" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6.2.0
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Check Android updater
+        working-directory: ${{ steps.project.outputs.path }}
+        run: ./gradlew :app:testReleaseUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest'
+
+      - name: Build minified release APKs
+        working-directory: ${{ steps.project.outputs.path }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
+            -Ppixelplayer.enableAbiSplits=true \
+            -Ppixelplayer.disableReleaseSigning=true
+
+      - name: Verify package and stage APKs
+        working-directory: ${{ steps.project.outputs.path }}
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          version=$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties | tr -d '\r')
+          code=$(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$code" =~ ^[1-9][0-9]*$ ]]
+          if [[ -n "$EXPECTED_VERSION" && "$version" != "$EXPECTED_VERSION" ]]; then
+            echo 'The Android version must match the desktop version.'
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/toneshelf-android"
+          for abi in arm64-v8a armeabi-v7a; do
+            apk=$(find app/build/outputs/apk/release -maxdepth 1 -name "app-$abi-release*.apk" -type f)
+            test -f "$apk"
+            badging=$("$aapt" dump badging "$apk")
+            grep -Fq "name='org.toneshelf' versionCode='$code' versionName='$version'" <<< "$badging"
+            grep -Fxq "native-code: '$abi'" <<< "$badging"
+            if grep -q '^application-debuggable' <<< "$badging"; then
+              echo 'Unexpected debuggable APK' >&2
+              exit 1
+            fi
+            cp "$apk" "$RUNNER_TEMP/toneshelf-android/ToneShelf-Android-$version-$abi-$code-unsigned.apk"
+          done
+          test -s app/build/outputs/mapping/release/mapping.txt
+          gzip -c app/build/outputs/mapping/release/mapping.txt > "$RUNNER_TEMP/toneshelf-android/ToneShelf-$version-mapping.txt.gz"
+
+      - name: Sign with the ToneShelf update key
+        if: inputs.sign
+        env:
+          TONESHELF_KEYSTORE_B64: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_B64 }}
+          TONESHELF_KEYSTORE_PASSWORD: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$TONESHELF_KEYSTORE_B64" || -z "$TONESHELF_KEYSTORE_PASSWORD" ]]; then
+            echo 'Set TONESHELF_ANDROID_KEYSTORE_B64 and TONESHELF_ANDROID_KEYSTORE_PASSWORD to sign.' >&2
+            exit 1
+          fi
+          key_dir=$(mktemp -d)
+          trap 'rm -f -- "$key_dir/toneshelf.p12"; rmdir -- "$key_dir"' EXIT
+          printf '%s' "$TONESHELF_KEYSTORE_B64" | base64 --decode > "$key_dir/toneshelf.p12"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for apk in "$RUNNER_TEMP"/toneshelf-android/*-unsigned.apk; do
+            signed="${apk%-unsigned.apk}.apk"
+            "$signer" sign --ks "$key_dir/toneshelf.p12" --ks-type PKCS12 \
+              --ks-pass env:TONESHELF_KEYSTORE_PASSWORD --key-pass env:TONESHELF_KEYSTORE_PASSWORD \
+              --v4-signing-enabled false --out "$signed" "$apk"
+            "$signer" verify --print-certs "$signed" |
+              grep -Fx 'Signer #1 certificate SHA-256 digest: 6fd8b64af754f0f03544d1e1647e5e56da1c9704c1d2f275cfcdf78dd553c267'
+            rm -f -- "$apk"
+          done
+
+      - name: Write checksums
+        working-directory: ${{ runner.temp }}/toneshelf-android
+        run: sha256sum ./*.apk ./*.txt.gz > SHA256SUMS
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ inputs.version != '' && 'toneshelf-android' || format('ToneShelf-Android-{0}', github.run_number) }}
+          path: ${{ runner.temp }}/toneshelf-android/
+          if-no-files-found: error
