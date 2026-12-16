@@ -122,14 +122,14 @@ internal suspend fun loadArtistArtwork(
 internal fun Cover(
     data: CoverData?,
     modifier: Modifier,
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape? = RoundedCornerShape(12.dp),
     track: Track? = null,
     largePlaceholder: Boolean = false,
 ) {
     val fallbackHue = remember(track?.album, track?.artist) {
         if (track == null) 45f else ((track.album.ifBlank { track.artist }.hashCode() % 360 + 360) % 360).toFloat()
     }
-    Box(modifier.clip(shape), contentAlignment = Alignment.Center) {
+    Box(if (shape != null) modifier.clip(shape) else modifier, contentAlignment = Alignment.Center) {
         if (data != null) {
             Image(
                 bitmap = data.image,
@@ -214,7 +214,8 @@ internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, customAccentRgb: In
     val scheme = key(dark) {
         val primary by animateColorAsState(target.primary, tween(350), label = "Accent color")
         val player by animateColorAsState(target.primaryContainer, tween(350), label = "Player surface")
-        target.copy(primary = primary, primaryContainer = player)
+        if (primary == target.primary && player == target.primaryContainer) target
+        else remember(target, primary, player) { target.copy(primary = primary, primaryContainer = player) }
     }
     val typography = remember {
         val standard = Typography()

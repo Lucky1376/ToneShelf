@@ -1285,6 +1285,23 @@ class MusicServerTest {
     }
 
     @Test
+    fun lrclibLyricsfileTakesPriorityAndShowsWordTimingOnlyForTimedWords() {
+        withFixture { exchange ->
+            val withWords = "version: 1.0\nlines:\n- start_ms: 1000\n  text: One two\n  words:\n  - {start_ms: 1000, text: One}\n  - {start_ms: 1400, text: two}\n"
+            val lineOnly = "version: 1.0\nlines:\n- start_ms: 1000\n  text: One two\n"
+            val payload = listOf(withWords, lineOnly, "version: 2.0").mapIndexed { index, lyricsfile ->
+                """{"id":${index + 1},"name":"Fixture","syncedLyrics":"[00:01.00]One two","lyricsfile":${kotlinx.serialization.json.JsonPrimitive(lyricsfile)}}"""
+            }.joinToString(prefix = "[", postfix = "]")
+            exchange.respond(200, payload)
+        }.use { fixture ->
+            val results = OnlineLyrics.search("Fixture", "", URI.create(fixture.base))
+            check(results.map { it.hasWordTiming } == listOf(true, false, false))
+            check(results.first().synced == "[00:01.00]<00:01.00>One <00:01.40>two")
+            check(results.drop(1).all { it.synced == "[00:01.00]One two" })
+        }
+    }
+
+    @Test
     fun musicBrainzEscapesSearchAndChoosesMatchingReleaseAndDuration() {
         withFixture { exchange ->
             val params = exchange.query()

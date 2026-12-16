@@ -2,6 +2,8 @@ package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.i18n.tr
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
@@ -92,14 +95,19 @@ internal fun HomePage(
     val groups = model.libraryGroups
     val recent = state.recentTracks
     val favorites = state.favoriteTracks.take(8)
-    val suggestions = remember(tracks, state.favorites, recent, current) {
-        suggestHomeTracks(tracks, state.favorites, recent, current)
+    val suggestions = remember(tracks, state.favorites, recent, current) { mutableStateOf(emptyList<Track>()) }
+    LaunchedEffect(suggestions) {
+        suggestions.value = withContext(Dispatchers.Default) { suggestHomeTracks(tracks, state.favorites, recent, current) }
+    }
+    val byKey = remember(groups) { groups.albums.associateBy(AlbumGroup::key) }
+    val latest = remember(groups) {
+        groups.albums.filter { it.key.title.isNotBlank() }.sortedByDescending { album ->
+            album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0
+        }.take(16)
     }
     val albums = remember(groups, recent, current) {
-        val byKey = groups.albums.associateBy(AlbumGroup::key)
         val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(byKey::get) }
-        (played + groups.albums.sortedByDescending { album -> album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0 })
-            .filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
+        (played + latest).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
     }
     val artists = remember(groups, recent, favorites) {
         val active = (recent + favorites).flatMap { it.artistCredits() }.map { it.lowercase(java.util.Locale.ROOT) }
@@ -124,8 +132,8 @@ internal fun HomePage(
                 if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
         }
         if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model) }
-        if (suggestions.isNotEmpty()) item("home-suggestions") {
-            HomeTrackRows(tr("Может понравиться"), suggestions, model, recommendations = true)
+        if (suggestions.value.isNotEmpty()) item("home-suggestions") {
+            HomeTrackRows(tr("Может понравиться"), suggestions.value, model, recommendations = true)
         }
         if (albums.isNotEmpty()) item("home-albums") {
             BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
@@ -559,11 +567,15 @@ internal fun LibraryPage(
                 }
             }
             LibraryTab.Albums -> {
-                val entries = remember(catalog, matcher, sort, descending) {
+                val entries = rememberCatalogList(catalog, matcher, sort, descending) {
                     catalog.albums.filter { matcher.matches(it.title, it.artist) }.sortedForDisplay(
                         sort, descending, title = { it.title }, artist = { it.artist },
                         count = { it.tracks.size }, year = { it.tracks.firstOrNull()?.year.orEmpty() },
                     )
+                }
+                if (entries == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    return@Column
                 }
                 val albumScroll = checkNotNull(gridScroll)
                 if (albumGrid) {
@@ -598,10 +610,14 @@ internal fun LibraryPage(
                 }
             }
             LibraryTab.Artists -> {
-                val entries = remember(catalog, matcher, sort, descending) {
+                val entries = rememberCatalogList(catalog, matcher, sort, descending) {
                     catalog.artists.filter { matcher.matches(it.name) }.sortedForDisplay(
                         sort, descending, title = { it.name }, count = { it.tracks.size },
                     )
+                }
+                if (entries == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    return@Column
                 }
                 if (!state.artistArtworkOnline && !tiles) {
                     PrefetchLibraryArtwork(entries, scroll, { scroll.artworkViewport() }) { artist, revision, quality ->
@@ -622,11 +638,12 @@ internal fun LibraryPage(
                 }
             }
             LibraryTab.Genres, LibraryTab.Folders -> {
-                val entries = remember(library, tab, matcher, sort, descending) {
-                    library.groupBy { it.sectionGroup(tab) }.entries.filter { matcher.matches(it.key) }
+                val entries = rememberCatalogList(library, tab, matcher, sort, descending) {
+                    library.groupBy { ensureActive(); it.sectionGroup(tab) }.entries.filter { matcher.matches(it.key) }
                         .sortedForDisplay(sort, descending, title = { it.key }, count = { it.value.size })
                 }
-                if (entries.isEmpty()) EmptyLibraryList(matcher.active)
+                if (entries == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                else if (entries.isEmpty()) EmptyLibraryList(matcher.active)
                 else if (tab == LibraryTab.Genres && tiles) CollectionGrid(true, 212.dp, checkNotNull(gridScroll)) {
                     items(entries, key = { it.key }) { (title, tracks) ->
                         GenreTile(title, tracks, model) { onOpen(LibraryDestination.Group(tab, title)) }
@@ -642,16 +659,14 @@ internal fun LibraryPage(
             }
             else -> {
                 val downloadedPaths = state.downloadedPaths.takeIf { tab == LibraryTab.Server && downloadedOnly }
-                val tracks = remember(library, state.serverTracks, state.favoriteTracks, tab, matcher, sort, descending, downloadedPaths) {
-                    val source = when (tab) {
-                        LibraryTab.Favorites -> state.favoriteTracks
-                        LibraryTab.Server -> state.serverTracks
-                        else -> library
-                    }
-                    source.filter { track ->
-                        (downloadedPaths == null || track.path in downloadedPaths) && matcher.matches(track)
-                    }.sortedTracks(sort, descending)
+                val source = when (tab) {
+                    LibraryTab.Favorites -> state.favoriteTracks
+                    LibraryTab.Server -> state.serverTracks
+                    LibraryTab.Songs -> library
                 }
+                val server = if (tab == LibraryTab.Songs) state.navidromeTracks else emptyList()
+                val result = rememberTrackList(source, matcher, sort, descending, server, downloadedPaths)
+                val tracks = result.orEmpty()
                 if (tab == LibraryTab.Server || tracks.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (tab == LibraryTab.Server) {
@@ -690,6 +705,8 @@ internal fun LibraryPage(
                 }
                 if (tracks.isNotEmpty()) {
                     TrackList(tracks, state, model, edit, modifier = Modifier.weight(1f), remote = tab == LibraryTab.Server, scroll = scroll)
+                } else if (result == null) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 } else if (downloadedPaths != null) {
                     EmptyLibraryList(matcher.active, tr("Скачанных треков пока нет"),
                         tr("Скачай трек или плейлист с музыкального сервера."), Glyph.Download)
@@ -883,9 +900,44 @@ private fun <T> List<T>.sortedForDisplay(
     return sortedWith(if (descending) comparator.reversed() else comparator)
 }
 
-internal fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean) = sortedForDisplay(
-    sort, descending, title = Track::displayTitle, artist = Track::displayArtist, year = Track::year, duration = Track::durationMs,
-)
+internal fun List<Track>.sortedTracks(sort: LibrarySort, descending: Boolean): List<Track> {
+    if (sort == LibrarySort.Artist) {
+        // Splitting featured artists for every comparison makes a large sort disproportionately expensive.
+        val byArtist = compareBy(String.CASE_INSENSITIVE_ORDER) { entry: Pair<Track, String> -> entry.second }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first.displayTitle() }
+        return map { it to it.displayArtist() }.sortedWith(if (descending) byArtist.reversed() else byArtist)
+            .map { it.first }
+    }
+    return sortedForDisplay(sort, descending, title = Track::displayTitle, year = Track::year, duration = Track::durationMs)
+}
+
+@Composable
+private fun rememberTrackList(
+    source: List<Track>, matcher: LibraryQuery, sort: LibrarySort, descending: Boolean,
+    server: List<Track> = emptyList(), downloaded: Set<String>? = null,
+): List<Track>? {
+    if (!matcher.active && downloaded == null && server.isEmpty() && sort == LibrarySort.Original) {
+        return remember(source, descending) { if (descending) source.asReversed() else source }
+    }
+    return rememberCatalogList(source, server, matcher, sort, descending, downloaded) {
+        val catalog = if (server.isEmpty()) source else pixelplayer.desktop.library.DailyMixCatalog(source, server).tracks
+        val filtered = if (!matcher.active && downloaded == null) catalog else catalog.filter { track ->
+            ensureActive()
+            (downloaded == null || track.path in downloaded) && matcher.matches(track)
+        }
+        filtered.sortedTracks(sort, descending)
+    }
+}
+
+// Each query owns its result, so a cancelled sort can never replace a newer catalog or filter.
+@Composable
+private fun <T> rememberCatalogList(
+    vararg keys: Any?, build: suspend kotlinx.coroutines.CoroutineScope.() -> List<T>,
+): List<T>? {
+    val result = remember(*keys) { mutableStateOf<List<T>?>(null) }
+    LaunchedEffect(result) { result.value = withContext(Dispatchers.Default, build) }
+    return result.value
+}
 
 @Composable
 internal fun LibraryListControls(
@@ -1022,7 +1074,7 @@ private fun TrackGroup(
     val matcher = remember(query) { LibraryQuery(query) }
     val sort = LibrarySort.valueOf(sortName)
     val scroll = rememberLazyListState()
-    val entries = remember(tracks, matcher, sort, descending) { tracks.filter(matcher::matches).sortedTracks(sort, descending) }
+    val entries = rememberTrackList(tracks, matcher, sort, descending)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(Glyph.Back, tr("Назад"), onClick = back)
@@ -1054,7 +1106,8 @@ private fun TrackGroup(
         LibraryListControls(query, { query = it }, sort, { sortName = it.name }, descending, { descending = !descending },
             listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
             resetScroll = { scroll.requestScrollToItem(0) })
-        if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
+        if (entries == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+        else if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
         else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove,
             keepOccurrences = keepOccurrences)
     }
@@ -1068,9 +1121,8 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
     val matcher = remember(query) { LibraryQuery(query) }
     val sort = LibrarySort.valueOf(sortName)
     val scroll = rememberLazyListState()
-    val entries = remember(album.tracks, matcher, sort, descending) {
-        album.tracks.filter(matcher::matches).sortedTracks(sort, descending)
-    }
+    val result = rememberTrackList(album.tracks, matcher, sort, descending)
+    val entries = result.orEmpty()
     val discGroups = remember(entries, sort) {
         if (sort == LibrarySort.Original) entries.groupBy { it.disc.coerceAtLeast(1) } else mapOf(1 to entries)
     }
@@ -1093,7 +1145,8 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
                 listOf(LibrarySort.Original, LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration),
                 resetScroll = { scroll.requestScrollToItem(0) })
         }
-        if (entries.isEmpty()) item("album-empty") { SearchResultHeading(tr("Совпадений нет")) }
+        if (result == null) item("album-loading") { LinearWavyProgressIndicator(Modifier.fillMaxWidth()) }
+        else if (entries.isEmpty()) item("album-empty") { SearchResultHeading(tr("Совпадений нет")) }
         discGroups.forEach { (disc, tracks) ->
             if (discGroups.size > 1) item("disc-$disc") {
                 Text(tr("Диск {0}", disc), Modifier.padding(start = 11.dp, top = 14.dp, bottom = 5.dp),
@@ -1205,13 +1258,9 @@ private fun SearchContents(
     }
     val selected = SearchResultTab.valueOf(tabName)
         .takeIf { it in tabs } ?: SearchResultTab.All
-    val scroll = rememberLazyListState()
-    val updateQuery: (String) -> Unit = { value ->
-        if (value != query) {
-            scroll.requestScrollToItem(0)
-            query = value
-        }
-    }
+    // A new query owns its scroll anchor, including when its results arrive later.
+    val scroll = remember(query, selected) { LazyListState() }
+    val updateQuery: (String) -> Unit = { query = it }
     LaunchedEffect(focus, autofocus) { if (autofocus) focus.requestFocus() }
     val catalog = model.libraryGroups
     // This state belongs to this query and catalog revision. Outdated work cannot publish into it.
@@ -1261,6 +1310,10 @@ private fun SearchContents(
             soulseekError = e.message ?: tr("Не удалось связаться с Soulseek. Попробуй ещё раз.")
         }
     }
+    val motion = LocalPixelMotion.current
+    val localArrival = key(resultState, selected) { searchArrival(results, motion) }
+    val jioArrival = key(jioQuery) { searchArrival(jioMatches, motion) }
+    val soulseekArrival = key(soulseekQuery) { searchArrival(soulseekMatches, motion) }
     Column(Modifier.fillMaxSize().pointerInput(model) {
         awaitPointerEventScope {
             while (true) {
@@ -1283,12 +1336,7 @@ private fun SearchContents(
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 tabs.forEach { option ->
-                    Pill(option.label, selected == option, compact = true) {
-                        if (option != selected) {
-                            scroll.requestScrollToItem(0)
-                            tabName = option.name
-                        }
-                    }
+                    Pill(option.label, selected == option, compact = true) { tabName = option.name }
                 }
             }
         }
@@ -1325,7 +1373,9 @@ private fun SearchContents(
         }
         val localPending = query.isNotBlank() && results == null && selected in
             listOf(SearchResultTab.All, SearchResultTab.Tracks, SearchResultTab.Albums, SearchResultTab.Artists)
-        if (!localPending && tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
+        if (localPending) {
+            Spacer(Modifier.weight(1f))
+        } else if (tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && soulseekQuery == null && jioQuery == null) {
             val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
             val detail = when {
                 query.isBlank() -> tr("Введи название композиции, альбома или исполнителя.")
@@ -1334,19 +1384,21 @@ private fun SearchContents(
                 else -> tr("Попробуй другой запрос.")
             }
             Hint(text, detail, Glyph.Search, Modifier.fillMaxWidth().weight(1f))
-        } else LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы")) }
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (albums.isNotEmpty()) item("album-heading") { SearchResultHeading(tr("Альбомы"), localArrival) }
             itemsIndexed(albums, key = { _, album -> album.key }) { _, album ->
-                AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) }
+                Box(localArrival) { AlbumRow(album, model) { onOpen(LibraryDestination.Album(album.key)) } }
             }
-            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading(tr("Исполнители")) }
+            if (artists.isNotEmpty()) item("artist-heading") { SearchResultHeading(tr("Исполнители"), localArrival) }
             itemsIndexed(artists, key = { _, artist -> "artist:" + artist.key }) { _, artist ->
-                ArtistRow(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) }
+                Box(localArrival) { ArtistRow(artist, state, model) { onOpen(LibraryDestination.Artist(artist.key)) } }
             }
-            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading(tr("Треки")) }
+            if (tracks.isNotEmpty()) item("track-heading") { SearchResultHeading(tr("Треки"), localArrival) }
             itemsIndexed(tracks, key = { _, track -> "track:" + track.path }) { index, track ->
-                TrackRow(track, state, model, { model.play(track, tracks) }, edit,
-                    leading = index + 1, remote = track.path in remotePaths)
+                Box(localArrival) {
+                    TrackRow(track, state, model, { model.play(track, tracks) }, edit,
+                        leading = index + 1, remote = track.path in remotePaths)
+                }
             }
             if (jioQuery != null) {
                 val matches = jioMatches
@@ -1369,7 +1421,7 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "jiosaavn:${match.id}" }) { _, match ->
-                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(jioArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val playing = state.current?.path == match.track.path && state.audio.playing
@@ -1430,7 +1482,7 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "soulseek:${match.user.length}:${match.user}:${match.path}" }) { _, match ->
-                    Surface(Modifier.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Surface(soulseekArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)),
@@ -1466,8 +1518,22 @@ private enum class SearchResultTab(private val sourceLabel: String) {
 }
 
 @Composable
-private fun SearchResultHeading(text: String) {
-    Text(text, Modifier.padding(start = 9.dp, top = 7.dp, bottom = 3.dp), style = MaterialTheme.typography.titleMedium)
+private fun searchArrival(results: Any?, motion: Boolean): Modifier {
+    val progress = remember(results) { Animatable(0f) }
+    LaunchedEffect(progress, motion) {
+        if (results != null) {
+            if (motion) progress.animateTo(1f, tween(190)) else progress.snapTo(1f)
+        }
+    }
+    return if (!motion) Modifier else Modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = 6.dp.toPx() * (1f - progress.value)
+    }
+}
+
+@Composable
+private fun SearchResultHeading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(start = 9.dp, top = 7.dp, bottom = 3.dp), style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable

@@ -6,6 +6,18 @@ import kotlin.test.assertNotEquals
 
 class LibraryGroupsTest {
     @Test
+    fun `explicit and missing album credits preserve features and escaped names`() {
+        val first = Track("rock/a.flac", "  Intro  ", artist = "A;B", albumArtist = "A;B", album = "Night", number = 1)
+        val second = first.copy(path = "rock/b.flac", title = "Song [ft. C]", albumArtist = "", number = 2)
+        val groups = groupLibrary(listOf(first, second))
+        assertEquals(listOf(first, second), groups.albums.single().tracks)
+        assertEquals(listOf("a", "b", "c"), groups.artists.map { it.key })
+        assertEquals("Intro", first.displayTitle())
+        assertEquals("Song", second.displayTitle())
+        assertEquals(listOf("A/B"), splitArtistCredits("A\\\\/B"))
+    }
+
+    @Test
     fun creditsFollowAndroidDelimitersAndIncludeFeaturedArtists() {
         val track = Track("path", "Song (feat. North & East)", artist = "AC\\\\/DC, C++ + NORTH; West feat. South")
         val index = groupLibrary(listOf(track))

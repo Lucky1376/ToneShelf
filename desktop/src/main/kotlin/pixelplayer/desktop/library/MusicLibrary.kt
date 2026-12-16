@@ -160,7 +160,7 @@ class MusicLibrary(
 
     fun artwork(track: Track): ByteArray? {
         val file = localPath(track) ?: return null
-        return readEmbeddedArtwork(file) ?: readFolderArtwork(file)
+        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: readFolderArtwork(file)
     }
 
     fun lyrics(track: Track): String? {
@@ -403,6 +403,14 @@ class MusicLibrary(
         if (listenedMs <= 0L) return
         execute("INSERT INTO listening(path, at_ms, duration, completed) VALUES (?, ?, ?, ?)",
             path, atEpochMs, listenedMs, if (completed) 1 else 0)
+    }
+
+    @Synchronized
+    internal fun recordServerListening(track: Track, listenedMs: Long, completed: Boolean) {
+        transaction {
+            persistTracks(listOf(CachedTrack(track, 0, 0)))
+            recordListening(track.path, listenedMs, completed)
+        }
     }
 
     @Synchronized
