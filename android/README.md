@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/toneshelf-icon.webp" width="104" alt="Значок ToneShelf для Android">
+  <img src="../docs/toneshelf-android-icon.svg" width="104" alt="Значок ToneShelf для Android">
 </p>
 
 # ToneShelf для Android
 
-Руководство по разработке для ветки `android-1.0.0`. Пакет приложения — `org.toneshelf`, минимальная версия — Android 11 (API 30). Проект использует Kotlin, Compose Material 3 Expressive, Media3, Room и Hilt.
+Руководство по разработке Android-версии ToneShelf. Пакет приложения — `org.toneshelf`, минимальная версия — Android 11 (API 30). Проект использует Kotlin, Compose Material 3 Expressive, Media3, Room и Hilt.
 
 ## Подготовка окружения
 

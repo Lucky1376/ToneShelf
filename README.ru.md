@@ -125,6 +125,6 @@ ToneShelf распространяется по GPL-3.0-or-later. [Лиценз�
 
 ### Разработчикам
 
-- **Windows** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/windows) · [Ветки Windows](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
-- **Linux** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/linux) · [Ветки Linux](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
-- **Android** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/android) · [Ветки Android](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Руководство по разработке](android/README.md)
+- **Windows** · [Ветка разработки](https://github.com/Lucky1376/ToneShelf/tree/windows) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/windows-v1.0.0) · [Ветки Windows](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
+- **Linux** · [Ветка разработки](https://github.com/Lucky1376/ToneShelf/tree/linux) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/linux-v1.0.0) · [Ветки Linux](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
+- **Android** · [Ветка разработки](https://github.com/Lucky1376/ToneShelf/tree/android) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/android-1.0.0) · [Ветки Android](https://github.com/Lucky1376/ToneShelf/branches/all?query=android)

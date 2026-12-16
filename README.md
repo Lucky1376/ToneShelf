@@ -125,6 +125,6 @@ ToneShelf is distributed under GPL-3.0-or-later. [License](LICENSE) · [Source d
 
 ### For developers
 
-- **Windows** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/windows) · [Windows branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
-- **Linux** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/linux) · [Linux branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
-- **Android** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/android) · [Android branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Developer guide](android/README.md)
+- **Windows** · [Development branch](https://github.com/Lucky1376/ToneShelf/tree/windows) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/windows-v1.0.0) · [Branches Windows](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
+- **Linux** · [Development branch](https://github.com/Lucky1376/ToneShelf/tree/linux) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/linux-v1.0.0) · [Branches Linux](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
+- **Android** · [Development branch](https://github.com/Lucky1376/ToneShelf/tree/android) · [1.0.0](https://github.com/Lucky1376/ToneShelf/tree/android-1.0.0) · [Branches Android](https://github.com/Lucky1376/ToneShelf/branches/all?query=android)
