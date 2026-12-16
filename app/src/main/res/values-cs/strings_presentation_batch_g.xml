@@ -273,7 +273,7 @@
     <string name="presentation_batch_g_beta_sheet_bug_logs">Protokol nebo trasování zásobníku, pokud je k dispozici.</string>
     <string name="presentation_batch_g_beta_sheet_env_title">Prostředí</string>
     <string name="presentation_batch_g_beta_sheet_env_version">Verze ToneShelf:</string>
-    <string name="presentation_batch_g_beta_sheet_env_source">Zdroj instalace: vydání z GitHubu, ladicí sestavení, noční sestavení apod.</string>
+    <string name="presentation_batch_g_beta_sheet_env_source">Zdroj instalace: vydání z GitHubu, ladicí sestavení</string>
     <string name="presentation_batch_g_beta_sheet_env_android">Verze Androidu:</string>
     <string name="presentation_batch_g_beta_sheet_env_device">Model zařízení:</string>
     <string name="presentation_batch_g_beta_sheet_env_extra">Další okolnosti: použití karty SD, zvláštní nastavení, oprávnění apod.</string>
@@ -296,12 +296,6 @@
     <string name="presentation_batch_g_beta_sheet_avoid_3">Protokolům nebo snímkům obrazovky s viditelnými soukromými údaji.</string>
     <string name="presentation_batch_g_beta_sheet_privacy_title">Ochrana soukromí</string>
     <string name="presentation_batch_g_beta_sheet_privacy_body">Před zveřejněním protokolů, snímků obrazovky nebo videí odeberte osobní a soukromé údaje.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_title">Noční sestavení</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_summary">V čem se liší od vydání a co uvést, když nefungují.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_body">Noční sestavení vznikají z poslední změny v repozitáři a můžou obsahovat nedokončené změny, dočasné chyby nebo nové problémy. Jsou experimentálnější než oficiální vydání.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_access">Pokud jsou k dispozici, najdete je mezi soubory vytvořenými v GitHub Actions tohoto repozitáře.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_title">Hlášení problémů v nočních sestaveních</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_body">V hlášení vždy uveďte, že problém nastal v nočním sestavení, ne v oficiálním vydání. Pokud můžete, přidejte datum sestavení, název nebo číslo běhu v GitHub Actions nebo otisk změny (SHA). Ověřte také, jestli se problém projevuje v nejnovějším oficiálním vydání.</string>
     <string name="presentation_batch_g_album_sel_count">ALB: %1$d</string>
     <string name="presentation_batch_g_album_sel_selected">vybráno</string>
     <string name="presentation_batch_g_album_sel_queue_hint">Přehrávání i zařazení do fronty se řídí pořadím výběru.</string>

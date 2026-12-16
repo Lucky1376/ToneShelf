@@ -315,12 +315,6 @@ Dấu gạch chéo ngược (\) có thể dùng để thoát ký tự phân tác
     <string name="presentation_batch_g_beta_sheet_avoid_3">Gộp nhiều lỗi khác nhau vào một báo cáo</string>
     <string name="presentation_batch_g_beta_sheet_privacy_title">Quyền riêng tư</string>
     <string name="presentation_batch_g_beta_sheet_privacy_body">Không gửi thông tin cá nhân hoặc tệp nhạy cảm trong báo cáo công khai trên GitHub.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_title">Bản dựng hàng đêm (Nightly)</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_summary">Bản dựng tự động mỗi khi có thay đổi mã nguồn</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_body">Các bản dựng này được tạo trực tiếp từ nhánh phát triển chính.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_access">Tải bản Nightly trên GitHub Actions</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_title">Báo cáo lỗi bản Nightly</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_body">Vui lòng kèm theo mã băm commit (commit hash) khi báo lỗi bản Nightly.</string>
     <string name="presentation_batch_g_album_sel_count">Đã chọn %1$d album</string>
     <string name="presentation_batch_g_album_sel_selected">đã chọn</string>
     <string name="presentation_batch_g_album_sel_queue_hint">Phát hoặc đưa các album đã chọn vào hàng đợi.</string>

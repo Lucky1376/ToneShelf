@@ -277,7 +277,7 @@
     <string name="presentation_batch_g_beta_sheet_bug_logs">Záznamy alebo zásobník volaní, ak sú k dispozícii:</string>
     <string name="presentation_batch_g_beta_sheet_env_title">Prostredie</string>
     <string name="presentation_batch_g_beta_sheet_env_version">Verzia ToneShelf:</string>
-    <string name="presentation_batch_g_beta_sheet_env_source">Zdroj inštalácie: vydanie z GitHubu, ladiaca zostava, nočná zostava atď.</string>
+    <string name="presentation_batch_g_beta_sheet_env_source">Zdroj inštalácie: vydanie z GitHubu, ladiaca zostava</string>
     <string name="presentation_batch_g_beta_sheet_env_android">Verzia Androidu:</string>
     <string name="presentation_batch_g_beta_sheet_env_device">Model zariadenia:</string>
     <string name="presentation_batch_g_beta_sheet_env_extra">Ďalšie okolnosti: použitie karty SD, osobitné nastavenia, povolenia atď.</string>
@@ -300,12 +300,6 @@
     <string name="presentation_batch_g_beta_sheet_avoid_3">Záznamom či snímkam obrazovky so súkromnými údajmi.</string>
     <string name="presentation_batch_g_beta_sheet_privacy_title">Ochrana súkromia</string>
     <string name="presentation_batch_g_beta_sheet_privacy_body">Pred zverejnením záznamov, snímok obrazovky alebo videí odstráňte osobné a súkromné údaje.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_title">Nočné zostavy</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_summary">Ako sa nočné zostavy líšia od vydaní a čo uviesť pri hlásení problémov.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_body">Nočné zostavy sa vytvárajú z poslednej zmeny v kóde a môžu obsahovať nedokončené úpravy, dočasné chyby alebo nové problémy v predtým funkčných častiach. Sú experimentálnejšie než oficiálne vydania.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_access">Ak sú dostupné, nájdete ich medzi výstupmi pracovného postupu GitHub Actions v repozitári.</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_title">Hlásenie problémov v nočných zostavách</string>
-    <string name="presentation_batch_g_beta_sheet_nightly_report_body">Pri hlásení vždy uveďte, že problém nastal v nočnej zostave, nie v oficiálnom vydaní. Ak je to možné, doplňte dátum zostavy, názov či číslo behu pracovného postupu alebo identifikátor zmeny (SHA). Overte tiež, či sa problém vyskytuje aj v najnovšom oficiálnom vydaní.</string>
     <string name="presentation_batch_g_album_sel_count">ALBUMY: %1$d</string>
     <string name="presentation_batch_g_album_sel_selected">vybrané</string>
     <string name="presentation_batch_g_album_sel_queue_hint">Pri pridaní do frontu a prehrávaní sa zachová poradie výberu.</string>
