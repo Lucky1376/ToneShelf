@@ -11,10 +11,12 @@ import androidx.work.workDataOf
 import com.google.common.truth.Truth.assertThat
 import com.lostf1sh.pixelplayeross.data.database.OfflineTrackDao
 import com.lostf1sh.pixelplayeross.data.database.OfflineTrackEntity
+import com.lostf1sh.pixelplayeross.data.image.NavidromeOfflineArtwork
 import com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinRepository
 import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
 import com.lostf1sh.pixelplayeross.data.offline.CloudDownloadExports
 import com.lostf1sh.pixelplayeross.data.offline.CloudExportResult
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQueue
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownloadStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -65,7 +67,9 @@ class CloudTrackDownloadWorkerTest {
                     workerParameters: WorkerParameters
                 ): ListenableWorker =
                     CloudTrackDownloadWorker(
-                        appContext, workerParameters, dao, navidrome, jellyfin, exports, OkHttpClient()
+                        appContext, workerParameters, dao, navidrome, jellyfin, exports,
+                        NavidromeDownloadQueue(appContext), mockk<NavidromeOfflineArtwork>(relaxed = true),
+                        OkHttpClient(),
                     )
             }
             fun worker() = TestListenableWorkerBuilder<CloudTrackDownloadWorker>(context)
@@ -83,7 +87,7 @@ class CloudTrackDownloadWorkerTest {
             assertThat(file.readText()).isEqualTo("offline audio fixture")
             coVerify(exactly = 2) { exports.exportDownloadedTrack(file, entity.title, entity.attemptId, true) }
             verify(exactly = 0) {
-                navidrome.getStreamUrl(any(), any())
+                navidrome.getDownloadUrl(any(), any())
                 jellyfin.getStreamUrl(any(), any())
             }
         } finally {

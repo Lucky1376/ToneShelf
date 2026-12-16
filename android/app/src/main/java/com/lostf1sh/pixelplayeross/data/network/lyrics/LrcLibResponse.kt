@@ -1,6 +1,7 @@
 package com.lostf1sh.pixelplayeross.data.network.lyrics
 
 import com.google.gson.annotations.SerializedName
+import com.lostf1sh.pixelplayeross.utils.LyricsUtils
 
 /**
  * Represents the response from the LRCLIB API.
@@ -16,11 +17,15 @@ data class LrcLibResponse(
     @SerializedName("syncedLyrics") val syncedLyrics: String?,
     @SerializedName("lyricsfile") val lyricsfile: String? = null,
 ) {
+    private fun timedContent(): String? =
+        sequenceOf(LyricsfileParser.toEnhancedLrc(lyricsfile), syncedLyrics, plainLyrics)
+            .filterNotNull()
+            .firstOrNull { !LyricsUtils.parseLyrics(it).synced.isNullOrEmpty() }
     val hasSyncedContent: Boolean
-        get() = !lyricsfile.isNullOrBlank() || !syncedLyrics.isNullOrBlank()
+        get() = timedContent() != null
 
     internal fun preferredLyricsContent(): String? =
-        LyricsfileParser.toEnhancedLrc(lyricsfile)
-            ?: syncedLyrics?.takeIf { it.isNotBlank() }
+        timedContent()
             ?: plainLyrics?.takeIf { it.isNotBlank() }
+            ?: syncedLyrics?.takeIf { it.isNotBlank() }
 }

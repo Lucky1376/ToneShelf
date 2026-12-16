@@ -1256,7 +1256,10 @@ class MusicService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val player = mediaSession?.player ?: engine.masterPlayer
-            Timber.tag(TAG).e(error, "Player error on item %s", player.currentMediaItem?.mediaId)
+            Timber.tag(TAG).e(
+                error, "Player error on item %s at %d/%d ms (%s)",
+                player.currentMediaItem?.mediaId, player.currentPosition, player.duration, error.errorCodeName
+            )
             AdvancedPerformanceDiagnostics.recordEventIfEnabled(
                 type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
                 name = "player_error"

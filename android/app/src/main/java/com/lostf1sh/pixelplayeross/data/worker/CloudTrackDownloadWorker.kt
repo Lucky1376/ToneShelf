@@ -9,6 +9,7 @@ import androidx.work.workDataOf
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.database.OfflineTrackDao
 import com.lostf1sh.pixelplayeross.data.database.OfflineTrackEntity
+import com.lostf1sh.pixelplayeross.data.image.NavidromeOfflineArtwork
 import com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinRepository
 import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeRepository
 import com.lostf1sh.pixelplayeross.data.navidrome.NavidromeSongUri
@@ -17,6 +18,8 @@ import com.lostf1sh.pixelplayeross.data.offline.CloudDownloadNotifications
 import com.lostf1sh.pixelplayeross.data.offline.CloudExportResult
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownloadStatus
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQuality
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQueue
 import com.lostf1sh.pixelplayeross.data.stream.CloudStreamSecurity
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -31,8 +34,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jaudiotagger.audio.mp3.MP3File
 import timber.log.Timber
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 
 @HiltWorker
 class CloudTrackDownloadWorker @AssistedInject constructor(
@@ -42,6 +46,8 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
     private val navidromeRepository: NavidromeRepository,
     private val jellyfinRepository: JellyfinRepository,
     private val exports: CloudDownloadExports,
+    private val navidromeQueue: NavidromeDownloadQueue,
+    private val artwork: NavidromeOfflineArtwork,
     baseOkHttpClient: OkHttpClient
 ) : CoroutineWorker(appContext, workerParams) {
     private val client = baseOkHttpClient.newBuilder()
@@ -50,22 +56,29 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
         .build()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val sourceUri = inputData.getString(KEY_SOURCE_URI) ?: return@withContext Result.failure()
+        if (NavidromeSongUri.parseId(sourceUri) != null) {
+            navidromeQueue.run { downloadTrack(sourceUri) }
+        } else {
+            downloadTrack(sourceUri)
+        }
+    }
+
+    private suspend fun downloadTrack(sourceUri: String): Result {
         val downloadId = inputData.getString(KEY_DOWNLOAD_ID)
-            ?: return@withContext Result.failure()
+            ?: return Result.failure()
         val attemptId = inputData.getString(KEY_ATTEMPT_ID)
-            ?: return@withContext Result.failure()
-        val sourceUri = inputData.getString(KEY_SOURCE_URI)
-            ?: return@withContext Result.failure()
+            ?: return Result.failure()
         val entity = dao.getByDownloadId(downloadId)
-            ?: return@withContext Result.success()
+            ?: return Result.success()
         if (entity.attemptId != attemptId || entity.sourceUri != sourceUri) {
-            return@withContext Result.success()
+            return Result.success()
         }
         if (entity.state == OfflineDownloadStatus.COMPLETE.storageValue) {
             entity.localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }?.let { file ->
                 finishExport(entity, file, resumeInterruptedCopy = true)
             }
-            return@withContext Result.success()
+            return Result.success()
         }
 
         val now = System.currentTimeMillis()
@@ -78,7 +91,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
             localPath = null,
             errorMessage = null,
             updatedAt = now
-        ) == 0) return@withContext Result.success()
+        ) == 0) return Result.success()
 
         val tempFile = CloudOfflineRepository.downloadDirectory(applicationContext)
             .resolve("${CloudOfflineRepository.attemptFileStem(downloadId, attemptId)}.part")
@@ -87,7 +100,8 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
         var completedFile: File? = null
 
         val result = try {
-            val source = resolveSource(sourceUri)
+            val quality = NavidromeDownloadQuality.fromBitrate(inputData.getInt(KEY_NAVIDROME_BITRATE, 0))
+            val source = resolveSource(sourceUri, quality)
             val requestBuilder = Request.Builder().url(source.url)
             source.headers.forEach { (name, value) -> requestBuilder.header(name, value) }
 
@@ -104,7 +118,8 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
 
                 val body = response.body
                 val total = body.contentLength().takeIf { it >= 0L }
-                val extension = extensionFor(response.header("Content-Type"), entity.mimeType)
+                val extension = if (source.mp3BitrateKbps != null) "mp3"
+                    else extensionFor(response.header("Content-Type"), entity.mimeType)
                 val finalFile = CloudOfflineRepository.downloadDirectory(applicationContext)
                     .resolve(
                         "${CloudOfflineRepository.attemptFileStem(downloadId, attemptId)}.$extension"
@@ -116,7 +131,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                     tempFile.outputStream().buffered().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
                         while (true) {
-                            coroutineContext.ensureActive()
+                            currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
@@ -136,7 +151,15 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                 if (total != null && copied != total) {
                     throw IOException("Download ended early ($copied/$total bytes)")
                 }
-                coroutineContext.ensureActive()
+                currentCoroutineContext().ensureActive()
+                source.mp3BitrateKbps?.let { bitrate ->
+                    val header = runCatching { MP3File(tempFile, 0, true).getMP3AudioHeader() }.getOrNull()
+                    if (header?.mpegLayer != "Layer 3" || header.bitRateAsNumber !in 1L..bitrate.toLong()) {
+                        throw DownloadQualityUnavailableException(
+                            applicationContext.getString(R.string.toneshelf_navidrome_download_quality_unavailable)
+                        )
+                    }
+                }
                 if (!dao.isCurrentAttempt(downloadId, attemptId)) {
                     throw StaleDownloadAttemptException()
                 }
@@ -146,7 +169,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                     tempFile.delete()
                 }
                 finalizedFile = finalFile
-                coroutineContext.ensureActive()
+                currentCoroutineContext().ensureActive()
                 withContext(NonCancellable) {
                     val completed = dao.updateState(
                         downloadId = downloadId,
@@ -204,7 +227,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
             }
         }
         completedFile?.let { file -> finishExport(entity, file, resumeInterruptedCopy = false) }
-        result
+        return result
     }
 
     private suspend fun finishExport(
@@ -213,6 +236,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
         resumeInterruptedCopy: Boolean
     ) {
         if (!dao.isCurrentAttempt(entity.downloadId, entity.attemptId)) return
+        artwork.saveForDownload(entity.sourceUri, file)
         val export = exports.exportDownloadedTrack(file, entity.title, entity.attemptId, resumeInterruptedCopy)
         if (!dao.isCurrentAttempt(entity.downloadId, entity.attemptId)) return
         CloudDownloadNotifications.show(
@@ -247,7 +271,7 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
         setProgress(workDataOf(KEY_BYTES to copied, KEY_TOTAL_BYTES to (total ?: -1L)))
     }
 
-    private fun resolveSource(sourceUri: String): DownloadSource {
+    private fun resolveSource(sourceUri: String, quality: NavidromeDownloadQuality): DownloadSource {
         val parsed = sourceUri.toUri()
         val id = parsed.host ?: parsed.path?.removePrefix("/")
             ?: throw IOException("Cloud track identifier is missing")
@@ -258,8 +282,9 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
                     throw IOException("Invalid Navidrome track identifier")
                 }
                 DownloadSource(
-                    url = navidromeRepository.getStreamUrl(songId),
-                    allowedHost = navidromeRepository.serverUrl
+                    url = navidromeRepository.getDownloadUrl(songId, quality),
+                    allowedHost = navidromeRepository.serverUrl,
+                    mp3BitrateKbps = quality.bitrateKbps.takeIf { it > 0 },
                 )
             }
             "jellyfin" -> {
@@ -294,17 +319,20 @@ class CloudTrackDownloadWorker @AssistedInject constructor(
     private data class DownloadSource(
         val url: String,
         val headers: Map<String, String> = emptyMap(),
-        val allowedHost: String?
+        val allowedHost: String?,
+        val mp3BitrateKbps: Int? = null,
     )
 
     private class DownloadHttpException(val code: Int) : IOException("Server returned HTTP $code")
     private class StaleDownloadAttemptException : Exception()
+    private class DownloadQualityUnavailableException(message: String) : Exception(message)
 
     companion object {
         const val TAG = "cloud_track_download"
         const val KEY_DOWNLOAD_ID = "download_id"
         const val KEY_ATTEMPT_ID = "attempt_id"
         const val KEY_SOURCE_URI = "source_uri"
+        const val KEY_NAVIDROME_BITRATE = "navidrome_bitrate_kbps"
         const val KEY_BYTES = "bytes"
         const val KEY_TOTAL_BYTES = "total_bytes"
         const val KEY_ERROR = "error"

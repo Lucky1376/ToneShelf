@@ -5066,6 +5066,11 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun findSyncedLyricsForCurrentSong() {
+        val song = stablePlayerState.value.currentSong ?: return
+        lyricsStateHolder.findSyncedLyrics(song)
+    }
+
     fun fetchLyricsForCurrentSong(forcePickResults: Boolean = false, writeToFile: Boolean = false) {
         val currentSong = stablePlayerState.value.currentSong ?: return
         lyricsStateHolder.fetchLyricsForSong(currentSong, forcePickResults, lyricsSourcePreference.value, writeToFile) { resId ->

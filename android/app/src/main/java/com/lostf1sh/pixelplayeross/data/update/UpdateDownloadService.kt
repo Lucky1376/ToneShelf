@@ -46,7 +46,7 @@ class UpdateDownloadService : Service() {
         ServiceCompat.startForeground(
             this,
             UpdateNotifications.DOWNLOAD_ID,
-            UpdateNotifications.downloadProgress(this, downloading?.release?.versionName.orEmpty(), downloading?.progress),
+            UpdateNotifications.downloadProgress(this, downloading),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
         if (downloading == null) {
@@ -58,7 +58,7 @@ class UpdateDownloadService : Service() {
                 .takeWhile { it is UpdateStatus.Downloading }
                 .collect { status ->
                     status as UpdateStatus.Downloading
-                    UpdateNotifications.updateDownloadProgress(this@UpdateDownloadService, status.release.versionName, status.progress)
+                    UpdateNotifications.updateDownloadProgress(this@UpdateDownloadService, status)
                 }
             stop()
         }

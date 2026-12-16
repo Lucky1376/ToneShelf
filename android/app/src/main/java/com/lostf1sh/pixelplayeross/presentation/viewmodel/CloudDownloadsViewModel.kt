@@ -11,6 +11,8 @@ import com.lostf1sh.pixelplayeross.data.offline.CloudDownloadExports
 import com.lostf1sh.pixelplayeross.data.offline.CloudExportResult
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownload
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQuality
+import com.lostf1sh.pixelplayeross.data.offline.NavidromeDownloadQueue
 import com.lostf1sh.pixelplayeross.data.offline.OfflineDownloadStatus
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -61,10 +63,16 @@ class CloudDownloadsViewModel @Inject constructor(
     private val repository: CloudOfflineRepository,
     private val musicRepository: MusicRepository,
     private val exports: CloudDownloadExports,
+    private val navidromeQueue: NavidromeDownloadQueue,
     val jioSaavn: com.lostf1sh.pixelplayeross.data.jiosaavn.JioSaavn,
     val onlineFolders: com.lostf1sh.pixelplayeross.data.offline.OnlineDownloadFolders,
 ) : ViewModel() {
     val exportFolder = exports.folder
+    val navidromeParallelism = navidromeQueue.parallelism
+    val navidromeDownloadQuality = navidromeQueue.quality
+
+    fun setNavidromeParallelism(value: Int) = navidromeQueue.setParallelism(value)
+    fun setNavidromeDownloadQuality(value: NavidromeDownloadQuality) = navidromeQueue.setQuality(value)
     private val _feedback = MutableSharedFlow<CloudDownloadFeedback>()
     val feedback = _feedback.asSharedFlow()
     private val _queueingAll = MutableStateFlow(false)

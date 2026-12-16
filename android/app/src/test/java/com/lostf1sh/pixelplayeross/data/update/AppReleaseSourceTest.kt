@@ -105,6 +105,30 @@ class AppReleaseSourceTest {
         assertThat(release.isNewerThan("2.0.0", 2_000)).isFalse()
     }
 
+    @Test
+    fun numberedAndroidAssetsAreOrderedByBuildAndCanShareTheInstalledVersionName() {
+        val root = "https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v0.5.0"
+        val releases = JSONArray(
+            """
+            [{"tag_name":"ToneShelf-v0.5.0","assets":[
+               {"name":"ToneShelf-Android-1.0.0-arm64-v8a-10009.apk","browser_download_url":"$root/old.apk"},
+               {"name":"ToneShelf-Android-1.0.0-arm64-v8a-10010.apk","browser_download_url":"$root/new.apk","size":123456},
+               {"name":"ToneShelf-Android-1.0.0-armeabi-v7a-10011.apk","browser_download_url":"$root/arm32.apk"},
+               {"name":"ToneShelf-Android-2.0.0-arm64-v8a-10099-unsigned.apk","browser_download_url":"$root/unsigned.apk"},
+               {"name":"ToneShelf-Setup.exe","browser_download_url":"$root/desktop.exe"}
+            ]}]
+            """.trimIndent(),
+        )
+
+        val release = AppReleaseSource.parseToneShelfRelease(releases, UpdateChannel.STABLE, listOf("arm64-v8a"))!!
+        assertThat(release.versionName).isEqualTo("1.0.0")
+        assertThat(release.versionCode).isEqualTo(10010L)
+        assertThat(release.apkUrl).endsWith("/new.apk")
+        assertThat(release.apkSizeBytes).isEqualTo(123456L)
+        assertThat(release.isNewerThan("1.0.0", 10009L)).isTrue()
+        assertThat(release.isNewerThan("1.0.0", 10010L)).isFalse()
+    }
+
     private fun alphaRelease(versionName: String) = AppRelease(
         channel = UpdateChannel.ALPHA,
         versionName = versionName,

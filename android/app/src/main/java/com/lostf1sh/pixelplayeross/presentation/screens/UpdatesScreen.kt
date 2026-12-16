@@ -32,6 +32,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -62,6 +63,7 @@ import com.lostf1sh.pixelplayeross.data.update.AppRelease
 import com.lostf1sh.pixelplayeross.data.update.UpdateChannel
 import com.lostf1sh.pixelplayeross.data.update.UpdateError
 import com.lostf1sh.pixelplayeross.data.update.UpdateStatus
+import com.lostf1sh.pixelplayeross.data.update.updateDownloadSizeText
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.getNavigationBarHeight
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
@@ -257,13 +259,10 @@ private fun UpdateStatusCard(
                     }
                 }
                 is UpdateStatus.Downloading -> {
-                    if (status.progress != null) {
-                        LinearProgressIndicator(progress = { status.progress }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
+                    UpdateDownloadProgress(status)
                     SecondaryAction(stringResource(R.string.updates_action_cancel), onCancel)
                 }
+                is UpdateStatus.Verifying -> LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 is UpdateStatus.AwaitingInstallPermission -> {
                     PrimaryAction(stringResource(R.string.updates_action_allow_installs), onAllowInstalls)
                     SecondaryAction(stringResource(R.string.updates_action_cancel), onCancel)
@@ -275,6 +274,43 @@ private fun UpdateStatusCard(
                 is UpdateStatus.Failed -> {
                     PrimaryAction(stringResource(R.string.updates_action_check_again), onCheck)
                     SecondaryAction(stringResource(R.string.updates_action_dismiss), onDismiss)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateDownloadProgress(status: UpdateStatus.Downloading) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val progress = status.progress
+    Surface(color = colors.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (progress != null) {
+                LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    updateDownloadSizeText(context, status),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                )
+                if (progress != null) {
+                    Text(
+                        stringResource(R.string.toneshelf_update_download_percent, (progress * 100).toInt()),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
@@ -308,9 +344,8 @@ private fun statusMessage(state: UpdatesUiState): String = when (val status = st
         )
         else -> stringResource(R.string.updates_status_reinstall_signature, status.release.versionName)
     }
-    is UpdateStatus.Downloading -> status.progress
-        ?.let { stringResource(R.string.updates_status_downloading_progress, status.release.versionName, (it * 100).toInt()) }
-        ?: stringResource(R.string.updates_status_downloading, status.release.versionName)
+    is UpdateStatus.Downloading -> stringResource(R.string.updates_status_downloading, status.release.versionName)
+    is UpdateStatus.Verifying -> stringResource(R.string.toneshelf_update_verifying, status.release.versionName)
     is UpdateStatus.AwaitingInstallPermission -> stringResource(R.string.updates_status_permission, status.release.versionName)
     is UpdateStatus.AwaitingConfirmation -> stringResource(R.string.updates_status_confirm, status.release.versionName)
     is UpdateStatus.Installing -> stringResource(R.string.updates_status_installing, status.release.versionName)

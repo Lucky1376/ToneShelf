@@ -5,7 +5,10 @@ import com.google.common.truth.Truth.assertThat
 import com.lostf1sh.pixelplayeross.data.media.SongMetadataEditor
 import com.lostf1sh.pixelplayeross.data.model.Lyrics
 import com.lostf1sh.pixelplayeross.data.model.Song
+import com.lostf1sh.pixelplayeross.data.model.SyncedLine
+import com.lostf1sh.pixelplayeross.data.network.lyrics.LrcLibResponse
 import com.lostf1sh.pixelplayeross.data.preferences.UserPreferencesRepository
+import com.lostf1sh.pixelplayeross.data.repository.LyricsSearchResult
 import com.lostf1sh.pixelplayeross.data.repository.MusicRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -103,6 +106,38 @@ class LyricsStateHolderTest {
             assertThat(lyrics).isNull()
         }
         coVerify(exactly = 1) { musicRepository.resetLyrics(1L) }
+    }
+
+    @Test
+    fun manualRetryKeepsSyncedOnlyModeUntilDialogResets() = runTest {
+        val repository = mockk<MusicRepository>()
+        val holder = LyricsStateHolder(repository, mockk(relaxed = true), mockk(relaxed = true))
+        holder.initialize(backgroundScope, RecordingLyricsLoadCallback(), MutableStateFlow(StablePlayerState()))
+        val song = testSong(null)
+        val record = LrcLibResponse(1, song.title, song.artist, song.album, 295.0, "Plain", null)
+        val plain = LyricsSearchResult(record, Lyrics(plain = listOf("Plain")), "Plain")
+        val synced = LyricsSearchResult(
+            record.copy(id = 2),
+            Lyrics(synced = listOf(SyncedLine(5_000, "Timed"))),
+            "[00:05.00]Timed",
+        )
+
+        coEvery { repository.searchRemoteLyrics(song, any()) } returns Result.success(song.title to listOf(plain))
+        coEvery { repository.searchRemoteLyricsByQuery("Edited title", "Artist", any()) } returns
+            Result.success("Edited title Artist" to listOf(plain, synced))
+
+        holder.findSyncedLyrics(song)
+        testScheduler.runCurrent()
+        assertThat(holder.searchUiState.value).isEqualTo(LyricsSearchUiState.NotFound(syncedOnly = true))
+
+        holder.searchLyricsManually("Edited title", "Artist")
+        testScheduler.runCurrent()
+        assertThat((holder.searchUiState.value as LyricsSearchUiState.PickResult).results).containsExactly(synced)
+
+        holder.resetSearchState()
+        holder.searchLyricsManually("Edited title", "Artist")
+        testScheduler.runCurrent()
+        assertThat((holder.searchUiState.value as LyricsSearchUiState.PickResult).results).containsExactly(plain, synced)
     }
 
     private fun testSong(albumArtUriString: String?): Song {

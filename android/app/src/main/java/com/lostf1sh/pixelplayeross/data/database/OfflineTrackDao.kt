@@ -32,6 +32,17 @@ interface OfflineTrackDao {
     @Query("SELECT * FROM offline_tracks ORDER BY updated_at DESC")
     fun observeAll(): Flow<List<OfflineTrackEntity>>
 
+    @Query(
+        """
+        SELECT DISTINCT offline_tracks.local_path FROM offline_tracks
+        JOIN songs ON songs.content_uri_string = offline_tracks.source_uri
+        WHERE offline_tracks.provider = 'navidrome' AND offline_tracks.state = 'complete'
+            AND offline_tracks.local_path IS NOT NULL AND songs.album_art_uri_string = :artworkUri
+        LIMIT 5
+        """
+    )
+    suspend fun getNavidromeFilesWithCover(artworkUri: String): List<String>
+
     @Query("SELECT * FROM offline_tracks WHERE state = 'complete'")
     suspend fun getCompleted(): List<OfflineTrackEntity>
 

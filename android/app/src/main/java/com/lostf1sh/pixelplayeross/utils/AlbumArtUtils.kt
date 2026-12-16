@@ -766,7 +766,7 @@ object AlbumArtUtils {
         return bytes
     }
 
-    private fun extractEmbeddedAlbumArtBytesInternal(filePath: String): ByteArray? {
+    internal fun extractEmbeddedAlbumArtBytesInternal(filePath: String): ByteArray? {
         val retrieverArtwork = MediaMetadataRetrieverPool.withRetriever { retriever ->
             try {
                 retriever.setDataSource(filePath)

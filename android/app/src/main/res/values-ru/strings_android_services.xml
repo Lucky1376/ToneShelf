@@ -1,0 +1,19 @@
+<resources>
+    <string name="toneshelf_subsonic_compatible">Navidrome и другие совместимые серверы</string>
+    <string name="toneshelf_find_synced_lyrics">Найти синхронизированный текст</string>
+    <string name="toneshelf_synced_lyrics_not_found">Текст с таймкодами не найден</string>
+    <string name="toneshelf_navidrome_download_sequential">По порядку (1 трек)</string>
+    <string name="toneshelf_navidrome_download_parallel">Параллельно: %1$d</string>
+    <string name="toneshelf_navidrome_download_limit">Очередь загрузок Navidrome</string>
+    <string name="toneshelf_edit_lyrics_search">Изменить параметры поиска</string>
+    <string name="toneshelf_lyrics_search_parameters">Параметры поиска текста</string>
+    <string name="toneshelf_navidrome_download_quality">Качество загрузки</string>
+    <string name="toneshelf_navidrome_download_original">Оригинал</string>
+    <string name="toneshelf_navidrome_download_mp3">MP3\n%1$d кбит/с</string>
+    <string name="toneshelf_navidrome_download_quality_hint">Для новых загрузок Navidrome. Для MP3 указан максимальный битрейт.</string>
+    <string name="toneshelf_navidrome_download_quality_unavailable">Сервер не предоставил MP3 выбранного качества.</string>
+    <string name="toneshelf_update_verifying">Проверяем ToneShelf %1$s…</string>
+    <string name="updates_notification_permission_text">Откройте ToneShelf, чтобы разрешить установку скачанного обновления.</string>
+    <string name="toneshelf_update_download_size">%1$s / %2$s</string>
+    <string name="toneshelf_update_download_percent">%1$d%%</string>
+</resources>

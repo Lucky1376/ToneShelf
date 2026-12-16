@@ -54,6 +54,7 @@ class LyricsStateHolder @Inject constructor(
 ) {
     private var scope: CoroutineScope? = null
     private var loadingJob: Job? = null
+    private var syncedOnlySearch = false
     /** The scope [loadingJob] runs in. */
     private var loadingScope: CoroutineScope? = null
     /** The automatic load [loadingJob] is running, so a handover can restart it. */
@@ -179,6 +180,7 @@ class LyricsStateHolder @Inject constructor(
      * Reset the lyrics search state to idle.
      */
     fun resetSearchState() {
+        syncedOnlySearch = false
         val state = _searchUiState.value
         if (state is LyricsSearchUiState.Loading || (state is LyricsSearchUiState.PickResult && state.isSearching)) {
             cancelLoading()
@@ -196,6 +198,7 @@ class LyricsStateHolder @Inject constructor(
         writeToFile: Boolean = false,
         contextHelper: (Int) -> String
     ) {
+        syncedOnlySearch = false
         loadingJob?.cancel()
         pendingLoad = null
         loadingScope = scope
@@ -282,21 +285,46 @@ class LyricsStateHolder @Inject constructor(
         }
     }
 
-    /**
-     * Manual search by query.
-     */
+    fun findSyncedLyrics(song: Song) {
+        syncedOnlySearch = true
+        startLyricsSearch(syncedOnly = true) { onPartial ->
+            musicRepository.searchRemoteLyrics(song, onPartial)
+        }
+    }
+
     fun searchLyricsManually(title: String, artist: String?) {
         if (title.isBlank()) return
+        startLyricsSearch(syncedOnlySearch) { onPartial ->
+            musicRepository.searchRemoteLyricsByQuery(title, artist, onPartial)
+        }
+    }
+
+    private fun startLyricsSearch(
+        syncedOnly: Boolean,
+        search: suspend ((String, List<LyricsSearchResult>) -> Unit) -> Result<Pair<String, List<LyricsSearchResult>>>,
+    ) {
+        fun eligible(results: List<LyricsSearchResult>): List<LyricsSearchResult> =
+            if (syncedOnly) results.filter(LyricsSearchResult::hasSyncedLyrics) else results
+
         loadingJob?.cancel()
         pendingLoad = null
         loadingScope = scope
         loadingJob = scope?.launch {
             _searchUiState.value = LyricsSearchUiState.Loading
-            musicRepository.searchRemoteLyricsByQuery(title, artist, ::publishPartialResults)
-                .onSuccess { (q, results) ->
-                    _searchUiState.value = LyricsSearchUiState.PickResult(q, results.toImmutableList())
+            search { query, results ->
+                val matches = eligible(results)
+                if (matches.isNotEmpty()) publishPartialResults(query, matches)
+            }.onSuccess { (query, results) ->
+                val matches = eligible(results)
+                _searchUiState.value = if (matches.isEmpty()) LyricsSearchUiState.NotFound(syncedOnly)
+                    else LyricsSearchUiState.PickResult(query, matches.toImmutableList())
+            }.onFailure { error ->
+                if (error is NoLyricsFoundException) {
+                    _searchUiState.value = LyricsSearchUiState.NotFound(syncedOnly)
+                } else {
+                    handleError(error)
                 }
-                .onFailure { error -> handleError(error) }
+            }
         }
     }
 
@@ -387,7 +415,7 @@ class LyricsStateHolder @Inject constructor(
 
     private fun handleError(error: Throwable) {
         _searchUiState.value = if (error is NoLyricsFoundException) {
-            LyricsSearchUiState.NotFound("Lyrics not found")
+            LyricsSearchUiState.NotFound()
         } else {
             LyricsSearchUiState.Error(error.message ?: "Unknown error")
         }

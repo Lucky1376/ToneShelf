@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Call
@@ -46,7 +45,16 @@ sealed interface UpdateStatus {
      * channel, or a side-loaded build), so Android refuses to install it over the app.
      */
     data class Available(val release: AppRelease, val requiresReinstall: Boolean) : UpdateStatus
-    data class Downloading(val release: AppRelease, val progress: Float?) : UpdateStatus
+    data class Downloading(
+        val release: AppRelease,
+        val downloadedBytes: Long = 0,
+        val totalBytes: Long? = release.apkSizeBytes,
+    ) : UpdateStatus {
+        val progress: Float? get() = totalBytes?.takeIf { it > 0 }?.let {
+            (downloadedBytes.toDouble() / it).toFloat().coerceIn(0f, 1f)
+        }
+    }
+    data class Verifying(val release: AppRelease) : UpdateStatus
     data class AwaitingInstallPermission(val release: AppRelease) : UpdateStatus
     data class AwaitingConfirmation(val release: AppRelease, val confirmIntent: Intent) : UpdateStatus
     data class Installing(val release: AppRelease) : UpdateStatus
@@ -118,6 +126,7 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun setChannel(channel: UpdateChannel) {
+        if (hasUpdateInProgress()) return
         job?.cancel()
         job = scope.launch {
             preferences.setUpdateChannel(channel)
@@ -130,8 +139,16 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun checkNow() {
+        if (hasUpdateInProgress()) return
         job?.cancel()
         job = scope.launch { runCheck() }
+    }
+
+    private fun hasUpdateInProgress(): Boolean = when (_status.value) {
+        is UpdateStatus.Downloading, is UpdateStatus.Verifying,
+        is UpdateStatus.AwaitingInstallPermission, is UpdateStatus.AwaitingConfirmation,
+        is UpdateStatus.Installing -> true
+        else -> false
     }
 
     private suspend fun runCheck() {
@@ -169,7 +186,7 @@ class AppUpdateManager @Inject constructor(
         // finish before this one reuses its files.
         val previousDownload = downloadJob
         job?.cancel()
-        _status.value = UpdateStatus.Downloading(release, progress = null)
+        _status.value = UpdateStatus.Downloading(release)
         UpdateDownloadService.start(context)
         job = scope.launch {
             previousDownload?.join()
@@ -183,7 +200,16 @@ class AppUpdateManager @Inject constructor(
                 _status.value = UpdateStatus.Failed(UpdateError.DOWNLOAD_FAILED, release)
                 return@launch
             }
-            val check = verify(apk)
+            _status.value = UpdateStatus.Verifying(release)
+            val check = withContext(Dispatchers.IO) {
+                try {
+                    verify(apk)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    Timber.w(error, "Could not verify the downloaded update")
+                    ApkCheck.INVALID
+                }
+            }
             ensureActive()
             when (check) {
                 ApkCheck.OK -> install(release, apk)
@@ -211,6 +237,7 @@ class AppUpdateManager @Inject constructor(
     fun cancel() {
         val current = _status.value
         if (current !is UpdateStatus.Downloading && current !is UpdateStatus.AwaitingInstallPermission) return
+        UpdateNotifications.dismissInstallConfirmation(context)
         job?.cancel()
         activeDownload?.cancel()
         _status.value = UpdateStatus.Idle
@@ -225,6 +252,7 @@ class AppUpdateManager @Inject constructor(
             _status.value = UpdateStatus.Available(waiting.release, requiresReinstall = false)
             return
         }
+        UpdateNotifications.dismissInstallConfirmation(context)
         job = scope.launch { install(waiting.release, apk) }
     }
 
@@ -273,28 +301,30 @@ class AppUpdateManager @Inject constructor(
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 val body = response.body
-                val total = body.contentLength().takeIf { it > 0 } ?: release.apkSizeBytes
+                val total = release.apkSizeBytes ?: body.contentLength().takeIf { it > 0 }
+                val progressStep = maxOf(UPDATE_PROGRESS_BYTES, (total ?: 0L) / 100)
+                ensureActive()
+                _status.value = UpdateStatus.Downloading(release, totalBytes = total)
                 body.byteStream().use { input ->
                     partial.outputStream().use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 8)
                         var written = 0L
-                        var lastReported = -1
+                        var lastReported = 0L
                         while (true) {
                             ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
                             written += count
-                            if (total != null) {
-                                val percent = (written * 100 / total).toInt()
-                                if (percent != lastReported && isActive) {
-                                    lastReported = percent
-                                    _status.value = UpdateStatus.Downloading(
-                                        release,
-                                        (written.toFloat() / total).coerceIn(0f, 1f)
-                                    )
-                                }
+                            if (total != null && written > total) throw IOException("Update exceeded its expected size")
+                            if (written == total || written - lastReported >= progressStep) {
+                                ensureActive()
+                                lastReported = written
+                                _status.value = UpdateStatus.Downloading(release, written, total)
                             }
+                        }
+                        if (written == 0L || (total != null && written != total)) {
+                            throw IOException("Incomplete update file")
                         }
                     }
                 }
@@ -340,6 +370,7 @@ class AppUpdateManager @Inject constructor(
     private suspend fun install(release: AppRelease, apk: File) {
         if (!canRequestPackageInstalls()) {
             _status.value = UpdateStatus.AwaitingInstallPermission(release)
+            UpdateNotifications.showInstallPermissionRequired(context)
             return
         }
         _status.value = UpdateStatus.Installing(release)
@@ -394,5 +425,6 @@ class AppUpdateManager @Inject constructor(
 
     private companion object {
         const val UPDATES_DIR = "updates"
+        const val UPDATE_PROGRESS_BYTES = 512 * 1024L
     }
 }

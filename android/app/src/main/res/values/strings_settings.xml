@@ -9,8 +9,8 @@
     <string name="setcat_m3u_sync_now_subtitle">Import and export changes without overwriting conflicts</string>
     <string name="setcat_m3u_sync_result">%1$d changed · %2$d conflicts · %3$d unresolved entries</string>
     <string name="settings_top_bar_title">Settings</string>
-    <string name="settings_accounts_row_title">Accounts</string>
-    <string name="settings_accounts_row_subtitle">Manage Navidrome and Jellyfin services</string>
+    <string name="settings_accounts_row_title">Local services</string>
+    <string name="settings_accounts_row_subtitle">Manage Subsonic, Navidrome and Jellyfin</string>
 
     <string name="settings_search_hint">Search settings</string>
     <string name="settings_search_no_results">No results for \"%1$s\"</string>

@@ -7,6 +7,22 @@ import org.junit.jupiter.api.Test
 
 class NavidromeResponseParserTest {
 
+    @Test
+    fun songLyricsPreserveTimedRowsAndOffsetEvenWhenPlainVersionComesFirst() {
+        val response = org.json.JSONObject("""
+            {"lyricsList":{"structuredLyrics":[
+              {"synced":false,"line":[{"value":"Plain version"}]},
+              {"synced":true,"offset":100,"line":[
+                {"start":2100,"value":"First timed line"},
+                {"start":5400,"value":"Second timed line"}
+              ]}
+            ]}}
+        """.trimIndent())
+        val lyrics = com.lostf1sh.pixelplayeross.utils.LyricsUtils.parseLyrics(parseNavidromeLyrics(response))
+        org.junit.Assert.assertEquals(listOf(2000, 5300), lyrics.synced.orEmpty().map { it.time })
+    }
+
+
     private fun song(created: String?) = JSONObject().apply {
         put("id", "song-1")
         put("title", "Track")

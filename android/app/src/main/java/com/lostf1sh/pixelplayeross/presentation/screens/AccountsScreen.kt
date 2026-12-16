@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -738,7 +739,7 @@ private fun ConnectServiceButton(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) {
         when (service) {
             ExternalServiceAccount.JELLYFIN -> Icon(
@@ -758,9 +759,15 @@ private fun ConnectServiceButton(
             )
         }
         Spacer(modifier = Modifier.size(8.dp))
-        Text(
-            text = connectTemplate.format(serviceDisplayName(service))
-        )
+        Column {
+            Text(connectTemplate.format(serviceDisplayName(service)))
+            if (service == ExternalServiceAccount.NAVIDROME) {
+                Text(
+                    text = stringResource(R.string.toneshelf_subsonic_compatible),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
     }
 }
 

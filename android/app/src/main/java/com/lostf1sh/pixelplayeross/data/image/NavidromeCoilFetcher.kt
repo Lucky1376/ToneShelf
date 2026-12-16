@@ -59,7 +59,8 @@ class NavidromeCoilFetcher(
     private val repository: NavidromeRepository,
     private val okHttpClient: OkHttpClient,
     private val cacheDir: File,
-    private val requestedSize: Size? = null
+    private val requestedSize: Size? = null,
+    private val offlineArtwork: NavidromeOfflineArtwork? = null,
 ) : Fetcher {
 
     companion object {
@@ -107,6 +108,8 @@ class NavidromeCoilFetcher(
         )
         RemoteArtworkCache.cachedResult(cachedFile)?.let { return it }
 
+        offlineArtwork?.find(coverArtId)?.let { return it }
+
         val coverArtUrl = repository.getCoverArtUrl(coverArtId, sizeParam)
         if (coverArtUrl.isNullOrBlank()) {
             if (shouldLogFailure("no_url_$coverArtId")) {
@@ -134,7 +137,8 @@ class NavidromeCoilFetcher(
      */
     class Factory @Inject constructor(
         private val repository: NavidromeRepository,
-        private val okHttpClient: OkHttpClient
+        private val okHttpClient: OkHttpClient,
+        private val offlineArtwork: NavidromeOfflineArtwork,
     ) : Fetcher.Factory<Uri> {
 
         private var cacheDir: File? = null
@@ -142,7 +146,7 @@ class NavidromeCoilFetcher(
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             return if (data.scheme == "navidrome_cover") {
                 val cache = cacheDir ?: options.context.cacheDir.also { cacheDir = it }
-                NavidromeCoilFetcher(data, repository, okHttpClient, cache, options.size)
+                NavidromeCoilFetcher(data, repository, okHttpClient, cache, options.size, offlineArtwork)
             } else {
                 null
             }

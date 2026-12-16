@@ -166,14 +166,50 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
         catalog: List<Song>,
         plays: Map<String, com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestionPlays> = emptyMap(),
     ): AiMixResult = withContext(Dispatchers.Default) {
-        if (catalog.isEmpty()) return@withContext AiMixResult(null, emptyList())
-        val endpoint = aiMixEndpoint(config.baseUrl) ?: throw IOException("Invalid AI endpoint")
-        val candidates = if (plays.isEmpty()) selectCandidates(catalog, "$prompt ${config.instructions}")
-        else {
-            val mostPlayed = catalog.filter { it.id in plays }.sortedByDescending { plays[it.id]?.playCount }.take(100)
-            val recent = catalog.filter { it.id in plays }.sortedByDescending { plays[it.id]?.lastPlayedMs }.take(60)
-            (mostPlayed + recent + catalog.shuffled()).distinctBy(Song::id).take(240)
+        selectFromCatalog(config, prompt, count, catalog.distinctBy(Song::id), plays)
+    }
+
+    private suspend fun selectFromCatalog(
+        config: AiMixConfig,
+        prompt: String,
+        count: Int?,
+        catalog: List<Song>,
+        plays: Map<String, com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestionPlays>,
+    ): AiMixResult {
+        if (catalog.isEmpty()) return AiMixResult(null, emptyList())
+        val batchSize = if (catalog.size <= MAX_REQUEST_TRACKS) {
+            try {
+                return requestPlaylist(config, prompt, count, catalog, plays)
+            } catch (error: AiContextLimitException) {
+                if (catalog.size == 1) throw error
+                (catalog.size + 1) / 2
+            }
+        } else {
+            MAX_REQUEST_TRACKS
         }
+
+        // Every track goes through the model. For large libraries the winners advance to a
+        // final pass, which chooses the overall playlist length, title and playback order.
+        val shortlistLimit = minOf(count ?: DEFAULT_SHORTLIST_SIZE, batchSize.coerceAtLeast(1))
+        val shortlists = catalog.chunked(batchSize).map { batch ->
+            selectFromCatalog(config, prompt, shortlistLimit, batch, plays)
+        }
+        val finalists = shortlists.flatMap(AiMixResult::songs)
+        if (finalists.size >= catalog.size) {
+            // A small context can allow a single-track request but reject the combined shortlist.
+            return AiMixResult(shortlists.firstNotNullOfOrNull(AiMixResult::title), finalists.take(count ?: finalists.size))
+        }
+        return selectFromCatalog(config, prompt, count, finalists, plays)
+    }
+
+    private suspend fun requestPlaylist(
+        config: AiMixConfig,
+        prompt: String,
+        count: Int?,
+        candidates: List<Song>,
+        plays: Map<String, com.lostf1sh.pixelplayeross.data.playlist.nlp.MixSuggestionPlays>,
+    ): AiMixResult {
+        val endpoint = aiMixEndpoint(config.baseUrl) ?: throw IOException("Invalid AI endpoint")
         val tracks = JSONArray()
         candidates.forEachIndexed { index, song ->
             tracks.put(JSONObject()
@@ -255,7 +291,7 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
             .distinctBy(Song::id)
             .take(limit ?: candidates.size)
             .toList()
-        AiMixResult(title, songs)
+        return AiMixResult(title, songs)
     }
 
     private suspend fun readResponse(request: Request, timeoutSeconds: Int = 120): String = suspendCancellableCoroutine { continuation ->
@@ -272,7 +308,15 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
             override fun onResponse(call: Call, response: Response) {
                 val result = runCatching {
                     response.use {
-                        if (!it.isSuccessful) throw IOException("AI HTTP ${it.code}")
+                        if (!it.isSuccessful) {
+                            val detail = it.body.source().peek().let { peek ->
+                                if (peek.request(4096L)) peek.readUtf8(4096L) else peek.readUtf8()
+                            }.lowercase()
+                            if (it.code == 413 || ((it.code == 400 || it.code == 422) &&
+                                    CONTEXT_ERROR_MARKERS.any(detail::contains))
+                            ) throw AiContextLimitException(it.code)
+                            throw IOException("AI HTTP ${it.code}")
+                        }
                         val source = it.body.source()
                         if (source.request(1_048_577L)) throw IOException("AI response exceeded 1 MiB")
                         source.readUtf8()
@@ -283,14 +327,14 @@ class AiMixClient @Inject constructor(baseClient: OkHttpClient) {
         })
     }
 
-    private fun selectCandidates(catalog: List<Song>, prompt: String): List<Song> {
-        if (catalog.size <= 240) return catalog
-        val words = Regex("[\\p{L}\\p{N}]+").findAll(prompt.lowercase())
-            .map { it.value }.filter { it.length >= 3 }.toSet()
-        return catalog.shuffled().map { song ->
-            val metadata = listOf(song.title, song.displayArtist, song.album, song.genre, song.year)
-                .joinToString(" ").lowercase()
-            song to words.count(metadata::contains)
-        }.sortedByDescending { it.second }.take(240).map { it.first }
+    private class AiContextLimitException(code: Int) : IOException("AI context limit (HTTP $code)")
+
+    private companion object {
+        const val MAX_REQUEST_TRACKS = 600
+        const val DEFAULT_SHORTLIST_SIZE = 50
+        val CONTEXT_ERROR_MARKERS = listOf(
+            "context_length_exceeded", "context_window_exceeded", "maximum context length",
+            "context window", "too many input tokens", "prompt is too long",
+        )
     }
 }

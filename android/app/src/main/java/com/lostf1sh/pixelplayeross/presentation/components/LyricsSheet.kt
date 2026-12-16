@@ -262,6 +262,7 @@ fun LyricsSheet(
     clearTrackLyrics: () -> Unit,
     defaultWrite: Boolean,
     onSearchLyrics: (Boolean, Boolean) -> Unit,
+    onFindSyncedLyrics: () -> Unit,
     onPickResult: (LyricsSearchResult, Boolean) -> Unit,
     onManualSearch: (String, String?) -> Unit,
     onImportLyrics: (Boolean) -> Unit,
@@ -496,7 +497,7 @@ fun LyricsSheet(
         tween(durationMillis = 450, easing = FastOutSlowInEasing)
     }
 
-    var showFetchLyricsDialog by remember { mutableStateOf(false) }
+    var showFetchLyricsDialog by remember(currentSong?.id) { mutableStateOf(false) }
     var wasResetTriggered by remember { mutableStateOf(false) }
     var showSaveLyricsDialog by remember { mutableStateOf(false) }
     var showSyncControls by remember { mutableStateOf(false) }
@@ -580,7 +581,9 @@ fun LyricsSheet(
                 showFetchLyricsDialog = true
             }
         } else if (lyrics != null || isLoadingLyrics) {
-            showFetchLyricsDialog = false
+            if (lyricsSearchUiState !is LyricsSearchUiState.Loading &&
+                lyricsSearchUiState !is LyricsSearchUiState.PickResult
+            ) showFetchLyricsDialog = false
             wasResetTriggered = false
         }
     }
@@ -906,16 +909,35 @@ fun LyricsSheet(
 
                     false -> {
                         lyrics?.plain?.let { plain ->
+                            val canFindSyncedLyrics = !hasSyncedLyrics
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = staticListState,
                                 contentPadding = PaddingValues(
                                     start = 24.dp,
                                     end = 24.dp,
-                                    top = 130.dp,
+                                    top = if (canFindSyncedLyrics) 118.dp else 130.dp,
                                     bottom = 24.dp
                                 )
                             ) {
+                                if (canFindSyncedLyrics) {
+                                    item(key = "find_synced_lyrics") {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            FilledTonalButton(onClick = {
+                                                onFindSyncedLyrics()
+                                                showFetchLyricsDialog = true
+                                            }) {
+                                                Text(
+                                                    text = stringResource(R.string.toneshelf_find_synced_lyrics),
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 itemsIndexed(
                                     items = plain,
                                     key = { index, line -> "$index-$line" }
