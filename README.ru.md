@@ -7,13 +7,13 @@
 <p align="center">Офлайн-плеер для Windows на основе PixelPlayerOSS.</p>
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Последний релиз" src="https://img.shields.io/github/v/release/Lucky1376/ToneShelf?include_prereleases&amp;sort=date&amp;style=for-the-badge&amp;label=Latest%20release&amp;logo=github&amp;color=a68beb"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0"><img alt="Релиз: 0.2.0" src="https://img.shields.io/badge/0.2.0-a68beb?style=for-the-badge&amp;logo=github"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Загрузки" src="https://img.shields.io/github/downloads/Lucky1376/ToneShelf/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;color=d2946d"></a>
   <a href="LICENSE"><img alt="Лицензия GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-7065ba?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases">Скачать для Windows</a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0">Скачать для Windows</a>
   ·
   <a href="#возможности">Возможности</a>
   ·
@@ -33,7 +33,7 @@
 
 В **0.2.0** появились обновления из приложения и перенос профиля. Чтобы обновиться с первого публичного превью **0.1.0**, закройте плеер и запустите новый установщик EXE или MSI.
 
-В сборки для Windows x64 уже входит среда Java. Установщики и портативный ZIP доступны на [странице релизов](https://github.com/Lucky1376/ToneShelf/releases).
+В сборки для Windows x64 уже входит среда Java. Установщики и портативный ZIP доступны на [странице релизов](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0).
 
 | Пакет | Как использовать |
 | --- | --- |
@@ -70,10 +70,10 @@ ToneShelf хранит индекс медиатеки, настройки и п
 
 ## Сборка из исходников
 
-Клонируйте ветку `windows` и запустите Gradle Wrapper на Windows x64 с JDK 21. Ветка `main` содержит исходный проект Android и его историю.
+Клонируйте ветку `windows-v0.2.0` и запустите Gradle Wrapper на Windows x64 с JDK 21. Ветка `main` содержит исходный проект Android и его историю.
 
 ```powershell
-git clone --branch windows https://github.com/Lucky1376/ToneShelf.git
+git clone --branch windows-v0.2.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 .\gradlew.bat -p desktop test
 .\gradlew.bat -p desktop run

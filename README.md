@@ -7,13 +7,13 @@
 <p align="center">An offline music player for Windows, built on PixelPlayerOSS.</p>
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lucky1376/ToneShelf?include_prereleases&amp;sort=date&amp;style=for-the-badge&amp;label=Latest%20release&amp;logo=github&amp;color=a68beb"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0"><img alt="Release: 0.2.0" src="https://img.shields.io/badge/0.2.0-a68beb?style=for-the-badge&amp;logo=github"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Lucky1376/ToneShelf/total?style=for-the-badge&amp;label=Downloads&amp;logo=github&amp;color=d2946d"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-7065ba?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lucky1376/ToneShelf/releases">Download for Windows</a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0">Download for Windows</a>
   ·
   <a href="#features">Features</a>
   ·
@@ -33,7 +33,7 @@
 
 **0.2.0** adds in-app updates and profile migration. To upgrade from the first public preview, **0.1.0**, close the player and run the new EXE or MSI installer.
 
-The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases).
+The Windows x64 packages include a Java runtime. Choose an installer or the portable ZIP on the [releases page](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v0.2.0).
 
 | Package | How to use it |
 | --- | --- |
@@ -70,10 +70,10 @@ Open **Settings → About → Check for updates**. When GitHub has a newer relea
 
 ## Build from source
 
-Clone the `windows` branch and run the Gradle wrapper on Windows x64 with JDK 21. The `main` branch holds the upstream Android project and its history.
+Clone the `windows-v0.2.0` branch and run the Gradle wrapper on Windows x64 with JDK 21. The `main` branch holds the upstream Android project and its history.
 
 ```powershell
-git clone --branch windows https://github.com/Lucky1376/ToneShelf.git
+git clone --branch windows-v0.2.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 .\gradlew.bat -p desktop test
 .\gradlew.bat -p desktop run
