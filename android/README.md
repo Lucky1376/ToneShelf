@@ -1,14 +1,16 @@
+[Русский](README.ru.md) · **English**
+
 <p align="center">
-  <img src="../docs/toneshelf-android-icon.svg" width="104" alt="Значок ToneShelf для Android">
+  <img src="../docs/toneshelf-android-icon.svg" width="104" alt="ToneShelf app icon for Android">
 </p>
 
-# ToneShelf для Android
+# ToneShelf for Android
 
-Руководство по разработке Android-версии ToneShelf. Пакет приложения — `org.toneshelf`, минимальная версия — Android 11 (API 30). Проект использует Kotlin, Compose Material 3 Expressive, Media3, Room и Hilt.
+Developer guide for ToneShelf on Android. The app uses the `org.toneshelf` package ID and requires Android 11 (API 30) or later. It is built with Kotlin, Compose Material 3 Expressive, Media3, Room, and Hilt.
 
-## Подготовка окружения
+## Set up the environment
 
-Установите JDK 21, Android SDK Platform 17 (`platforms;android-37.0`) и Build Tools 36.0.0. Откройте корень Android-проекта в Android Studio. В общей ветке `toneshelf` этот проект находится в `android/`. На Windows вместо `./gradlew` используется `gradlew.bat`.
+Install JDK 21, the Android 17 SDK platform (`platforms;android-37.0`), and Build Tools 36.0.0. Open the Android project directory in Android Studio. In the shared `toneshelf` branch, the project is under `android/`. On Windows, use `gradlew.bat` in place of `./gradlew`.
 
 ```bash
 ./gradlew :app:assembleDebug
@@ -16,42 +18,42 @@
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Для последней команды нужен подключённый телефон или эмулятор. APK появляется в `app/build/outputs/apk/debug/`.
+The last command requires a connected phone or emulator. The APK is written to `app/build/outputs/apk/debug/`.
 
-### Отдельная сборка для телефона
+### Build a separate APK for a test phone
 
 ```bash
 ./gradlew :app:assembleDebug -Ptoneshelf.pixelQa=true -Ppixelplayer.enableAbiSplits=true
 ```
 
-Выберите APK нужной архитектуры. Опция QA использует отдельный пакет `org.toneshelf.qa` и отключает отладку. Для работы с отладчиком соберите обычный debug-вариант.
+Choose the APK for your device architecture. The QA option uses the separate package ID `org.toneshelf.qa` and disables debugging. Use the standard debug build if you need a debugger.
 
-## Где менять код
+## Where to make changes
 
-| Что меняется | Где начать |
+| Area | Where to start |
 | --- | --- |
-| Экраны, настройки, библиотека | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/) |
-| Плеер, мини-виджет и тексты | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/) |
-| Сетевые источники и история поиска текстов | [LyricsRepositoryImpl.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/repository/LyricsRepositoryImpl.kt) |
-| Генерация плейлистов и микса | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt) |
-| Резервные копии `.tnpl` и `.pxpl` | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/) |
-| Строки и графика | [app/src/main/res](app/src/main/res/) |
-| Тесты | [Модульные](app/src/test/) · [На устройстве](app/src/androidTest/) |
+| Screens, settings, and library | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/) |
+| Player, mini widget, and lyrics | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/) |
+| Online providers and lyrics search history | [LyricsRepositoryImpl.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/repository/LyricsRepositoryImpl.kt) |
+| Playlist and mix generation | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt) |
+| `.tnpl` and `.pxpl` backups | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/) |
+| Strings and artwork | [app/src/main/res](app/src/main/res/) |
+| Tests | [Unit tests](app/src/test/) · [On-device tests](app/src/androidTest/) |
 
-В Kotlin-путях сохранено пространство имён `com.lostf1sh.pixelplayeross`. Идентификатор приложения задаётся отдельно в [app/build.gradle.kts](app/build.gradle.kts).
+The Kotlin source still uses the `com.lostf1sh.pixelplayeross` namespace. The app ID is set separately in [app/build.gradle.kts](app/build.gradle.kts).
 
-## Проверка правок
+## Verify your changes
 
-- Для интерфейса пройдите обычный сценарий на телефоне. Проверьте, что при открытом мини-плеере и клавиатуре доступны нижние действия.
-- Для плеера и текстов проверьте паузу, перемотку, переходы между треками и длинный список. Для резервных копий используйте тестовые настройки и проверяйте выбранные разделы после импорта.
-- Строки интерфейса добавляйте через ресурсы. Обновляйте базовую и русскую локализации. Ближайшие проверки и ограничения фиксируйте в задаче BMad, если она доступна в рабочей копии.
+- Exercise UI changes on a phone. Make sure actions near the bottom remain accessible with the mini-player and keyboard open.
+- For playback and lyrics, check pause, seeking, track changes, and long lists. For backups, use test settings and verify the selected sections after import.
+- Add UI strings to the resources. Update the default and Russian translations. Record follow-up checks and limitations in BMad if its project tasks are available in your checkout.
 
-## Релизная сборка
+## Release build
 
 ```bash
 ./gradlew :app:assembleRelease -Ppixelplayer.enableAbiSplits=true -Ppixelplayer.disableReleaseSigning=true
 ```
 
-Release APK собираются для `arm64-v8a` и `armeabi-v7a`. Версия и код задаются в [gradle.properties](gradle.properties). Параметры CI, исходный ключ обновления и проверка подписи описаны в [инструкции для релиза](docs/toneshelf-android-release.md).
+Release APKs are built for `arm64-v8a` and `armeabi-v7a`. Set the version and version code in [gradle.properties](gradle.properties). CI settings, the update signing key, and signature verification are covered in the [release guide](docs/toneshelf-android-release.md).
 
-Android-версию ToneShelf ведёт **rizza**. [Исходный PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [Лицензия GPL-3.0-or-later](LICENSE) · [Лицензии сторонних компонентов](THIRD_PARTY_NOTICES.md)
+ToneShelf for Android is maintained by **rizza**. [Upstream PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [GPL-3.0-or-later license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

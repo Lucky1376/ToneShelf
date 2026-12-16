@@ -2,6 +2,7 @@
 
 import json
 import os
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -69,8 +70,10 @@ def badge_svg(kind, label, value):
 def badge_link(root, kind, label, value, url, suffix=""):
     value = str(value)
     path = f"docs/badges/badge-{kind}{suffix}.svg"
-    (root / path).write_text(badge_svg(kind, label, value), encoding="utf-8", newline="\n")
-    return f'<a href="{escape(url)}"><img src="{path}" alt="{escape(f"{label}: {value}")}"></a>'
+    svg = badge_svg(kind, label, value)
+    (root / path).write_text(svg, encoding="utf-8", newline="\n")
+    revision = sha256(svg.encode("utf-8")).hexdigest()[:12]
+    return f'<a href="{escape(url)}"><img src="{path}?v={revision}" alt="{escape(f"{label}: {value}")}"></a>'
 
 
 def replace_block(text, name, content):
