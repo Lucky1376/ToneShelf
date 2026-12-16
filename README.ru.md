@@ -126,5 +126,5 @@ ToneShelf распространяется по GPL-3.0-or-later. [Лиценз�
 ### Разработчикам
 
 - **Windows** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/windows) · [Ветки Windows](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
-- **Linux** · [Релизные ветки Linux](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
-- **Android** · [Релизные ветки Android](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Руководство по разработке](android/README.md)
+- **Linux** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/linux) · [Ветки Linux](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
+- **Android** · [Релизная ветка](https://github.com/Lucky1376/ToneShelf/tree/android) · [Ветки Android](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Руководство по разработке](android/README.md)

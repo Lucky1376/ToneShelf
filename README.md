@@ -126,5 +126,5 @@ ToneShelf is distributed under GPL-3.0-or-later. [License](LICENSE) · [Source d
 ### For developers
 
 - **Windows** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/windows) · [Windows branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=windows)
-- **Linux** · [Linux release branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
-- **Android** · [Android release branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Developer guide](android/README.md)
+- **Linux** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/linux) · [Linux branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=linux)
+- **Android** · [Release branch](https://github.com/Lucky1376/ToneShelf/tree/android) · [Android branches](https://github.com/Lucky1376/ToneShelf/branches/all?query=android) · [Developer guide](android/README.md)
