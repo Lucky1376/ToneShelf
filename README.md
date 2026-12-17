@@ -63,10 +63,10 @@ ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom a
 
 ## Build from source
 
-Clone the `linux-v1.0.0` branch on amd64 or arm64 with JDK 21.
+Clone the `linux-v1.1.0` branch on amd64 or arm64 with JDK 21.
 
 ```bash
-git clone --branch linux-v1.0.0 https://github.com/Lucky1376/ToneShelf.git
+git clone --branch linux-v1.1.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 ./gradlew -p desktop test
 ./gradlew -p desktop run

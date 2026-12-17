@@ -63,10 +63,10 @@ ToneShelf использует Material 3 Expressive, поддерживает �
 
 ## Сборка из исходников
 
-Клонируйте ветку `linux-v1.0.0` на amd64 или arm64 с JDK 21.
+Клонируйте ветку `linux-v1.1.0` на amd64 или arm64 с JDK 21.
 
 ```bash
-git clone --branch linux-v1.0.0 https://github.com/Lucky1376/ToneShelf.git
+git clone --branch linux-v1.1.0 https://github.com/Lucky1376/ToneShelf.git
 cd ToneShelf
 ./gradlew -p desktop test
 ./gradlew -p desktop run
