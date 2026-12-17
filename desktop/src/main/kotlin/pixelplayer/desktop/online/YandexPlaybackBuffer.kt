@@ -9,7 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 
-/** Keeps the current and upcoming streams seekable for the lifetime of the queue. */
+/** Keeps the current and nearby streams seekable for the lifetime of the queue. */
 internal class YandexPlaybackBuffer(private val music: YandexMusic) : AutoCloseable {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6)).build()
     private val directory = lazy {

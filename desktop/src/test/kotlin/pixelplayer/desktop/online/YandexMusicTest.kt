@@ -148,6 +148,48 @@ class YandexMusicTest {
         assertEquals(item, account.wave(wave.cursor).tracks.single())
     }
 
+
+    @Test
+    fun collectsAllArtistTracksAndFavoriteBatches() = runBlocking {
+        var favoriteRequests = 0
+        val ids = (1..61).toList()
+        val singerPages = mutableListOf<Int>()
+        val batchSizes = mutableListOf<Int>()
+        fun track(id: Int) = """{"id":"$id","title":"Track $id"}"""
+        val account = music { uri, _, _ ->
+            when (uri.path) {
+                "/account/status" -> accountJson(true)
+                "/users/73/likes/tracks" -> {
+                    favoriteRequests++
+                    val favorites = ids.joinToString(",") { """{"id":"$it"}""" }
+                    """{"result":{"library":{"tracks":[$favorites]}}}"""
+                }
+                "/tracks" -> {
+                    val batch = uri.query.substringAfter("track-ids=").split(',').map(String::toInt)
+                    batchSizes += batch.size
+                    """{"result":[${batch.joinToString(",", transform = ::track)}]}"""
+                }
+                "/artists/19/tracks" -> {
+                    val page = uri.query.substringAfter("page=").substringBefore('&').toInt()
+                    singerPages += page
+                    val tracks = when (page) {
+                        0 -> (1..50).toList()
+                        1 -> (51..61).toList() + 1
+                        else -> error("Unexpected artist page")
+                    }
+                    """{"result":{"tracks":[${tracks.joinToString(",", transform = ::track)}],"pager":{"total":62,"perPage":50}}}"""
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        account.connect(TOKEN)
+        assertEquals(ids.map { it.toString() }, account.allLikedTracks().map { yandexTrackId(it.track.path) })
+        assertEquals(1, favoriteRequests)
+        assertEquals(listOf(30, 30, 1), batchSizes)
+        assertEquals(ids.map { it.toString() }, account.allArtistTracks(19).map { yandexTrackId(it.track.path) })
+        assertEquals(listOf(0, 1), singerPages)
+    }
+
     private fun music(
         secret: TestSecret = TestSecret(),
         respond: (URI, String?, String?) -> String,

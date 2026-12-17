@@ -84,13 +84,14 @@ internal data class YandexWaveCursor(val sessionId: String, val requested: List<
 internal data class YandexWave(val tracks: List<YandexTrack>, val cursor: YandexWaveCursor?)
 
 internal enum class YandexFailure {
-    TOKEN, SUBSCRIPTION, NO_STREAM, REQUEST;
+    TOKEN, SUBSCRIPTION, NO_STREAM, REQUEST, EMPTY_QUEUE;
 
     fun label() = when (this) {
         TOKEN -> tr("Войди в Яндекс Музыку заново.")
         SUBSCRIPTION -> tr("Для воспроизведения нужен активный Яндекс Плюс.")
         NO_STREAM -> tr("Полная версия трека недоступна в Яндекс Музыке.")
         REQUEST -> tr("Не удалось связаться с Яндекс Музыкой. Попробуй ещё раз.")
+        EMPTY_QUEUE -> tr("Нет доступных треков для воспроизведения.")
     }
 }
 
@@ -190,11 +191,7 @@ internal class YandexMusic(
                 val volumes = fetch("/albums/$id/with-tracks", token).field("volumes").array()
                 YandexTrackPage(volumes.flatMap { it.array() }.mapNotNull(::parseTrack), null)
             }
-            YandexCatalog.ARTIST -> {
-                val result = fetch("/artists/$id/tracks?page=$page&page-size=50", token)
-                val items = result.field("tracks").array()
-                YandexTrackPage(items.mapNotNull(::parseTrack), nextYandexPage(result, page, items.size, 50))
-            }
+            YandexCatalog.ARTIST -> artistTracksPage(id, page, token)
             YandexCatalog.PLAYLIST -> {
                 val owner = release.owner ?: authenticated().profile.uid
                 val items = playlistTracks(owner, id, token)
@@ -202,6 +199,29 @@ internal class YandexMusic(
             }
             YandexCatalog.TRACK -> YandexTrackPage(emptyList(), null)
         }
+    }
+
+    suspend fun allArtistTracks(id: Long): List<YandexTrack> = runInterruptible(Dispatchers.IO) {
+        val connected = authenticated()
+        val tracks = linkedMapOf<String, YandexTrack>()
+        var page: Int? = 0
+        while (page != null) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val result = artistTracksPage(id, page, connected.token)
+            val previousSize = tracks.size
+            for (item in result.tracks) tracks.putIfAbsent(item.track.path, item)
+            // Backends that repeat the previous page must not keep the queue loading forever.
+            if (result.tracks.isNotEmpty() && tracks.size == previousSize) break
+            page = result.nextPage
+        }
+        if (session !== connected) throw YandexMusicException(YandexFailure.TOKEN)
+        tracks.values.toList()
+    }
+
+    private fun artistTracksPage(id: Long, page: Int, token: String): YandexTrackPage {
+        val result = fetch("/artists/$id/tracks?page=$page&page-size=50", token)
+        val items = result.field("tracks").array()
+        return YandexTrackPage(items.mapNotNull(::parseTrack), nextYandexPage(result, page, items.size, 50))
     }
 
     suspend fun createPlaylist(title: String) = runInterruptible(Dispatchers.IO) {
@@ -238,12 +258,26 @@ internal class YandexMusic(
             val connected = authenticated()
             val refs = readLikes(connected)
             val ids = refs.drop(page * PAGE_SIZE).take(PAGE_SIZE)
-            val tracks = if (ids.isEmpty()) emptyList() else fetch(
-                "/tracks?track-ids=" + encode(ids.joinToString(",")), connected.token,
-            ).array().mapNotNull(::parseTrack)
+            val tracks = tracksById(ids, connected.token)
             YandexTrackPage(tracks, (page + 1).takeIf { it * PAGE_SIZE < refs.size })
         }
     }
+
+    suspend fun allLikedTracks(): List<YandexTrack> = runInterruptible(Dispatchers.IO) {
+        val connected = authenticated()
+        val refs = readLikes(connected)
+        val tracks = refs.chunked(PAGE_SIZE).flatMap { ids ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            tracksById(ids, connected.token)
+        }
+        if (session !== connected) throw YandexMusicException(YandexFailure.TOKEN)
+        tracks
+    }
+
+    private fun tracksById(ids: List<String>, token: String): List<YandexTrack> =
+        if (ids.isEmpty()) emptyList() else fetch(
+            "/tracks?track-ids=" + encode(ids.joinToString(",")), token,
+        ).array().mapNotNull(::parseTrack)
 
     private fun readLikes(connected: Session): List<String> {
         val refs = fetch("/users/" + connected.profile.uid + "/likes/tracks", connected.token)

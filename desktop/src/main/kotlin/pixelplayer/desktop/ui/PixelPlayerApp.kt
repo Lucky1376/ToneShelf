@@ -76,6 +76,7 @@ private data class PageEntry(
     val library: LibraryDestination = LibraryDestination.Section(),
     val returnToPlayer: Boolean = false,
     val yandexRelease: YandexRelease? = null,
+    val vkDestination: VkDestination? = null,
 )
 
 @Composable
@@ -159,7 +160,7 @@ internal fun PixelPlayerApp(
             settingsStart = null
             settingsReset++
         }
-        val sameTopLevel = active.page == destination && active.yandexRelease == null &&
+        val sameTopLevel = active.page == destination && active.yandexRelease == null && active.vkDestination == null &&
             (destination != Page.Library || active.library is LibraryDestination.Section)
         if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
         playerOnly = false
@@ -185,6 +186,15 @@ internal fun PixelPlayerApp(
         }
         push(PageEntry(Page.Library, "library-" + nextRoute++, destination, playerOnly))
         playerOnly = false
+    }
+    fun openVkDestination(destination: VkDestination) {
+        lastMusicService = Page.VkMusic
+        if (backStack.last().vkDestination != destination) {
+            push(PageEntry(Page.VkMusic, "vk-catalog-" + nextRoute++, returnToPlayer = playerOnly,
+                vkDestination = destination))
+        }
+        playerOnly = false
+        if (fullscreen) onExitFullscreen()
     }
     fun openYandexArtist(artist: YandexRelease) {
         lastMusicService = Page.YandexMusic
@@ -227,19 +237,29 @@ internal fun PixelPlayerApp(
     val current = state.current
     val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
     val yandexArtistLinks = current?.path?.takeIf(::isYandexTrack)?.let(model::yandexArtists)
-    val currentArtists = remember(current, grouping, yandexArtistLinks) {
-        if (yandexArtistLinks != null) {
-            yandexArtistLinks.map { ArtistOption(it.title, it.id.toString()) }
-        } else {
-            current?.artistCredits().orEmpty().mapNotNull { name ->
+    val vkTrack = current?.let { model.vkTrack(it.path) }
+    val vkArtistLinks = vkTrack?.artists
+    val currentArtists = remember(current, grouping, yandexArtistLinks, vkArtistLinks) {
+        when {
+            vkArtistLinks != null -> vkArtistLinks.map { ArtistOption(it.name, it.key) }
+            yandexArtistLinks != null -> yandexArtistLinks.map { ArtistOption(it.title, it.id.toString()) }
+            else -> current?.artistCredits().orEmpty().mapNotNull { name ->
                 val key = name.lowercase(Locale.ROOT)
                 grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
             }
         }
     }
     val openCurrentArtist: (String) -> Unit = { key ->
-        if (yandexArtistLinks == null) openLibrary(LibraryDestination.Artist(key))
-        else yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexArtist)
+        when {
+            vkArtistLinks != null -> vkArtistLinks.firstOrNull { it.key == key }
+                ?.let { openVkDestination(VkDestination.Artist(it)) }
+            yandexArtistLinks != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexArtist)
+            else -> openLibrary(LibraryDestination.Artist(key))
+        }
+    }
+    val openCurrentAlbum: (() -> Unit)? = when {
+        vkTrack != null -> vkTrack.release?.let { album -> { openVkDestination(VkDestination.Release(album)) } }
+        else -> currentAlbum?.let { album -> { openLibrary(album) } }
     }
 
     LaunchedEffect(state.notice, state.error) {
@@ -360,7 +380,7 @@ internal fun PixelPlayerApp(
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.YandexMusic -> YandexMusicPage(model, state, selected.yandexRelease, ::back)
-                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state) {
+                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
                                                 selectPage(Page.Settings)
                                                 settingsStart = SettingsSection.MUSIC_INTEGRATIONS
                                             }
@@ -381,7 +401,7 @@ internal fun PixelPlayerApp(
                         ) {
                             PlayerStage(
                                 state, model, cover, stage, { stage = it }, { editTrack = it },
-                                openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                                openAlbum = openCurrentAlbum,
                                 artists = currentArtists,
                                 openArtist = openCurrentArtist,
                             )
@@ -394,7 +414,7 @@ internal fun PixelPlayerApp(
                     ) {
                         MiniPlayer(
                             state, model, cover, { playerOnly = true },
-                            openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                            openAlbum = openCurrentAlbum,
                             artists = currentArtists,
                             openArtist = openCurrentArtist,
                         )

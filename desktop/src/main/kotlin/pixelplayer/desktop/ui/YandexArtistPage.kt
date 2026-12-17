@@ -55,6 +55,7 @@ internal fun YandexArtistPage(
     var request by remember(entry.id) { mutableIntStateOf(0) }
     var busy by remember(entry.id) { mutableStateOf(true) }
     var loadingPage by remember(entry.id) { mutableStateOf(false) }
+    var playbackSelection by remember(entry.id) { mutableIntStateOf(0) }
     var error by remember(entry.id) { mutableStateOf<String?>(null) }
     var pageError by remember(entry.id) { mutableStateOf<String?>(null) }
 
@@ -118,7 +119,13 @@ internal fun YandexArtistPage(
 
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item("hero") {
-                YandexArtistHeader(details?.artist ?: entry, details, model, canPlay)
+                YandexArtistHeader(details?.artist ?: entry, details, model) {
+                    key(entry.id, playbackSelection) {
+                        YandexPlaybackActions(model, canPlay) {
+                            if (nextTrackPage == null) tracks else account.allArtistTracks(entry.id)
+                        }
+                    }
+                }
             }
             if (busy) item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { problem ->
@@ -182,7 +189,10 @@ internal fun YandexArtistPage(
                 val isCurrent = state.current?.path == item.track.path
                 val context = if (section == ArtistSection.OVERVIEW) details?.popular.orEmpty() else visibleTracks
                 YandexTrackRow(item, model, isCurrent, canPlay, !likeBusy, model.isYandexLiked(item.track.path, likedIds),
-                    play = { if (isCurrent) model.togglePlayback() else model.playYandexTrack(item, context) },
+                    play = {
+                        playbackSelection++
+                        if (isCurrent) model.togglePlayback() else model.playYandexTrack(item, context)
+                    },
                     queue = { model.enqueueYandexTrack(item) },
                     like = { scope.launch { model.toggleYandexFavorite(item.track) } },
                 )
@@ -211,7 +221,12 @@ internal fun YandexArtistPage(
 }
 
 @Composable
-private fun YandexArtistHeader(entry: YandexRelease, details: YandexArtist?, model: PlayerModel, canPlay: Boolean) {
+private fun YandexArtistHeader(
+    entry: YandexRelease,
+    details: YandexArtist?,
+    model: PlayerModel,
+    playback: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surfaceContainer, shape = LargeCorner, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
@@ -224,14 +239,7 @@ private fun YandexArtistHeader(entry: YandexRelease, details: YandexArtist?, mod
                     Text(tr("Слушателей за месяц: {0}", it), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
                 }
-                val popular = details?.popular.orEmpty()
-                if (canPlay && popular.isNotEmpty()) {
-                    FilledTonalButton(onClick = { model.playYandexTrack(popular.first(), popular) }) {
-                        PixelIcon(Glyph.Play, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr("Воспроизвести"), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                playback()
             }
         }
     }

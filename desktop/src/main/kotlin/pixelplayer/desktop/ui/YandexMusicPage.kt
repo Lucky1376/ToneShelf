@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import pixelplayer.desktop.ArtworkQuality
@@ -137,6 +138,7 @@ internal fun YandexMusicPage(
     var busy by remember(connected) { mutableStateOf(true) }
     var moreBusy by remember(connected) { mutableStateOf(false) }
     var mutationBusy by remember(connected) { mutableStateOf(false) }
+    var playbackSelection by remember(connected) { mutableIntStateOf(0) }
     var error by remember(connected) { mutableStateOf<String?>(null) }
     val wave by model.yandexWave.collectAsState()
     val likedIds by account.likedIds.collectAsState()
@@ -179,6 +181,14 @@ internal fun YandexMusicPage(
         opened = null
         releaseParents = emptyList()
         revision++
+    }
+
+    val searchText = query.trim()
+    LaunchedEffect(section, opened, searchText, submitted) {
+        if (section == YandexSection.SEARCH && opened == null && searchText != submitted) {
+            if (searchText.isNotEmpty()) delay(400)
+            submit()
+        }
     }
 
     fun assign(result: YandexTrackPage) {
@@ -355,6 +365,16 @@ internal fun YandexMusicPage(
             YandexSection.LIKES -> tracks.filter { likedIds == null || model.isYandexLiked(it.track.path, likedIds) }
             else -> tracks
         }
+        val canStartCollection = opened != null || section == YandexSection.LIKES ||
+            (section == YandexSection.SEARCH && catalog == YandexCatalog.TRACK && submitted.isNotBlank())
+        if (canStartCollection && !busy && (visibleTracks.isNotEmpty() || nextPage != null)) {
+            key(connected, section, catalog, submitted, revision, opened, playbackSelection) {
+                YandexPlaybackActions(model, connected.hasPlus) {
+                    if (opened == null && section == YandexSection.LIKES && nextPage != null) account.allLikedTracks()
+                    else visibleTracks
+                }
+            }
+        }
         val showEmpty = opened != null || section == YandexSection.LIKES || section == YandexSection.PLAYLISTS ||
             section == YandexSection.SEARCH && submitted.isNotBlank()
         if (!busy && error == null && showEmpty && entries.isEmpty() && visibleTracks.isEmpty()) {
@@ -404,6 +424,7 @@ internal fun YandexMusicPage(
                     val liked = model.isYandexLiked(item.track.path, likedIds)
                     YandexTrackRow(item, model, playing, connected.hasPlus, !likeBusy, liked,
                         play = {
+                            playbackSelection++
                             if (playing) model.togglePlayback()
                             else if (waveSection) model.playFromYandexWave(item)
                             else model.playYandexTrack(item, visibleTracks)
@@ -419,6 +440,50 @@ internal fun YandexMusicPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun YandexPlaybackActions(
+    model: PlayerModel,
+    enabled: Boolean,
+    load: suspend () -> List<YandexTrack>,
+) {
+    val scope = rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<YandexFailure?>(null) }
+
+    fun start(shuffle: Boolean) {
+        preparing = true
+        error = null
+        scope.launch {
+            try {
+                val tracks = load().distinctBy { it.track.path }
+                if (tracks.isEmpty()) error = YandexFailure.EMPTY_QUEUE
+                else model.playYandexCollection(tracks, shuffle)
+            } catch (e: YandexMusicException) {
+                error = e.reason
+            } finally {
+                preparing = false
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(enabled = enabled && !preparing, onClick = { start(shuffle = false) }) {
+                PixelIcon(Glyph.Play, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Воспроизвести"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(enabled = enabled && !preparing, onClick = { start(shuffle = true) }) {
+                PixelIcon(Glyph.Shuffle, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Перемешать"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (preparing) Text(tr("Собираем очередь…"), style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it.label(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

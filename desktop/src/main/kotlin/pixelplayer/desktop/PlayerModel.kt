@@ -214,6 +214,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     private var standaloneScanJob: Job? = null
     @Volatile private var lastVkSource: String? = null
     private var vkPrefetchJob: Job? = null
+    private var vkPrefetchTargets = emptyList<String>()
     private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
@@ -297,11 +298,9 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
             engine.state.collect { audio ->
                 if (audio.source != null && audio.source == ui.current?.path) {
                     mutable.update { it.copy(audio = audio) }
-                    // при автопереходе состав «предстоящих» сменился — догружаем следующие
                     if (audio.source != lastVkSource) {
                         lastVkSource = audio.source
-                        cleanupVkLocal(audio.source)
-                        prefetchVkUpcoming()
+                        cleanupVkLocal()
                     }
                 }
             }
@@ -621,6 +620,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
         engine.setNext(queue.peek(ui.repeat, automatic = true))
         prefetchYandexTracks()
+        prefetchVkTracks()
         if (queue.upcoming.size <= 2 && ui.current?.path?.let(::isYandexTrack) == true) {
             yandexWaveCursor?.let { loadYandexWave(it) }
         }
@@ -1133,6 +1133,12 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         play(item.track, context.map(YandexTrack::track))
     }
 
+    internal fun playYandexCollection(items: List<YandexTrack>, shuffle: Boolean) {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        rememberYandexTracks(items)
+        playCollection(items.map(YandexTrack::track), shuffle)
+    }
+
     internal fun enqueueYandexTrack(item: YandexTrack) {
         if (yandexMusic.profile.value?.hasPlus != true) return
         rememberYandexTracks(listOf(item))
@@ -1156,8 +1162,7 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
     }
 
     private fun prefetchYandexTracks() {
-        val targets = (listOfNotNull(ui.current?.path) + queue.upcoming.take(2))
-            .filter(::isYandexTrack).toSet().takeIf { yandexMusic.profile.value?.hasPlus == true }.orEmpty()
+        val targets = queue.nearbyTracks().filter(::isYandexTrack).toSet().takeIf { yandexMusic.profile.value?.hasPlus == true }.orEmpty()
         if (targets == yandexBufferTargets) return
         yandexBufferTargets = targets
         yandexBufferJob?.cancel()
@@ -1287,12 +1292,11 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         play(first, list.mapNotNull(::rememberVkTrack), shuffle)
     }
 
-    /** Чистка: держим текущий файл и файлы предстоящих треков очереди. */
-    private fun cleanupVkLocal(currentLocalPath: String) {
-        val currentProxy = vkLocalFiles.entries.firstOrNull { it.value.toString() == currentLocalPath }?.key
-        val keep = queue.upcoming.take(2).toSet() + setOfNotNull(currentLocalPath, currentProxy)
+    private fun cleanupVkLocal() {
+        val engineSource = engine.state.value.source
+        val keep = queue.nearbyTracks().toSet() + setOfNotNull(engineSource)
         for ((url, file) in vkLocalFiles) {
-            if (url in keep || file.toString() == currentLocalPath) continue
+            if (url in keep || file.toString() == engineSource) continue
             // A reloaded VK URL can refer to the same local track file.
             if (keep.any { vkLocalFiles[it] == file }) continue
             val lock = vkCacheLock(file)
@@ -1305,12 +1309,15 @@ class PlayerModel(private val dataDir: Path, initialInput: Path? = null) : AutoC
         }
     }
 
-    /** Предзагрузка реальных следующих треков очереди — для мгновенной перемотки и перехода. */
-    private fun prefetchVkUpcoming() {
+    private fun prefetchVkTracks() {
+        val targets = queue.nearbyTracks().filter { it != queue.current && it in vkPlayingMatches }
+        if (targets == vkPrefetchTargets) return
+        vkPrefetchTargets = targets
         vkPrefetchJob?.cancel()
-        val next = queue.upcoming.take(2)
+        cleanupVkLocal()
+        if (targets.isEmpty()) return
         vkPrefetchJob = scope.launch {
-            for (path in next) {
+            for (path in targets) {
                 val track = vkPlayingMatches[path] ?: continue
                 if (vkLocalFiles[path] != null) continue
                 try {

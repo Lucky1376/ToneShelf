@@ -2,6 +2,8 @@ package pixelplayer.desktop.online
 
 import com.sun.jna.Platform
 import me.friwi.jcefmaven.CefAppBuilder
+import me.friwi.jcefmaven.CefBuildInfo
+import me.friwi.jcefmaven.EnumPlatform
 import me.friwi.jcefmaven.EnumProgress
 import me.friwi.jcefmaven.impl.step.check.CefInstallationChecker
 import org.cef.CefApp
@@ -16,6 +18,8 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
 import java.nio.file.FileVisitResult
 import java.nio.file.FileVisitResult.CONTINUE
 import java.nio.file.Files
@@ -29,8 +33,46 @@ import javax.swing.JFrame
 import javax.swing.Timer
 import javax.swing.WindowConstants
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pixelplayer.desktop.i18n.tr
+
+internal data class ChromiumPackage(val source: URI, val size: Long?)
+
+internal fun chromiumSources(): List<URI> {
+    val builder = CefAppBuilder()
+    val platform = EnumPlatform.getCurrentPlatform().identifier
+    val build = CefBuildInfo.fromClasspath()
+    val version = CefAppBuilder::class.java.getResourceAsStream("/jcefmaven_build_meta.json")
+        ?.bufferedReader()?.use { Json.parseToJsonElement(it.readText()).asVkObject()?.stringAt("version") }
+    return builder.mirrors.mapNotNull { template ->
+        if (version == null && "{mvn_version}" in template) return@mapNotNull null
+        URI(template.replace("{platform}", platform).replace("{tag}", build.releaseTag)
+            .replace("{mvn_version}", version.orEmpty()))
+    }
+}
+
+internal suspend fun chromiumPackage(sources: List<URI>): ChromiumPackage? = runInterruptible(Dispatchers.IO) {
+    for (source in sources) {
+        val size = try {
+            val connection = source.toURL().openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "HEAD"
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                connection.contentLengthLong.takeIf { connection.responseCode in 200..299 && it > 0 }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: IOException) {
+            null
+        }
+        if (size != null) return@runInterruptible ChromiumPackage(source, size)
+    }
+    sources.firstOrNull()?.let { ChromiumPackage(it, null) }
+}
 
 internal data class VkWebCookie(val name: String, val value: String, val domain: String)
 
