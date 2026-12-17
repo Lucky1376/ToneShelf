@@ -113,6 +113,15 @@ import pixelplayer.desktop.online.VkMusicAccount
 import pixelplayer.desktop.online.VkWebLoginWindow
 import pixelplayer.desktop.online.VkStreamProxy
 import pixelplayer.desktop.online.VkTrack
+import pixelplayer.desktop.online.YandexFailure
+import pixelplayer.desktop.online.YandexMusic
+import pixelplayer.desktop.online.YandexMusicException
+import pixelplayer.desktop.online.YandexPlaybackBuffer
+import pixelplayer.desktop.online.YandexRelease
+import pixelplayer.desktop.online.YandexWaveCursor
+import pixelplayer.desktop.online.yandexTrackId
+import pixelplayer.desktop.online.YandexTrack
+import pixelplayer.desktop.online.isYandexTrack
 import pixelplayer.desktop.online.MAX_VK_REFRESH_SECONDS
 import pixelplayer.desktop.online.downloadId
 import pixelplayer.desktop.online.existingVkDownloads
@@ -179,6 +188,20 @@ class PlayerModel internal constructor(
     private val soulseekTransfer = MutableStateFlow<SoulseekTransfer?>(null)
     internal val soulseekDownload = soulseekTransfer.asStateFlow()
     private var soulseekDownloadJob: Job? = null
+    internal val yandexMusic = YandexMusic(dataDir)
+    private val yandexCovers = ConcurrentHashMap<String, String>()
+    private val yandexCredits = mutableMapOf<String, List<YandexRelease>>()
+    private val mutableYandexRestoreError = MutableStateFlow<YandexFailure?>(null)
+    internal val yandexMusicRestoreError = mutableYandexRestoreError.asStateFlow()
+    private val mutableYandexWave = MutableStateFlow(YandexWaveState())
+    internal val yandexWave = mutableYandexWave.asStateFlow()
+    private var yandexWaveJob: Job? = null
+    private var yandexWaveCursor: YandexWaveCursor? = null
+    private val yandexBuffer = YandexPlaybackBuffer(yandexMusic)
+    private var yandexBufferJob: Job? = null
+    private var yandexBufferTargets = emptySet<String>()
+    private val mutableYandexLikeBusy = MutableStateFlow(false)
+    internal val yandexLikeBusy = mutableYandexLikeBusy.asStateFlow()
     private val jioSaavnService = lazy { JioSaavn() }
     private val jioSaavn by jioSaavnService
     private val jioSaavnTransfer = MutableStateFlow<JioSaavnTransfer?>(null)
@@ -199,6 +222,7 @@ class PlayerModel internal constructor(
     private var standaloneScanJob: Job? = null
     @Volatile private var lastVkSource: String? = null
     private var vkPrefetchJob: Job? = null
+    private var vkPrefetchTargets = emptyList<String>()
     private fun aiSecret(provider: AiProvider) = credentialStore(dataDir.resolve(
         if (provider == AiProvider.OPENAI) "openai-token.dat" else "compatible-ai-token.dat"
     ))
@@ -211,6 +235,7 @@ class PlayerModel internal constructor(
             downloaded != null -> downloaded.path
             isJioSaavnStream(source) -> serviceProxy?.let { jioSaavn.playbackUrl(source, it) } ?: source
             isVkStream(source) -> vkLocalOrDownload(source)
+            isYandexTrack(source) -> yandexBuffer.file(source)?.toString() ?: yandexMusic.playbackUrl(source)
             else -> source
         }
     }, outputProvider)
@@ -253,6 +278,17 @@ class PlayerModel internal constructor(
 
     init {
         scope.launch {
+            try {
+                runInterruptible(Dispatchers.IO) { yandexMusic.restore() }
+            } catch (e: YandexMusicException) {
+                mutableYandexRestoreError.value = e.reason
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableYandexRestoreError.value = YandexFailure.TOKEN
+            }
+        }
+        scope.launch {
             // хвосты незавершённых закачек от прошлых запусков не нужны
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -270,11 +306,9 @@ class PlayerModel internal constructor(
             engine.state.collect { audio ->
                 if (audio.source != null && audio.source == ui.current?.path) {
                     mutable.update { it.copy(audio = audio) }
-                    // при автопереходе состав «предстоящих» сменился — догружаем следующие
                     if (audio.source != lastVkSource) {
                         lastVkSource = audio.source
-                        cleanupVkLocal(audio.source)
-                        prefetchVkUpcoming()
+                        cleanupVkLocal()
                     }
                 }
             }
@@ -286,6 +320,13 @@ class PlayerModel internal constructor(
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
                         error(if (isJioSaavnStream(event.source)) tr("Не удалось воспроизвести аудио JioSaavn.")
                             else if (isVkStream(event.source)) tr("Не удалось воспроизвести трек VK.")
+                            else if (isYandexTrack(event.source)) when {
+                                yandexMusic.profile.value == null -> YandexFailure.TOKEN.label()
+                                yandexMusic.profile.value?.hasPlus == false -> YandexFailure.SUBSCRIPTION.label()
+                                else -> event.message.takeIf { message ->
+                                    YandexFailure.entries.any { it.label() == message }
+                                } ?: YandexFailure.NO_STREAM.label()
+                            }
                             else tr("Не удалось воспроизвести «{0}». {1}", ui.current?.title, event.message))
                         mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
                     }
@@ -370,7 +411,10 @@ class PlayerModel internal constructor(
         startQueue(playable, context.mapNotNull(::resolveListeningTrack), shuffle)
     }
 
-    private fun startQueue(track: Track, context: List<Track>, shuffle: Boolean, occurrence: Int? = null) {
+    private fun startQueue(
+        track: Track, context: List<Track>, shuffle: Boolean, occurrence: Int? = null, keepYandexWave: Boolean = false,
+    ) {
+        if (!keepYandexWave) resetYandexWave()
         if (ui.current?.path == track.path && context.isEmpty()) {
             togglePlayback()
             return
@@ -553,6 +597,7 @@ class PlayerModel internal constructor(
         return when {
             isJioSaavnStream(path) -> "JioSaavn"
             isVkStream(path) || path in vkPlayingMatches -> "VK Music"
+            isYandexTrack(path) -> tr("Яндекс Музыка")
             path.isNetworkAudio() -> tr("Онлайн-поток")
             else -> path
         }
@@ -561,7 +606,9 @@ class PlayerModel internal constructor(
     private fun loadFileInfo(track: Track) {
         fileInfoJob?.cancel()
         // VK-треки (прокси и локальные копии) не зондируем: метаданных в скачанном файле нет
-        if (track.path in remote || isJioSaavnStream(track.path) || isVkStream(track.path) || track.path in vkPlayingMatches) return
+        if (track.path in remote || isJioSaavnStream(track.path) || isVkStream(track.path) ||
+            track.path in vkPlayingMatches || isYandexTrack(track.path)
+        ) return
         fileInfoJob = scope.launch {
             val info = withContext(Dispatchers.IO) { runCatching { probeFileInfo(Path.of(track.path)) }.getOrNull() }
             if (ui.current?.path == track.path) mutable.update { it.copy(fileInfo = info) }
@@ -580,6 +627,11 @@ class PlayerModel internal constructor(
             it.copy(queue = queue.entries.mapNotNull { item -> known[item.track]?.let { track -> QueueEntry(item.id, track) } })
         }
         engine.setNext(queue.peek(ui.repeat, automatic = true))
+        prefetchYandexTracks()
+        prefetchVkTracks()
+        if (queue.upcoming.size <= 2 && ui.current?.path?.let(::isYandexTrack) == true) {
+            yandexWaveCursor?.let { loadYandexWave(it) }
+        }
     }
 
     private fun duration(track: Track?): Long = ui.audio.durationMs.takeIf { it > 0 } ?: track?.durationMs ?: 0
@@ -609,6 +661,10 @@ class PlayerModel internal constructor(
     }
 
     fun toggleFavorite(track: Track) = libraryAction {
+        if (isYandexTrack(track.path)) {
+            toggleYandexFavorite(track)
+            return@libraryAction
+        }
         val identity = playlistEntry(track.path)
         val aliases = serverTrackAliases(identity) + track.path
         val added = withContext(disk) { library.toggleFavorite(identity, aliases) }
@@ -713,6 +769,7 @@ class PlayerModel internal constructor(
             try {
                 when {
                     isJioSaavnStream(track.path) -> onlineArtwork?.let { jioSaavn.artwork(it, serviceProxy) }
+                    isYandexTrack(track.path) -> yandexCovers[track.path]?.let(ArtworkFetch::read)
                     // VK играет и прокси-URL, и локальную копию — обложка в обоих случаях
                     // из VK-метаданных (в скачанном файле тегов нет)
                     vkPlayingMatches[track.path]?.thumb != null -> vkPlayingMatches[track.path]?.thumb
@@ -1061,6 +1118,147 @@ class PlayerModel internal constructor(
         play(match.track, results.map(JioSaavnMatch::track), shuffle = false)
     }
 
+    internal suspend fun yandexCatalogArtwork(url: String): ByteArray? = runInterruptible(Dispatchers.IO) {
+        try {
+            ArtworkFetch.read(url)
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    internal fun rememberYandexTracks(items: List<YandexTrack>) {
+        for (item in items) {
+            item.cover?.let { yandexCovers[item.track.path] = it }
+            if (item.artists.isNotEmpty()) yandexCredits[item.track.path] = item.artists
+        }
+    }
+
+    internal fun yandexArtists(path: String): List<YandexRelease> = yandexCredits[path].orEmpty()
+
+    internal fun playYandexTrack(item: YandexTrack, context: List<YandexTrack>) {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        rememberYandexTracks(context)
+        play(item.track, context.map(YandexTrack::track))
+    }
+
+    internal fun playYandexCollection(items: List<YandexTrack>, shuffle: Boolean) {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        rememberYandexTracks(items)
+        playCollection(items.map(YandexTrack::track), shuffle)
+    }
+
+    internal fun enqueueYandexTrack(item: YandexTrack) {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        rememberYandexTracks(listOf(item))
+        enqueue(item.track)
+    }
+
+    internal fun isYandexLiked(path: String?, ids: Set<String>?): Boolean =
+        path?.let(::yandexTrackId)?.substringBefore(':') in ids.orEmpty()
+
+    internal suspend fun toggleYandexFavorite(track: Track) {
+        if (yandexLikeBusy.value) return
+        mutableYandexLikeBusy.value = true
+        try {
+            val liked = yandexMusic.toggleLiked(track)
+            notify(tr(if (liked) "Добавлено в «Мне нравится»" else "Убрано из «Мне нравится»"))
+        } catch (e: YandexMusicException) {
+            error(e.reason.label())
+        } finally {
+            mutableYandexLikeBusy.value = false
+        }
+    }
+
+    private fun prefetchYandexTracks() {
+        val targets = queue.nearbyTracks().filter(::isYandexTrack).toSet().takeIf { yandexMusic.profile.value?.hasPlus == true }.orEmpty()
+        if (targets == yandexBufferTargets) return
+        yandexBufferTargets = targets
+        yandexBufferJob?.cancel()
+        yandexBuffer.retain(targets)
+        yandexBufferJob = scope.launch {
+            for (source in targets) launch {
+                try {
+                    withTimeoutOrNull(18_000) {
+                        runInterruptible(Dispatchers.IO) { yandexBuffer.prepare(source) }
+                    }
+                } catch (_: IOException) {
+                    // The decoder can still open the remote stream when the buffer is unavailable.
+                }
+            }
+            delay(1_500)
+            yandexBuffer.prune()
+        }
+    }
+
+    internal fun startYandexWave() {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        resetYandexWave()
+        loadYandexWave(null)
+    }
+
+    internal fun playFromYandexWave(item: YandexTrack) {
+        if (yandexMusic.profile.value?.hasPlus != true) return
+        startQueue(item.track, yandexWave.value.tracks.map(YandexTrack::track), shuffle = false, keepYandexWave = true)
+    }
+
+    private fun resetYandexWave() {
+        yandexWaveJob?.cancel()
+        yandexWaveJob = null
+        yandexWaveCursor = null
+        mutableYandexWave.value = YandexWaveState()
+    }
+
+    private fun loadYandexWave(after: YandexWaveCursor?) {
+        if (yandexWave.value.loading) return
+        mutableYandexWave.value = yandexWave.value.copy(loading = true, error = null)
+        yandexWaveJob = scope.launch {
+            try {
+                val batch = yandexMusic.wave(after)
+                val previous = yandexWave.value.tracks
+                val seen = previous.mapTo(hashSetOf()) { it.track.path }
+                val next = batch.tracks.filter { seen.add(it.track.path) }
+                rememberYandexTracks(next)
+                yandexWaveCursor = batch.cursor?.takeIf { next.isNotEmpty() }
+                mutableYandexWave.value = YandexWaveState((previous + next).takeLast(100))
+                if (after == null) {
+                    next.firstOrNull()?.let(::playFromYandexWave)
+                } else {
+                    next.forEach { item ->
+                        known[item.track.path] = item.track
+                        queue.append(item.track.path)
+                    }
+                    rebuildQueue()
+                    if (ui.current?.path?.let(::isYandexTrack) == true && !ui.audio.playing &&
+                        ui.audio.positionMs > 0 && ui.audio.positionMs >= duration(ui.current)
+                    ) nextTrack(automatic = true)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: YandexMusicException) {
+                yandexWaveCursor = null
+                mutableYandexWave.value = yandexWave.value.copy(loading = false, error = e.reason)
+            }
+        }
+    }
+
+    internal suspend fun disconnectYandexMusic() {
+        runInterruptible(Dispatchers.IO) { yandexMusic.disconnect() }
+        mutableYandexRestoreError.value = null
+        resetYandexWave()
+        if (ui.current?.path?.let(::isYandexTrack) == true) {
+            stopPlayback()
+            queue.remap { it.takeUnless(::isYandexTrack) }
+            mutable.update { it.copy(current = null, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = 0, fileInfo = null) }
+            if (queue.peek() != null) nextTrack(automatic = false, preservePlayback = true)
+        } else {
+            queue.removeAll(::isYandexTrack)
+        }
+        yandexCovers.clear()
+        yandexCredits.clear()
+        rebuildQueue()
+        persistAsync()
+    }
+
     internal fun installVkBrowser(account: VkMusicAccount) {
         scope.launch { account.installBrowser() }
     }
@@ -1102,12 +1300,11 @@ class PlayerModel internal constructor(
         play(first, list.mapNotNull(::rememberVkTrack), shuffle)
     }
 
-    /** Чистка: держим текущий файл и файлы предстоящих треков очереди. */
-    private fun cleanupVkLocal(currentLocalPath: String) {
-        val currentProxy = vkLocalFiles.entries.firstOrNull { it.value.toString() == currentLocalPath }?.key
-        val keep = queue.upcoming.take(2).toSet() + setOfNotNull(currentLocalPath, currentProxy)
+    private fun cleanupVkLocal() {
+        val engineSource = engine.state.value.source
+        val keep = queue.nearbyTracks().toSet() + setOfNotNull(engineSource)
         for ((url, file) in vkLocalFiles) {
-            if (url in keep || file.toString() == currentLocalPath) continue
+            if (url in keep || file.toString() == engineSource) continue
             // A reloaded VK URL can refer to the same local track file.
             if (keep.any { vkLocalFiles[it] == file }) continue
             val lock = vkCacheLock(file)
@@ -1120,12 +1317,15 @@ class PlayerModel internal constructor(
         }
     }
 
-    /** Предзагрузка реальных следующих треков очереди — для мгновенной перемотки и перехода. */
-    private fun prefetchVkUpcoming() {
+    private fun prefetchVkTracks() {
+        val targets = queue.nearbyTracks().filter { it != queue.current && it in vkPlayingMatches }
+        if (targets == vkPrefetchTargets) return
+        vkPrefetchTargets = targets
         vkPrefetchJob?.cancel()
-        val next = queue.upcoming.take(2)
+        cleanupVkLocal()
+        if (targets.isEmpty()) return
         vkPrefetchJob = scope.launch {
-            for (path in next) {
+            for (path in targets) {
                 val track = vkPlayingMatches[path] ?: continue
                 if (vkLocalFiles[path] != null) continue
                 try {
@@ -2786,6 +2986,7 @@ class PlayerModel internal constructor(
         val lastListening = takeListening(completed = false)
         scope.cancel()
         engine.close()
+        yandexBuffer.close()
         if (jioSaavnService.isInitialized()) jioSaavn.close()
         vkProxy?.close()
         if (vkMusicAccount != null) VkWebLoginWindow.close()
@@ -2800,6 +3001,12 @@ class PlayerModel internal constructor(
 
 @Serializable
 private class NavidromeLogin(val url: String, val user: String, val password: String)
+
+internal data class YandexWaveState(
+    val tracks: List<YandexTrack> = emptyList(),
+    val loading: Boolean = false,
+    val error: YandexFailure? = null,
+)
 
 internal data class SoulseekTransfer(val match: SoulseekMatch, val received: Long?)
 internal data class JioSaavnTransfer(val match: JioSaavnMatch, val progress: Float? = null)

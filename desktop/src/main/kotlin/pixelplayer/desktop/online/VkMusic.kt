@@ -357,6 +357,8 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     /** Вход через встроенный браузер: настоящая страница vk.ru/login → куки веб-сессии. */
     internal val webLoginStatus = MutableStateFlow<String?>(null)
 
+    suspend fun yandexLogin(): String = VkWebLoginWindow.openYandex(browserDir)
+
     suspend fun webLogin(): VkQrConfirmed {
         webLoginStatus.value = null
         // Явный вход через браузер ВСЕГДА открывает окно для свежего QR — даже если

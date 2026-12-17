@@ -2,11 +2,15 @@ package pixelplayer.desktop.online
 
 import com.sun.jna.Platform
 import me.friwi.jcefmaven.CefAppBuilder
+import me.friwi.jcefmaven.CefBuildInfo
+import me.friwi.jcefmaven.EnumPlatform
 import me.friwi.jcefmaven.EnumProgress
 import me.friwi.jcefmaven.impl.step.check.CefInstallationChecker
 import org.cef.CefApp
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.browser.CefRequestContext
+import org.cef.handler.CefDisplayHandlerAdapter
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.network.CefCookieManager
 import java.awt.EventQueue
@@ -14,6 +18,8 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
 import java.nio.file.FileVisitResult
 import java.nio.file.FileVisitResult.CONTINUE
 import java.nio.file.Files
@@ -21,13 +27,52 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JFrame
 import javax.swing.Timer
 import javax.swing.WindowConstants
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pixelplayer.desktop.i18n.tr
+
+internal data class ChromiumPackage(val source: URI, val size: Long?)
+
+internal fun chromiumSources(): List<URI> {
+    val builder = CefAppBuilder()
+    val platform = EnumPlatform.getCurrentPlatform().identifier
+    val build = CefBuildInfo.fromClasspath()
+    val version = CefAppBuilder::class.java.getResourceAsStream("/jcefmaven_build_meta.json")
+        ?.bufferedReader()?.use { Json.parseToJsonElement(it.readText()).asVkObject()?.stringAt("version") }
+    return builder.mirrors.mapNotNull { template ->
+        if (version == null && "{mvn_version}" in template) return@mapNotNull null
+        URI(template.replace("{platform}", platform).replace("{tag}", build.releaseTag)
+            .replace("{mvn_version}", version.orEmpty()))
+    }
+}
+
+internal suspend fun chromiumPackage(sources: List<URI>): ChromiumPackage? = runInterruptible(Dispatchers.IO) {
+    for (source in sources) {
+        val size = try {
+            val connection = source.toURL().openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "HEAD"
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                connection.contentLengthLong.takeIf { connection.responseCode in 200..299 && it > 0 }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: IOException) {
+            null
+        }
+        if (size != null) return@runInterruptible ChromiumPackage(source, size)
+    }
+    sources.firstOrNull()?.let { ChromiumPackage(it, null) }
+}
 
 internal data class VkWebCookie(val name: String, val value: String, val domain: String)
 
@@ -117,6 +162,76 @@ internal object VkWebLoginWindow {
                 }
             }.apply { isDaemon = true }.start()
         }
+
+    suspend fun openYandex(installDir: File): String =
+        suspendCancellableCoroutine { continuation ->
+            Thread {
+                try {
+                    val app = getCefApp(installDir)
+                    EventQueue.invokeLater {
+                        if (continuation.isActive) {
+                            try {
+                                showYandexWindow(app, continuation)
+                            } catch (failure: Exception) {
+                                continuation.resumeWith(Result.failure(failure))
+                            }
+                        }
+                    }
+                } catch (failure: Exception) {
+                    continuation.resumeWith(Result.failure(failure))
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+    private fun showYandexWindow(app: CefApp, continuation: CancellableContinuation<String>) {
+        val window = JFrame(tr("Вход в Яндекс Музыку"))
+        val client = app.createClient()
+        val context = CefRequestContext.createContext(null)
+        val state = UUID.randomUUID().toString()
+        var closed = false
+
+        fun closeWindow() {
+            if (closed) return
+            closed = true
+            try {
+                client.dispose()
+            } finally {
+                context.dispose()
+                window.dispose()
+            }
+        }
+
+        fun complete(result: Result<String>) {
+            if (closed) return
+            closeWindow()
+            if (continuation.isActive) continuation.resumeWith(result)
+        }
+
+        try {
+            client.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                override fun onAddressChange(browser: CefBrowser, frame: CefFrame, url: String) {
+                    if (!frame.isMain) return
+                    val token = yandexOAuthToken(url, state) ?: return
+                    EventQueue.invokeLater { complete(Result.success(token)) }
+                }
+            })
+            val browser = client.createBrowser("$YANDEX_MUSIC_LOGIN&force_confirm=yes&state=$state", false, false, context)
+            window.contentPane.add(browser.uiComponent)
+            window.setSize(1000, 740)
+            window.setLocationRelativeTo(null)
+            window.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+            window.addWindowListener(object : WindowAdapter() {
+                override fun windowClosing(e: WindowEvent) {
+                    complete(Result.failure(IOException(tr("Вход отменён."))))
+                }
+            })
+            continuation.invokeOnCancellation { EventQueue.invokeLater { closeWindow() } }
+            window.isVisible = true
+        } catch (failure: Exception) {
+            closeWindow()
+            throw failure
+        }
+    }
 
     fun close() {
         closed = true

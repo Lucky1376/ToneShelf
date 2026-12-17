@@ -1,7 +1,6 @@
 package pixelplayer.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
 
 import androidx.compose.foundation.Image
@@ -10,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -37,9 +38,14 @@ import kotlinx.coroutines.runInterruptible
 import me.friwi.jcefmaven.EnumProgress
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
+import pixelplayer.desktop.i18n.currentLocale
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.online.VkApiException
 import pixelplayer.desktop.online.VkAudioClient
+import pixelplayer.desktop.online.VkArtist
+import pixelplayer.desktop.online.VkArtistPage
+import pixelplayer.desktop.online.VkSearchKind
+import pixelplayer.desktop.online.VkSearchPage
 import pixelplayer.desktop.online.VkBrowserInstallation
 import pixelplayer.desktop.online.VkMusicAccount
 import pixelplayer.desktop.online.VkMusicProfile
@@ -47,17 +53,20 @@ import pixelplayer.desktop.online.VkPlaylist
 import pixelplayer.desktop.online.VkTrack
 import pixelplayer.desktop.online.MAX_VK_REFRESH_SECONDS
 import pixelplayer.desktop.online.downloadId
+import pixelplayer.desktop.online.ChromiumPackage
+import pixelplayer.desktop.online.chromiumSources
+import pixelplayer.desktop.online.chromiumPackage
 import pixelplayer.desktop.online.vkAvatarUri
 import pixelplayer.desktop.online.vkImageUri
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 
 @Composable
 internal fun VkMusicSettings(
     account: VkMusicAccount,
-    installBrowser: () -> Unit,
-    removeBrowser: () -> Unit,
+    openChromium: () -> Unit,
     openMusic: () -> Unit,
 ) {
     val profile by account.profile.collectAsState()
@@ -71,7 +80,7 @@ internal fun VkMusicSettings(
         if (connected != null) {
             VkProfileRow(connected)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = openMusic) { Text("VK Music") }
+                FilledTonalButton(onClick = openMusic) { Text(tr("Открыть VK Music")) }
                 TextButton(onClick = {
                     scope.launch {
                         try {
@@ -86,21 +95,56 @@ internal fun VkMusicSettings(
                 }) { Text(tr("Отключить")) }
             }
         }
+        if (connected == null) {
+            if (installation == VkBrowserInstallation.Installed) {
+                Button(enabled = !busy, onClick = {
+                    error = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            account.webLogin()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: tr("Не удалось войти через браузер.")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(tr("Войти через браузер (QR)")) }
+                if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(tr("Входим…"))
+                }
+            } else {
+                MusicChromiumLink(openChromium)
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun MusicChromiumLink(openChromium: () -> Unit) {
+    Text(tr("Для входа нужен встроенный Chromium."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FilledTonalButton(onClick = openChromium) { Text(tr("Открыть настройки Chromium")) }
+}
+
+@Composable
+internal fun MusicChromiumSettings(account: VkMusicAccount, install: () -> Unit, remove: () -> Unit) {
+    val installation by account.browserInstallation.collectAsState()
+    SettingsCard("Chromium") {
+        Text(tr("Встроенный браузер для входа в VK Music и Яндекс Музыку."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ChromiumDownloadInfo()
         when (val browser = installation) {
-            VkBrowserInstallation.Checking -> if (connected == null) Text(tr("Проверяем Chromium…"))
+            VkBrowserInstallation.Checking -> Text(tr("Проверяем Chromium…"))
             VkBrowserInstallation.Required, VkBrowserInstallation.Failed -> {
-                if (connected == null) {
-                    if (browser == VkBrowserInstallation.Failed) {
-                        Text(tr("Не удалось установить Chromium."), color = MaterialTheme.colorScheme.error)
-                    } else {
-                        Text(tr("Для входа в VK Music установи Chromium."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(onClick = {
-                        error = null
-                        installBrowser()
-                    }) {
-                        Text(if (browser == VkBrowserInstallation.Failed) tr("Повторить установку") else tr("Установить Chromium"))
-                    }
+                if (browser == VkBrowserInstallation.Failed) {
+                    Text(tr("Не удалось установить Chromium."), color = MaterialTheme.colorScheme.error)
+                }
+                Button(onClick = install) {
+                    Text(tr(if (browser == VkBrowserInstallation.Failed) "Повторить установку" else "Установить Chromium"))
                 }
             }
             is VkBrowserInstallation.Installing -> {
@@ -112,43 +156,45 @@ internal fun VkMusicSettings(
                     else -> tr("Устанавливаем Chromium…")
                 })
                 val progressBar = Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                if (percent != null) {
-                    LinearProgressIndicator({ percent / 100f }, progressBar)
-                } else {
-                    LinearProgressIndicator(progressBar)
-                }
+                if (percent != null) LinearProgressIndicator({ percent / 100f }, progressBar)
+                else LinearProgressIndicator(progressBar)
             }
             VkBrowserInstallation.Installed -> {
-                if (connected == null) {
-                    Button(enabled = !busy, onClick = {
-                        error = null
-                        busy = true
-                        scope.launch {
-                            try {
-                                account.webLogin()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = e.message ?: tr("Не удалось войти через браузер.")
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    }) { Text(tr("Войти через браузер (QR)")) }
-                    if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(tr("Входим…"))
-                    }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-                TextButton(enabled = !busy, onClick = removeBrowser) { Text(tr("Удалить Chromium")) }
+                Text(tr("Chromium установлен"))
+                TextButton(onClick = remove) { Text(tr("Удалить Chromium")) }
             }
             VkBrowserInstallation.Removing -> Text(tr("Удаляем Chromium…"))
             VkBrowserInstallation.RemovalPending -> Text(tr("Chromium будет удалён при следующем запуске ToneShelf."))
             VkBrowserInstallation.RemovalFailed -> {
                 Text(tr("Не удалось удалить Chromium."), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = removeBrowser) { Text(tr("Повторить удаление")) }
+                TextButton(onClick = remove) { Text(tr("Повторить удаление")) }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChromiumDownloadInfo() {
+    val sources = remember { runCatching(::chromiumSources).getOrDefault(emptyList()) }
+    if (sources.isEmpty()) return
+    val uriHandler = LocalUriHandler.current
+    val download by produceState<ChromiumPackage?>(null, sources) { value = chromiumPackage(sources) }
+    val source = download?.source ?: sources.first()
+    val sourceName = when (source.host) {
+        "github.com" -> "GitHub Releases"
+        "repo.maven.apache.org" -> "Maven Central"
+        else -> source.host
+    }
+    val size = download?.size?.let { bytes ->
+        NumberFormat.getNumberInstance(currentLocale).apply { maximumFractionDigits = 1 }
+            .format(bytes / 1048576.0)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(size?.let { tr("Размер архива · {0} МиБ", it) }
+            ?: tr(if (download == null) "Уточняем размер архива…" else "Размер архива недоступен"),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { uriHandler.openUri(source.toString()) }) {
+            Text(tr("Источник · {0}", sourceName))
         }
     }
 }
@@ -182,12 +228,24 @@ private enum class VkTab(private val sourceLabel: String) {
     val label: String get() = tr(sourceLabel)
 }
 
+internal sealed interface VkDestination {
+    data class Artist(val artist: VkArtist) : VkDestination
+    data class Release(val release: VkPlaylist) : VkDestination
+}
+
 @Composable
-internal fun VkMusicPage(account: VkMusicAccount, model: PlayerModel, state: PlayerState, openSettings: () -> Unit) {
+internal fun VkMusicPage(
+    account: VkMusicAccount,
+    model: PlayerModel,
+    state: PlayerState,
+    destination: VkDestination?,
+    openDestination: (VkDestination) -> Unit,
+    back: () -> Unit,
+    openSettings: () -> Unit,
+) {
     LaunchedEffect(model) { model.refreshVkDownloads() }
     val profile by account.profile.collectAsState()
     var tab by rememberSaveable { mutableStateOf(VkTab.Music.name) }
-    var playlistKey by rememberSaveable { mutableStateOf<String?>(null) }
     val client = account.catalogClient
     var playlists by remember(client) { mutableStateOf(client.cachedPlaylists()) }
     val paneState = rememberSaveableStateHolder()
@@ -198,32 +256,38 @@ internal fun VkMusicPage(account: VkMusicAccount, model: PlayerModel, state: Pla
             FilledTonalButton(onClick = openSettings) { Text(tr("Настройки")) }
             return@Column
         }
+        when (destination) {
+            is VkDestination.Artist -> {
+                VkArtistDetail(destination.artist, client, model, state, back, openDestination)
+                return@Column
+            }
+            is VkDestination.Release -> {
+                VkPlaylistDetail(destination.release, client, model, state, back, openDestination)
+                return@Column
+            }
+            null -> Unit
+        }
         VkProfileRow(checkNotNull(profile))
-        val selected = playlistKey?.let { key -> playlists?.firstOrNull { it.key == key } }
-        AnimatedVisibility(selected == null, enter = routeEnter(motion), exit = routeExit(motion)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                VkTab.entries.forEach { option ->
-                    Pill(option.label, tab == option.name, compact = true) { tab = option.name }
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            VkTab.entries.forEach { option ->
+                Pill(option.label, tab == option.name, compact = true) { tab = option.name }
             }
         }
         AnimatedContent(
-            targetState = tab to selected,
+            targetState = tab,
             modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
             transitionSpec = { (routeEnter(motion) togetherWith routeExit(motion)).using(null) },
-            contentKey = { (name, playlist) -> playlist?.let { "playlist:${it.key}" } ?: name },
             label = "VK Music section",
-        ) { (section, playlist) ->
-            when {
-                playlist != null -> VkPlaylistDetail(playlist, client, model, state) { playlistKey = null }
-                else -> paneState.SaveableStateProvider(section) {
-                    when (section) {
-                        VkTab.Music.name -> VkLibraryTab(client, model, state)
-                        VkTab.Playlists.name -> Box(Modifier.fillMaxSize()) {
-                            VkPlaylistsTab(client, state.vkRefreshSeconds, playlists, { playlists = it }) { playlistKey = it }
+        ) { section ->
+            paneState.SaveableStateProvider(section) {
+                when (section) {
+                    VkTab.Music.name -> VkLibraryTab(client, model, state)
+                    VkTab.Playlists.name -> Box(Modifier.fillMaxSize()) {
+                        VkPlaylistsTab(client, state.vkRefreshSeconds, playlists, { playlists = it }) {
+                            openDestination(VkDestination.Release(it))
                         }
-                        VkTab.Search.name -> VkSearchTab(client, model, state)
                     }
+                    VkTab.Search.name -> VkSearchTab(client, model, state, openDestination)
                 }
             }
         }
@@ -317,7 +381,7 @@ private fun VkPlaylistsTab(
     refreshSeconds: Int,
     playlists: List<VkPlaylist>?,
     setPlaylists: (List<VkPlaylist>?) -> Unit,
-    open: (String) -> Unit,
+    open: (VkPlaylist) -> Unit,
 ) {
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -383,7 +447,7 @@ private fun VkPlaylistsTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(loaded, key = { it.key }) { playlist ->
-                    VkPlaylistCard(playlist) { open(playlist.key) }
+                    VkPlaylistCard(playlist) { open(playlist) }
                 }
                 if (loadingMore) item("vk:loading") { VkStatusRow(tr("Загружаем ещё…")) }
                 error?.let { message ->
@@ -400,20 +464,15 @@ private fun VkPlaylistsTab(
 
 @Composable
 private fun VkPlaylistCard(playlist: VkPlaylist, open: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = open), shape = SoftCorner,
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column {
-            VkCover(playlist.cover, Modifier.fillMaxWidth())
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(playlist.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(
-                    tr("Треков · {0}", playlist.count),
-                    playlist.plays.takeIf { it > 0 }?.let { tr("Прослушиваний · {0}", it) },
-                ).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    BrowseTile(
+        title = playlist.title,
+        subtitle = listOfNotNull(
+            playlist.author.takeIf(String::isNotBlank),
+            playlist.edition.takeIf(String::isNotBlank),
+            playlist.count.takeIf { it > 0 }?.let { tr("Треков · {0}", it) },
+        ).joinToString(" · "),
+        open = open,
+    ) { VkCover(playlist.cover, it) }
 }
 
 @Composable
@@ -423,6 +482,7 @@ private fun VkPlaylistDetail(
     model: PlayerModel,
     state: PlayerState,
     back: () -> Unit,
+    open: (VkDestination) -> Unit,
 ) {
     var tracks by remember(client, playlist.key) { mutableStateOf(client.cachedPlaylist(playlist)) }
     var error by remember(playlist.key) { mutableStateOf<String?>(null) }
@@ -446,9 +506,21 @@ private fun VkPlaylistDetail(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(playlist.title, style = MaterialTheme.typography.headlineSmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(tr("Треков · {0}", playlist.count), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val loaded = tracks
+                val count = loaded?.size?.takeIf { it > 0 } ?: playlist.count.takeIf { it > 0 }
+                if (playlist.officialAlbum && playlist.author.isNotBlank()) {
+                    val soloArtist = loaded.orEmpty().flatMap(VkTrack::credits)
+                        .filter { it.name.equals(playlist.author, ignoreCase = true) }.distinctBy(VkArtist::key)
+                        .singleOrNull() ?: playlist.artists.singleOrNull() ?: VkArtist(playlist.author)
+                    TextButton(onClick = { open(VkDestination.Artist(soloArtist)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text(playlist.author) }
+                }
+                Text(listOfNotNull(
+                    playlist.author.takeIf { it.isNotBlank() && !playlist.officialAlbum },
+                    playlist.edition.takeIf(String::isNotBlank),
+                    count?.let { tr("Треков · {0}", it) },
+                ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(enabled = !loaded.isNullOrEmpty(),
                         onClick = { if (!loaded.isNullOrEmpty()) model.playVk(loaded.first(), loaded) }) {
@@ -463,8 +535,8 @@ private fun VkPlaylistDetail(
         }
         when {
             error != null && tracks.isNullOrEmpty() -> VkStatusRow(error!!, retryable = true) { retry++ }
-            tracks == null -> VkStatusRow(tr("Загружаем треки плейлиста…"))
-            tracks!!.isEmpty() -> VkStatusRow(tr("В плейлисте нет треков"))
+            tracks == null -> VkStatusRow(tr(if (playlist.officialAlbum) "Загружаем треки альбома…" else "Загружаем треки плейлиста…"))
+            tracks!!.isEmpty() -> VkStatusRow(tr(if (playlist.officialAlbum) "В альбоме нет треков" else "В плейлисте нет треков"))
             else -> LazyColumn(Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(tracks!!, key = { _, track -> "vk:${track.key}" }) { index, track ->
@@ -479,30 +551,17 @@ private fun VkPlaylistDetail(
 // ---------------------------------- search ----------------------------------
 
 @Composable
-private fun VkSearchTab(client: VkAudioClient, model: PlayerModel, state: PlayerState) {
+private fun VkSearchTab(
+    client: VkAudioClient,
+    model: PlayerModel,
+    state: PlayerState,
+    open: (VkDestination) -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var ownMode by rememberSaveable { mutableStateOf(false) }
-    var retry by remember { mutableIntStateOf(0) }
-    var cursor by remember { mutableStateOf<String?>(null) }
-    var loadingMore by remember { mutableStateOf(false) }
+    var kind by rememberSaveable { mutableStateOf(VkSearchKind.Tracks.name) }
     val searchQuery = query.trim().take(512).takeIf { it.length >= 2 }
-    var results by remember(searchQuery, ownMode, retry) { mutableStateOf<List<VkTrack>?>(null) }
-    var error by remember(searchQuery, ownMode, retry) { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(searchQuery, ownMode, retry) {
-        if (searchQuery == null) return@LaunchedEffect
-        delay(400)
-        try {
-            val page = client.search(searchQuery, ownMode)
-            results = page.items
-            cursor = page.cursor
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = vkErrorMessage(e)
-        }
-    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
@@ -515,41 +574,227 @@ private fun VkSearchTab(client: VkAudioClient, model: PlayerModel, state: Player
             Pill(tr("Вся VK"), !ownMode, compact = true) { ownMode = false }
             Pill(tr("Моя медиатека"), ownMode, compact = true) { ownMode = true }
         }
-        val loaded = results
-        when {
-            searchQuery == null -> if (query.isBlank()) VkStatusRow(tr("Введи запрос, чтобы искать в VK"))
-            error != null -> VkStatusRow(error!!, retryable = true) { retry++ }
-            loaded == null -> VkStatusRow(tr("Ищем в VK…"))
-            loaded.isEmpty() -> VkStatusRow(tr("В VK совпадений нет"))
-            else -> LazyColumn(Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(loaded, key = { _, track -> "vksearch:${track.key}" }) { index, track ->
-                    VkTrackRow(track, index + 1, loaded, state, model)
-                }
-                item("vksearch:more") {
-                    if (loadingMore) VkStatusRow(tr("Загружаем ещё…"))
-                    else if (cursor != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextButton(enabled = !loadingMore, onClick = {
-                            val pageCursor = cursor ?: return@TextButton
-                            val alreadyLoaded = results.orEmpty()
-                            loadingMore = true
-                            scope.launch {
-                                try {
-                                    val page = client.search(searchQuery, ownMode, pageCursor)
-                                    results = alreadyLoaded + page.items.filter { fresh ->
-                                        alreadyLoaded.none { it.key == fresh.key }
-                                    }
-                                    cursor = page.cursor
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    error = vkErrorMessage(e)
-                                } finally {
-                                    loadingMore = false
-                                }
-                            }
-                        }) { Text(tr("Показать ещё")) }
+        if (!ownMode) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VkSearchKind.entries.forEach { option ->
+                    val label = when (option) {
+                        VkSearchKind.Tracks -> tr("Треки")
+                        VkSearchKind.Albums -> tr("Альбомы")
+                        VkSearchKind.Artists -> tr("Артисты")
+                        VkSearchKind.Playlists -> tr("Плейлисты")
                     }
+                    Pill(label, kind == option.name, compact = true) { kind = option.name }
+                }
+            }
+        }
+        if (searchQuery == null) {
+            VkStatusRow(tr("Введи запрос, чтобы искать в VK"))
+        } else {
+            key(searchQuery, ownMode) {
+                VkSearchResults(client, model, state, searchQuery, ownMode,
+                    if (ownMode) VkSearchKind.Tracks else VkSearchKind.valueOf(kind), open)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VkSearchResults(
+    client: VkAudioClient,
+    model: PlayerModel,
+    state: PlayerState,
+    query: String,
+    ownMode: Boolean,
+    kind: VkSearchKind,
+    open: (VkDestination) -> Unit,
+) {
+    var overview by remember(client) { mutableStateOf(client.cachedSearch(query, ownMode)) }
+    var error by remember(client) { mutableStateOf<String?>(null) }
+    var retry by remember(client) { mutableIntStateOf(0) }
+    LaunchedEffect(client, retry) {
+        if (overview == null) delay(350)
+        error = null
+        try {
+            overview = client.searchOverview(query, ownMode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = vkErrorMessage(e)
+        }
+    }
+    val loaded = overview
+    when {
+        loaded != null -> {
+            val resultState = rememberSaveableStateHolder()
+            resultState.SaveableStateProvider(kind.name) {
+                VkSearchCategory(client, model, state, ownMode, kind, loaded, open)
+            }
+        }
+        error != null -> VkStatusRow(error!!, retryable = true) { retry++ }
+        else -> VkStatusRow(tr("Ищем в VK…"))
+    }
+}
+
+@Composable
+private fun VkSearchCategory(
+    client: VkAudioClient,
+    model: PlayerModel,
+    state: PlayerState,
+    ownMode: Boolean,
+    kind: VkSearchKind,
+    overview: VkSearchPage,
+    open: (VkDestination) -> Unit,
+) {
+    var loadedCursors by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val pages = loadedCursors.mapNotNull { client.cachedSearchContinuation(ownMode, it) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val block = overview.blocks[kind].takeUnless { ownMode || pages.isNotEmpty() }
+    val cursor = if (pages.isNotEmpty()) pages.last().cursor else overview.cursor.takeIf { kind == VkSearchKind.Tracks }
+    val allPages = listOf(overview) + pages
+    val nextRequest = (block?.let { "$it|0" } ?: cursor)?.takeUnless { it in loadedCursors && pages.size == loadedCursors.size }
+    val hasMore = nextRequest != null
+    val loadMore: () -> Unit = {
+        if (!loading && nextRequest != null) {
+            loading = true
+            error = null
+            scope.launch {
+                try {
+                    client.searchContinuation(ownMode, nextRequest)
+                    loadedCursors = (loadedCursors + nextRequest).distinct()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = vkErrorMessage(e)
+                } finally {
+                    loading = false
+                }
+            }
+        }
+    }
+    val footer: @Composable () -> Unit = {
+        when {
+            error != null -> VkStatusRow(error!!, retryable = true, retry = loadMore)
+            loading -> VkStatusRow(tr("Загружаем ещё…"))
+            hasMore -> TextButton(onClick = loadMore) { Text(tr("Показать ещё")) }
+        }
+    }
+    when (kind) {
+        VkSearchKind.Tracks -> {
+            val tracks = allPages.flatMap(VkSearchPage::items).distinctBy(VkTrack::key)
+            if (tracks.isEmpty() && !hasMore) VkStatusRow(tr("В VK совпадений нет"))
+            else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
+                    VkTrackRow(track, index + 1, tracks, state, model)
+                }
+                item("more") { footer() }
+            }
+        }
+        VkSearchKind.Artists -> {
+            val artists = allPages.flatMap(VkSearchPage::artists).distinctBy(VkArtist::key)
+            if (artists.isEmpty()) VkStatusRow(tr("В VK совпадений нет"))
+            else LazyVerticalGrid(GridCells.Adaptive(144.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(artists, key = VkArtist::key) { artist ->
+                    BrowseTile(artist.name, tr("Артист"), open = { open(VkDestination.Artist(artist)) }) {
+                        VkCover(artist.cover, it, artist = true)
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) { footer() }
+            }
+        }
+        VkSearchKind.Albums, VkSearchKind.Playlists -> {
+            val albums = kind == VkSearchKind.Albums
+            val releases = allPages.flatMap(VkSearchPage::releases)
+                .filter { it.officialAlbum == albums }.distinctBy(VkPlaylist::key)
+            if (releases.isEmpty() && !hasMore) VkStatusRow(tr("В VK совпадений нет"))
+            else LazyVerticalGrid(GridCells.Adaptive(154.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(releases, key = VkPlaylist::key) { release ->
+                    VkPlaylistCard(release) { open(VkDestination.Release(release)) }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) { footer() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VkArtistDetail(
+    artist: VkArtist,
+    client: VkAudioClient,
+    model: PlayerModel,
+    state: PlayerState,
+    back: () -> Unit,
+    open: (VkDestination) -> Unit,
+) {
+    var result by remember(client, artist) { mutableStateOf(client.cachedArtistPage(artist)) }
+    var loading by remember(client, artist) { mutableStateOf(true) }
+    var error by remember(client, artist) { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(client, artist, retry) {
+        error = null
+        loading = true
+        try {
+            result = client.artistPage(artist, state.vkRefreshSeconds) { preview ->
+                if (result == null) result = preview
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = vkErrorMessage(e)
+        } finally {
+            loading = false
+        }
+    }
+
+    val loaded = result
+    LazyVerticalGrid(GridCells.Adaptive(154.dp), Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Pill(tr("Назад"), selected = false, icon = Glyph.Back, onClick = back)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    VkCover(loaded?.artist?.cover ?: artist.cover, Modifier.size(110.dp), artist = true)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(artist.name, style = MaterialTheme.typography.headlineMedium)
+                        val tracks = loaded?.tracks.orEmpty()
+                        if (tracks.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { model.playVk(tracks.first(), tracks) }) { Text(tr("Играть")) }
+                            OutlinedIconButton(onClick = { model.playVk(tracks.random(), tracks, shuffle = true) }) {
+                                PixelIcon(Glyph.Shuffle, tr("Перемешать"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        error?.let { message ->
+            item(span = { GridItemSpan(maxLineSpan) }) { VkStatusRow(message, retryable = true) { retry++ } }
+        }
+        if (loaded != null) {
+            if (!loading && error == null && loaded.albums.isEmpty() && loaded.tracks.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { VkStatusRow(tr("В VK совпадений нет")) }
+            }
+            if (loaded.albums.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(tr("Альбомы"), style = MaterialTheme.typography.titleLarge)
+                }
+                items(loaded.albums, key = { "album:${it.key}" }) { release ->
+                    VkPlaylistCard(release) { open(VkDestination.Release(release)) }
+                }
+            }
+            if (loaded.tracks.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(tr("Треки"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
+                }
+                items(loaded.tracks.size, key = { "track:${loaded.tracks[it].key}" },
+                    span = { GridItemSpan(maxLineSpan) }) { index ->
+                    VkTrackRow(loaded.tracks[index], index + 1, loaded.tracks, state, model)
                 }
             }
         }
@@ -640,12 +885,18 @@ private fun VkTrackDownloadButton(track: VkTrack, state: PlayerState, model: Pla
     }
 }
 
+private val vkArtistCovers = object : LinkedHashMap<String, CoverData>(32, .75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverData>?): Boolean = size > 32
+}
+
 @Composable
-private fun VkCover(url: String, modifier: Modifier) {
-    val cover by produceState<CoverData?>(null, url) {
-        value = null
+private fun VkCover(url: String, modifier: Modifier, artist: Boolean = false) {
+    val cached = if (artist) vkArtistCovers[url] else null
+    val cover by produceState<CoverData?>(cached, url, artist) {
+        value = if (artist) vkArtistCovers[url] else null
+        if (value != null) return@produceState
         val uri = vkImageUri(url) ?: return@produceState
-        value = runInterruptible(Dispatchers.IO) {
+        val loaded = runInterruptible(Dispatchers.IO) {
             runCatching {
                 val connection = uri.toURL().openConnection() as HttpURLConnection
                 try {
@@ -660,8 +911,11 @@ private fun VkCover(url: String, modifier: Modifier) {
                 }
             }.getOrNull()
         }
+        if (artist && loaded != null) vkArtistCovers[url] = loaded
+        value = loaded
     }
-    Cover(cover, modifier.aspectRatio(1f))
+    if (artist) ArtistPicture(cover, modifier.aspectRatio(1f))
+    else Cover(cover, modifier.aspectRatio(1f))
 }
 
 @Composable

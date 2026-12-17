@@ -1018,3 +1018,58 @@ VK не вернул ID пользователя.	VK did not return the user ID.
 Использовать сегодня	Use for today	应用到今天
 Не удалось сохранить плейлист.	Could not save the playlist.	无法保存歌单。
 Параметры запроса	Request parameters	请求参数
+Яндекс Музыка	Yandex Music	Yandex 音乐
+Вход в Яндекс Музыку	Sign in to Yandex Music	登录 Yandex 音乐
+Войти через браузер	Sign in with browser	通过浏览器登录
+Войди в Яндекс Музыку заново.	Sign in to Yandex Music again.	请重新登录 Yandex 音乐。
+Для воспроизведения нужен активный Яндекс Плюс.	Playback requires an active Yandex Plus subscription.	播放需要有效的 Yandex Plus 订阅。
+Полная версия трека недоступна в Яндекс Музыке.	The full track is unavailable on Yandex Music.	Yandex 音乐无法播放此曲目的完整版。
+Не удалось связаться с Яндекс Музыкой. Попробуй ещё раз.	Could not reach Yandex Music. Try again.	无法连接 Yandex 音乐，请重试。
+Открыть Яндекс Музыку	Open Yandex Music	打开 Yandex 音乐
+Не удалось отключить Яндекс Музыку.	Could not disconnect Yandex Music.	无法断开与 Yandex 音乐的连接。
+Не удалось войти в Яндекс Музыку.	Could not sign in to Yandex Music.	无法登录 Yandex 音乐。
+Мне нравится	Liked tracks	喜欢的曲目
+Моя волна	My Wave	我的电台
+Запустить Мою волну	Start My Wave	启动我的电台
+Поиск в Яндекс Музыке	Search Yandex Music	搜索 Yandex 音乐
+Убрать из «Мне нравится»	Remove from liked tracks	从喜欢的曲目中移除
+Добавить в «Мне нравится»	Add to liked tracks	添加到喜欢的曲目
+Добавлено в «Мне нравится»	Added to liked tracks	已添加到喜欢的曲目
+Вход отменён.	Sign-in canceled.	登录已取消。
+Артисты	Artists	艺人
+Создать	Create	创建
+В Яндекс Музыке пока нет понравившихся треков.	You haven't liked any tracks in Yandex Music yet.	你还没有在 Yandex 音乐收藏曲目。
+Найти треки	Find tracks	查找曲目
+Убрано из «Мне нравится»	Removed from liked tracks	已从喜欢的曲目中移除
+Обзор	Overview	概览
+Дискография	Discography	唱片目录
+Похожие артисты	Similar artists	相似艺人
+Об исполнителе	About the artist	艺人简介
+Свежие релизы	Latest releases	最新发行
+Популярные треки	Popular tracks	热门曲目
+На других релизах	Appears on	参与的发行
+Слушателей за месяц: {0}	Monthly listeners: {0}	月度听众：{0}
+Синглы	Singles	单曲
+Мини-альбомы	EPs	迷你专辑
+Сборники	Compilations	合辑
+Ссылки	Links	链接
+Видео	Videos	视频
+Вся дискография	Full discography	完整唱片目录
+Интеграция с музыкальными сервисами	Music service integration	音乐服务集成
+VK Music, Яндекс Музыка и Chromium	VK Music, Yandex Music and Chromium	VK 音乐、Yandex 音乐和 Chromium
+Встроенный браузер для входа в VK Music и Яндекс Музыку.	Built-in browser for signing in to VK Music and Yandex Music.	用于登录 VK 音乐和 Yandex 音乐的内置浏览器。
+Для входа нужен встроенный Chromium.	Sign-in requires the built-in Chromium browser.	登录需要内置 Chromium 浏览器。
+Открыть настройки Chromium	Open Chromium settings	打开 Chromium 设置
+Chromium установлен	Chromium is installed	Chromium 已安装
+Музыкальные сервисы	Music services	音乐服务
+Вся VK	All of VK	全站 VK
+Загружаем треки альбома…	Loading album tracks…	正在加载专辑曲目…
+В альбоме нет треков	No tracks in this album	此专辑没有曲目
+Артист	Artist	艺人
+Открыть VK Music	Open VK Music	打开 VK 音乐
+Размер архива · {0} МиБ	Archive size · {0} MiB	压缩包大小 · {0} MiB
+Уточняем размер архива…	Checking archive size…	正在查询压缩包大小…
+Размер архива недоступен	Archive size unavailable	无法获取压缩包大小
+Источник · {0}	Source · {0}	来源 · {0}
+Собираем очередь…	Preparing the queue…	正在准备播放队列…
+Нет доступных треков для воспроизведения.	No tracks available to play.	没有可播放的曲目。

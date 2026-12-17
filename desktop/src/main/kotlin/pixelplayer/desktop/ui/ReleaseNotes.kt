@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import java.net.URI
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableRow
 import org.commonmark.ext.gfm.tables.TablesExtension
@@ -53,14 +54,19 @@ internal fun ReleaseNotes(markdown: String, page: URI) {
     val colors = MaterialTheme.colorScheme
     val link = SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)
     val code = SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceContainerHighest)
-    val text = remember(markdown, page, link, code) { formatReleaseNotes(markdown, page, link, code) }
-    if (text.isBlank()) return
+    val document = remember(markdown) { releaseNotesParser.parse(normalizeReleaseHtml(markdown).trim()) }
+    val text = remember(document, page, link, code) { formatReleaseNodes(document, page, link, code) }
+    val blocks = remember(document, page) {
+        document.children().filterNot { it is LinkReferenceDefinition || it is HtmlBlock }.toList()
+    }
+    val rich = remember(blocks, page) { blocks.any { it is TableBlock || releaseImages(it, page).isNotEmpty() } }
+    if (text.isBlank() && !rich) return
 
     val motion = LocalPixelMotion.current
     var expanded by remember(markdown, page) { mutableStateOf(false) }
     var canExpand by remember(markdown, page) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("Что нового"), style = MaterialTheme.typography.titleSmall)
+        Text(tr("Что нового"), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
         SelectionContainer {
             AnimatedContent(
                 targetState = expanded,
@@ -75,16 +81,21 @@ internal fun ReleaseNotes(markdown: String, page: URI) {
                 },
                 label = "Release notes",
             ) { full ->
-                Text(
-                    text,
-                    maxLines = if (full) Int.MAX_VALUE else 4,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    onTextLayout = { if (!full) canExpand = it.hasVisualOverflow },
-                )
+                if (rich) {
+                    RenderReleaseBlocks(blocks, page, link, code, full)
+                } else {
+                    Text(
+                        text,
+                        maxLines = if (full) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                        onTextLayout = { if (!full) canExpand = it.hasVisualOverflow },
+                    )
+                }
             }
         }
-        if (canExpand || expanded) {
+        if (rich || canExpand || expanded) {
             TextButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) tr("Скрыть описание") else tr("Показать полностью"))
             }
@@ -98,10 +109,41 @@ internal fun formatReleaseNotes(
     link: SpanStyle = SpanStyle(textDecoration = TextDecoration.Underline),
     code: SpanStyle = SpanStyle(fontFamily = FontFamily.Monospace),
 ): AnnotatedString {
-    val document = releaseNotesParser.parse(markdown.trim())
-    return AnnotatedString.Builder().apply {
-        appendBlocks(document, page, link, code)
-    }.toAnnotatedString()
+    val document = releaseNotesParser.parse(normalizeReleaseHtml(markdown).trim())
+    return formatReleaseNodes(document, page, link, code)
+}
+
+private fun formatReleaseNodes(document: Node, page: URI, link: SpanStyle, code: SpanStyle): AnnotatedString =
+    AnnotatedString.Builder().apply { appendBlocks(document, page, link, code) }.toAnnotatedString()
+
+@Composable
+private fun RenderReleaseBlocks(blocks: List<Node>, page: URI, link: SpanStyle, code: SpanStyle, full: Boolean) {
+    val previewEnd = blocks.indexOfFirst { it is TableBlock }.takeIf { it >= 0 }?.plus(1) ?: 3
+    val visible = if (full) blocks else blocks.take(previewEnd)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        visible.forEach { block ->
+            when (block) {
+                is TableBlock -> {
+                    val rows = remember(block) {
+                        block.children().flatMap { it.children() }.filterIsInstance<TableRow>()
+                            .map { it.children().toList() }.toList()
+                    }
+                    ReleaseTable(if (full) rows else rows.take(2), page, link, code)
+                }
+                else -> {
+                    val images = remember(block, page) { releaseImages(block, page) }
+                    if (images.isNotEmpty()) ReleaseImages(images)
+                    else {
+                        val content = remember(block, page, link, code) {
+                            AnnotatedString.Builder().apply { appendNode(block, page, link, code) }.toAnnotatedString()
+                        }
+                        if (content.isNotBlank()) Text(content, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun AnnotatedString.Builder.appendBlocks(parent: Node, page: URI, link: SpanStyle, code: SpanStyle) {
@@ -112,7 +154,7 @@ private fun AnnotatedString.Builder.appendBlocks(parent: Node, page: URI, link: 
     }
 }
 
-private fun AnnotatedString.Builder.appendNode(node: Node, page: URI, link: SpanStyle, code: SpanStyle) {
+internal fun AnnotatedString.Builder.appendNode(node: Node, page: URI, link: SpanStyle, code: SpanStyle) {
     fun AnnotatedString.Builder.inline() = node.children().forEach { appendNode(it, page, link, code) }
     when (node) {
         is MarkdownText -> append(node.literal)
@@ -126,8 +168,8 @@ private fun AnnotatedString.Builder.appendNode(node: Node, page: URI, link: Span
         is FencedCodeBlock -> withStyle(code) { append(node.literal.trimEnd()) }
         is IndentedCodeBlock -> withStyle(code) { append(node.literal.trimEnd()) }
         is Link -> {
-            val url = runCatching { page.resolve(node.destination) }.getOrNull()
-            if (url?.scheme.equals("https", true) || url?.scheme.equals("http", true)) {
+            val url = releaseUrl(page, node.destination)
+            if (url != null) {
                 withLink(LinkAnnotation.Url(url.toString(), TextLinkStyles(style = link))) { inline() }
             } else inline()
         }
@@ -156,4 +198,4 @@ private fun AnnotatedString.Builder.appendNode(node: Node, page: URI, link: Span
     }
 }
 
-private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
+internal fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }

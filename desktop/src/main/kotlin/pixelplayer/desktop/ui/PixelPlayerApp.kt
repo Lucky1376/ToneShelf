@@ -1,13 +1,18 @@
-﻿package pixelplayer.desktop.ui
+package pixelplayer.desktop.ui
 
 import androidx.compose.animation.*
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.currentLocale
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -30,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.sun.jna.Platform
 import java.awt.Frame
@@ -50,13 +56,17 @@ import pixelplayer.desktop.update.UpdateController
 import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.online.VkMusicAccount
+import pixelplayer.desktop.online.YandexRelease
+import pixelplayer.desktop.online.isYandexTrack
 import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
-    Stats("Статистика", Glyph.Stats), VkMusic("VK Music", Glyph.Music), Settings("Настройки", Glyph.Settings);
+    Stats("Статистика", Glyph.Stats), VkMusic("VK Music", Glyph.VkMusic), YandexMusic("Яндекс Музыка", Glyph.YandexMusic),
+    Settings("Настройки", Glyph.Settings);
 
     val label: String get() = tr(sourceLabel)
+    val isMusicService: Boolean get() = this == VkMusic || this == YandexMusic
 }
 internal enum class Stage { Now, Lyrics, Queue }
 
@@ -65,6 +75,8 @@ private data class PageEntry(
     val key: String = page.name,
     val library: LibraryDestination = LibraryDestination.Section(),
     val returnToPlayer: Boolean = false,
+    val yandexRelease: YandexRelease? = null,
+    val vkDestination: VkDestination? = null,
 )
 
 @Composable
@@ -86,6 +98,7 @@ internal fun PixelPlayerApp(
     val state by model.displayState.collectAsState(model.state.value)
     val vkMusic = remember(profileDirectory) { VkMusicAccount(profileDirectory) }
     val vkProfile by vkMusic.profile.collectAsState()
+    val yandexProfile by model.yandexMusic.profile.collectAsState()
     SideEffect { model.attachVkMusic(vkMusic) }
     LaunchedEffect(vkMusic) { vkMusic.checkBrowserInstallation() }
     // тихое восстановление VK-сессии по сохранённым кукам (без окна и QR) —
@@ -100,6 +113,8 @@ internal fun PixelPlayerApp(
     val updateNotice by updates.notice.collectAsState()
     var backStack by remember { mutableStateOf(listOf(PageEntry(Page.Home))) }
     var forwardStack by remember { mutableStateOf<List<PageEntry>>(emptyList()) }
+    var lastMusicService by remember { mutableStateOf<Page?>(null) }
+    val connectedMusic = listOfNotNull(Page.VkMusic.takeIf { vkProfile != null }, Page.YandexMusic.takeIf { yandexProfile != null })
     val page = backStack.last()
     var preparing by remember { mutableStateOf(Platform.isWindows() && !motionEnabled) }
     LaunchedEffect(Unit) {
@@ -139,14 +154,30 @@ internal fun PixelPlayerApp(
         backStack = retained
     }
     fun selectPage(destination: Page) {
+        val active = backStack.last()
+        if (destination.isMusicService) lastMusicService = destination
         if (destination == Page.Settings) {
             settingsStart = null
             settingsReset++
         }
-        val sameTopLevel = page.page == destination && (destination != Page.Library ||
-            page.library is LibraryDestination.Section)
+        val sameTopLevel = active.page == destination && active.yandexRelease == null && active.vkDestination == null &&
+            (destination != Page.Library || active.library is LibraryDestination.Section)
         if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
         playerOnly = false
+    }
+    fun openMusicServices() {
+        val destination = lastMusicService?.takeIf { it in connectedMusic } ?: connectedMusic.firstOrNull() ?: return
+        selectPage(destination)
+    }
+    fun leaveMusicServices() {
+        val active = backStack.last()
+        if (!active.page.isMusicService) return
+        lastMusicService = active.page
+        val boundary = backStack.indexOfLast { !it.page.isMusicService } + 1
+        val serviceEntries = backStack.drop(boundary)
+        forwardStack = forwardStack + serviceEntries.asReversed()
+        backStack = backStack.take(boundary).ifEmpty { listOf(PageEntry(Page.Home)) }
+        playerOnly = serviceEntries.firstOrNull()?.returnToPlayer == true
     }
     fun openLibrary(destination: LibraryDestination) {
         if (page.page == Page.Library && page.library == destination) {
@@ -155,6 +186,24 @@ internal fun PixelPlayerApp(
         }
         push(PageEntry(Page.Library, "library-" + nextRoute++, destination, playerOnly))
         playerOnly = false
+    }
+    fun openVkDestination(destination: VkDestination) {
+        lastMusicService = Page.VkMusic
+        if (backStack.last().vkDestination != destination) {
+            push(PageEntry(Page.VkMusic, "vk-catalog-" + nextRoute++, returnToPlayer = playerOnly,
+                vkDestination = destination))
+        }
+        playerOnly = false
+        if (fullscreen) onExitFullscreen()
+    }
+    fun openYandexArtist(artist: YandexRelease) {
+        lastMusicService = Page.YandexMusic
+        if (backStack.last().yandexRelease?.id != artist.id) {
+            push(PageEntry(Page.YandexMusic, "yandex-artist-" + nextRoute++, returnToPlayer = playerOnly,
+                yandexRelease = artist))
+        }
+        playerOnly = false
+        if (fullscreen) onExitFullscreen()
     }
     fun back() {
         if (fullscreen) {
@@ -173,6 +222,12 @@ internal fun PixelPlayerApp(
         backStack = backStack + next
         playerOnly = false
     }
+    LaunchedEffect(connectedMusic) {
+        val removed = (backStack + forwardStack).filter { it.page.isMusicService && it.page !in connectedMusic }
+        removed.forEach { pageState.removeState(it.key) }
+        backStack = backStack.filterNot { it in removed }.ifEmpty { listOf(PageEntry(Page.Home)) }
+        forwardStack = forwardStack.filterNot { it in removed }
+    }
     val navigateBack by rememberUpdatedState(::back)
     val navigateForward by rememberUpdatedState(::forward)
     LaunchedEffect(navigationEvents) {
@@ -181,11 +236,30 @@ internal fun PixelPlayerApp(
     val grouping = model.libraryGroups
     val current = state.current
     val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
-    val currentArtists = remember(current, grouping) {
-        current?.artistCredits().orEmpty().mapNotNull { name ->
-            val key = name.lowercase(Locale.ROOT)
-            grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
+    val yandexArtistLinks = current?.path?.takeIf(::isYandexTrack)?.let(model::yandexArtists)
+    val vkTrack = current?.let { model.vkTrack(it.path) }
+    val vkArtistLinks = vkTrack?.artists
+    val currentArtists = remember(current, grouping, yandexArtistLinks, vkArtistLinks) {
+        when {
+            vkArtistLinks != null -> vkArtistLinks.map { ArtistOption(it.name, it.key) }
+            yandexArtistLinks != null -> yandexArtistLinks.map { ArtistOption(it.title, it.id.toString()) }
+            else -> current?.artistCredits().orEmpty().mapNotNull { name ->
+                val key = name.lowercase(Locale.ROOT)
+                grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
+            }
         }
+    }
+    val openCurrentArtist: (String) -> Unit = { key ->
+        when {
+            vkArtistLinks != null -> vkArtistLinks.firstOrNull { it.key == key }
+                ?.let { openVkDestination(VkDestination.Artist(it)) }
+            yandexArtistLinks != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexArtist)
+            else -> openLibrary(LibraryDestination.Artist(key))
+        }
+    }
+    val openCurrentAlbum: (() -> Unit)? = when {
+        vkTrack != null -> vkTrack.release?.let { album -> { openVkDestination(VkDestination.Release(album)) } }
+        else -> currentAlbum?.let { album -> { openLibrary(album) } }
     }
 
     LaunchedEffect(state.notice, state.error) {
@@ -232,7 +306,7 @@ internal fun PixelPlayerApp(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
                 SideEffect { windowUsesDock = wide }
-                val compact = maxWidth < 850.dp
+                val compact = maxWidth < if (connectedMusic.isNotEmpty()) 950.dp else 850.dp
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
@@ -252,7 +326,7 @@ internal fun PixelPlayerApp(
                                 selectPage(Page.Settings)
                                 settingsStart = SettingsSection.LIBRARY
                             } else model.retryServerSync()
-                        }, logo, onMinimizeToTray, vkProfile != null,
+                        }, logo, onMinimizeToTray, connectedMusic, ::openMusicServices, ::leaveMusicServices,
                     )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
@@ -305,10 +379,15 @@ internal fun PixelPlayerApp(
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
-                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state) { selectPage(Page.Settings) }
+                                            Page.YandexMusic -> YandexMusicPage(model, state, selected.yandexRelease, ::back)
+                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
+                                                selectPage(Page.Settings)
+                                                settingsStart = SettingsSection.MUSIC_INTEGRATIONS
+                                            }
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
                                                 resetKey = settingsReset, initialSection = settingsStart,
                                                 vkMusic = vkMusic, openVkMusic = { selectPage(Page.VkMusic) },
+                                                openYandexMusic = { selectPage(Page.YandexMusic) },
                                                 openOfflinePlaylist = { openLibrary(LibraryDestination.OfflinePlaylist(it)) })
                                         }
                                     }
@@ -322,9 +401,9 @@ internal fun PixelPlayerApp(
                         ) {
                             PlayerStage(
                                 state, model, cover, stage, { stage = it }, { editTrack = it },
-                                openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                                openAlbum = openCurrentAlbum,
                                 artists = currentArtists,
-                                openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
+                                openArtist = openCurrentArtist,
                             )
                         }
                     }
@@ -335,9 +414,9 @@ internal fun PixelPlayerApp(
                     ) {
                         MiniPlayer(
                             state, model, cover, { playerOnly = true },
-                            openAlbum = currentAlbum?.let { album -> { openLibrary(album) } },
+                            openAlbum = openCurrentAlbum,
                             artists = currentArtists,
-                            openArtist = { key -> openLibrary(LibraryDestination.Artist(key)) },
+                            openArtist = openCurrentArtist,
                         )
                     }
                 }
@@ -440,10 +519,13 @@ private fun Header(
     retryServer: () -> Unit,
     logo: Painter?,
     onMinimizeToTray: (() -> Unit)?,
-    showVkMusic: Boolean,
+    connectedMusic: List<Page>,
+    openMusicServices: () -> Unit,
+    leaveMusicServices: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
+    val selectPage by rememberUpdatedState(onPage)
     Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f),
@@ -457,30 +539,76 @@ private fun Header(
                 Text(BuildInfo.NAME, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(
-            Modifier.clip(CircleShape).background(colors.surfaceContainer)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Page.entries.filter { it != Page.VkMusic || showVkMusic }.forEach { page ->
-                val selected = activePage == page && !playerOnly
-                val interaction = remember { MutableInteractionSource() }
-                val container by animateColorAsState(
-                    if (selected) colors.primary else colors.primary.copy(alpha = 0f), spatialMotion(motion), label = "Selected tab",
-                )
-                val color by animateColorAsState(
-                    if (selected) colors.onPrimary else colors.onSurfaceVariant, spatialMotion(motion), label = "Tab text",
-                )
-                Row(
-                    Modifier.height(40.dp).pressMotion(interaction).clip(CircleShape).background(container)
-                        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = page.label) { onPage(page) }
-                        .padding(horizontal = if (compact) 11.dp else 13.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    PixelIcon(page.glyph, if (compact) page.label else null, Modifier.size(17.dp), color)
-                    if (!compact) Text(page.label, color = color, style = MaterialTheme.typography.labelLarge)
+        val musicMode = activePage.isMusicService
+        val backSpace = 108.dp
+        val navigationSize = tween<IntSize>(300, easing = FastOutSlowInEasing)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(
+                visible = musicMode,
+                enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.End) +
+                    fadeIn(tween(160, delayMillis = 65)) else EnterTransition.None,
+                exit = if (motion) shrinkHorizontally(navigationSize, shrinkTowards = Alignment.End) +
+                    fadeOut(tween(105)) else ExitTransition.None,
+            ) {
+                Box(Modifier.width(backSpace).padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                    MusicServicesBack(leaveMusicServices, enabled = musicMode)
                 }
             }
+            Box(Modifier.background(colors.surfaceContainer, CircleShape)) {
+                AnimatedContent(
+                    targetState = musicMode,
+                    modifier = Modifier.clip(CircleShape),
+                    contentAlignment = Alignment.Center,
+                    transitionSpec = {
+                        if (motion) {
+                            val direction = if (targetState) 1 else -1
+                            val revealDelay = if (targetState) 70 else 145
+                            val revealDuration = 300 - revealDelay
+                            val enter = fadeIn(tween(revealDuration, delayMillis = revealDelay)) +
+                                slideInHorizontally(tween(revealDuration, delayMillis = revealDelay, easing = FastOutSlowInEasing)) {
+                                    direction * it.coerceAtMost(72) / 8
+                                }
+                            val exit = fadeOut(tween(110)) +
+                                slideOutHorizontally(tween(210, easing = FastOutSlowInEasing)) { -direction * it.coerceAtMost(84) / 7 }
+                            (enter togetherWith exit).using(SizeTransform { _, _ -> navigationSize })
+                        } else {
+                            (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                        }
+                    },
+                    label = "Music service navigation",
+                ) { serviceTabs ->
+                    val interactive = serviceTabs == musicMode
+                    Row(
+                        Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        if (serviceTabs) {
+                            connectedMusic.forEach { service ->
+                                key(service) {
+                                    HeaderTab(service.label, service.glyph, activePage == service && !playerOnly,
+                                        compact = false, enabled = interactive) { selectPage(service) }
+                                }
+                            }
+                        } else {
+                            Page.entries.filterNot(Page::isMusicService).forEach { page ->
+                                if (page == Page.Settings && connectedMusic.isNotEmpty()) {
+                                    HeaderTab(tr("Музыкальные сервисы"), Glyph.Music, selected = false, compact = compact,
+                                        enabled = interactive, onClick = openMusicServices)
+                                }
+                                key(page) {
+                                    HeaderTab(page.label, page.glyph, activePage == page && !playerOnly, compact,
+                                        enabled = interactive) { selectPage(page) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = musicMode,
+                enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.Start) else EnterTransition.None,
+                exit = if (motion) shrinkHorizontally(navigationSize, shrinkTowards = Alignment.Start) else ExitTransition.None,
+            ) { Spacer(Modifier.width(backSpace)) }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -510,6 +638,66 @@ private fun Header(
                 if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),
                 onClick = openPlayer,
             )
+        }
+    }
+}
+
+@Composable
+private fun HeaderTab(
+    label: String, glyph: Glyph, selected: Boolean, compact: Boolean,
+    enabled: Boolean, onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalPixelMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val container by animateColorAsState(
+        if (selected) colors.primary else colors.primary.copy(alpha = 0f), spatialMotion(motion), label = "Selected tab",
+    )
+    val color by animateColorAsState(
+        if (selected) colors.onPrimary else colors.onSurfaceVariant, spatialMotion(motion), label = "Tab text",
+    )
+    val action = if (enabled) {
+        Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = onClick)
+    } else Modifier.clearAndSetSemantics {}
+    Box(Modifier.height(40.dp).clip(CircleShape).then(action)) {
+        Row(
+            Modifier.fillMaxHeight().pressMotion(interaction).clip(CircleShape).background(container)
+                .padding(horizontal = if (compact) 11.dp else 13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            val iconSize = if (glyph == Glyph.VkMusic || glyph == Glyph.YandexMusic) 20.dp else 17.dp
+            PixelIcon(glyph, if (compact) label else null, Modifier.size(iconSize), color)
+            if (!compact) Text(label, color = color, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun MusicServicesBack(onClick: () -> Unit, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalPixelMotion.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val expanded = enabled && (hovered || focused)
+    val backLabel = tr("Назад")
+    val action = if (enabled) {
+        Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = LocalIndication.current,
+            onClickLabel = backLabel, onClick = onClick)
+    } else Modifier.clearAndSetSemantics {}
+    Row(
+        Modifier.height(44.dp).clip(CircleShape).background(colors.secondaryContainer)
+            .then(action).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PixelIcon(Glyph.Back, if (expanded) null else backLabel, Modifier.size(20.dp), colors.onSecondaryContainer)
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (motion) expandHorizontally(expandFrom = Alignment.Start) + fadeIn() else EnterTransition.None,
+            exit = if (motion) shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut() else ExitTransition.None,
+        ) {
+            Text(backLabel, Modifier.padding(start = 7.dp, end = 2.dp), color = colors.onSecondaryContainer,
+                style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }
