@@ -660,7 +660,21 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
     val colors = MaterialTheme.colorScheme
     val track = state.current
     val showFavorite = track == null || (!model.isVkTrack(track.path) && !isJioSaavnStream(track.path))
-    val favorite = track?.path in state.favorites
+    val yandexTrack = track?.path?.let { pixelplayer.desktop.online.isYandexTrack(it) } == true
+    val yandexLiked by model.yandexMusic.likedIds.collectAsState()
+    val yandexBusy by model.yandexLikeBusy.collectAsState()
+    LaunchedEffect(yandexTrack) {
+        if (yandexTrack && yandexLiked == null) {
+            try {
+                model.yandexMusic.refreshLikedIds()
+            } catch (_: pixelplayer.desktop.online.YandexMusicException) {
+                // A Like click can retry after a transient error.
+            }
+        }
+    }
+    val favorite = if (yandexTrack) model.isYandexLiked(track.path, yandexLiked) else track?.path in state.favorites
+    val favoriteLabel = if (!yandexTrack) tr("Избранное") else if (favorite) tr("Убрать из «Мне нравится»")
+        else tr("Добавить в «Мне нравится»")
     val repeatLabel = when (state.repeat) {
         RepeatMode.OFF -> tr("Повтор выключен")
         RepeatMode.ALL -> tr("Повтор очереди")
@@ -676,11 +690,13 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
             StageToggle(if (state.repeat == RepeatMode.ONE) Glyph.RepeatOne else Glyph.Repeat, repeatLabel, state.repeat != RepeatMode.OFF,
                 Modifier.weight(1f), action = model::cycleRepeat)
             if (showFavorite) {
-                StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, tr("Избранное"), favorite, Modifier.weight(1f),
-                    enabled = track != null) { track?.let(model::toggleFavorite) }
+                StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, favoriteLabel, favorite, Modifier.weight(1f),
+                    enabled = track != null && (!yandexTrack || !yandexBusy), fixedSize = true) {
+                    track?.let(model::toggleFavorite)
+                }
             }
             Box(Modifier.weight(1f)) {
-                StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true) { sleepMenu = true }
+                StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true, fixedSize = true) { sleepMenu = true }
                 PlayerMenu(sleepMenu, { sleepMenu = false }) {
                     listOf(15, 30, 45, 60, 90).forEach { minutes ->
                         PlayerMenuItem(text = { Text(tr("{0} мин", minutes)) }, onClick = { sleepMenu = false; model.setSleep(minutes) })
@@ -697,18 +713,20 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
 
 @Composable
 private fun StageToggle(glyph: Glyph, label: String, selected: Boolean, modifier: Modifier,
-                        start: Boolean = false, end: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+                        start: Boolean = false, end: Boolean = false, enabled: Boolean = true,
+                        fixedSize: Boolean = false, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val interaction = remember { MutableInteractionSource() }
-    val inner by animateDpAsState(if (selected) 17.dp else 7.dp,
+    val inner by animateDpAsState(if (selected && !fixedSize) 17.dp else 7.dp,
         tween(if (motion) 200 else 0, easing = FastOutSlowInEasing), label = "Toggle shape")
     val fill by animateColorAsState(if (selected) colors.inverseSurface else colors.surfaceContainerHigh,
         tween(if (motion) 180 else 0), label = "Toggle fill")
     val left = if (start) 17.dp else inner
     val right = if (end) 17.dp else inner
+    val press = if (fixedSize) Modifier else Modifier.transportPress(interaction)
     Box(
-        modifier.height(34.dp).transportPress(interaction).clip(RoundedCornerShape(left, right, right, left)).background(fill)
+        modifier.height(34.dp).then(press).clip(RoundedCornerShape(left, right, right, left)).background(fill)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
                 onClickLabel = label, role = Role.Button, onClick = action), contentAlignment = Alignment.Center,
     ) { PixelIcon(glyph, label, Modifier.size(20.dp), if (selected) colors.inverseOnSurface else

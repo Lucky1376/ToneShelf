@@ -89,11 +89,13 @@ internal fun SettingsPage(
     initialSection: SettingsSection? = null,
     vkMusic: VkMusicAccount,
     openVkMusic: () -> Unit,
+    openYandexMusic: () -> Unit,
     openOfflinePlaylist: (String) -> Unit = {},
 ) {
     var section by rememberSaveable(resetKey) { mutableStateOf(initialSection) }
     var offlineManager by rememberSaveable(resetKey) { mutableStateOf(false) }
     var onlineTab by remember(resetKey) { mutableStateOf(OnlineSettingsTab.Soulseek) }
+    var musicTab by rememberSaveable(resetKey) { mutableStateOf(MusicIntegrationTab.CHROMIUM) }
     var search by remember(resetKey) { mutableStateOf("") }
     var serverDialog by remember { mutableStateOf(false) }
     var folderToRemove by remember { mutableStateOf<String?>(null) }
@@ -164,6 +166,29 @@ internal fun SettingsPage(
                         }
                         results.forEach { category -> item(key = category.name) { SettingsCategory(category) { section = category } } }
                     }
+                    if (selected == SettingsSection.MUSIC_INTEGRATIONS) {
+                        item {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MusicIntegrationTab.entries.forEach { tab ->
+                                    Pill(tr(tab.label), musicTab == tab) { musicTab = tab }
+                                }
+                            }
+                        }
+                        val openChromium = { musicTab = MusicIntegrationTab.CHROMIUM }
+                        when (musicTab) {
+                            MusicIntegrationTab.CHROMIUM -> item {
+                                MusicChromiumSettings(vkMusic, install = { model.installVkBrowser(vkMusic) },
+                                    remove = { model.removeVkBrowser(vkMusic) })
+                            }
+                            MusicIntegrationTab.VK -> {
+                                item { VkMusicSettings(vkMusic, openChromium, openVkMusic) }
+                                item { VkMusicLibrarySettings(state, model) }
+                            }
+                            MusicIntegrationTab.YANDEX -> item {
+                                YandexMusicSettings(model, vkMusic, openYandexMusic, openChromium)
+                            }
+                        }
+                    }
                     if (selected == SettingsSection.LIBRARY) item {
                         SettingsCard(tr("Папки с музыкой")) {
                             if (state.folders.isEmpty()) Text(tr("Ни одна папка не добавлена"), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -190,7 +215,7 @@ internal fun SettingsPage(
                     if (selected == SettingsSection.LYRICS) item { LyricsOptions(state, model) }
                     if (selected == SettingsSection.ONLINE_SERVICES) {
                         item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OnlineSettingsTab.entries.forEach { tab ->
                                     Pill(tab.label(), onlineTab == tab) { onlineTab = tab }
                                 }
@@ -202,17 +227,6 @@ internal fun SettingsPage(
                                 item { SoulseekDownloadOptions(state, model) }
                             }
                             OnlineSettingsTab.JioSaavn -> item { JioSaavnOptions(state, model) }
-                            OnlineSettingsTab.VkMusic -> {
-                                item {
-                                    VkMusicSettings(
-                                        vkMusic,
-                                        installBrowser = { model.installVkBrowser(vkMusic) },
-                                        removeBrowser = { model.removeVkBrowser(vkMusic) },
-                                        openMusic = openVkMusic,
-                                    )
-                                }
-                                item { VkMusicLibrarySettings(state, model) }
-                            }
                             OnlineSettingsTab.Proxy -> item { OnlineProxyOptions(state, model) }
                         }
                     }
@@ -338,6 +352,7 @@ private fun SettingsCategory(category: SettingsSection, open: () -> Unit) {
         SettingsSection.LYRICS -> Glyph.Lyrics
         SettingsSection.AI -> Glyph.Playlist
         SettingsSection.ONLINE_SERVICES -> Glyph.Search
+        SettingsSection.MUSIC_INTEGRATIONS -> Glyph.Music
         SettingsSection.BACKUP -> Glyph.Download
         SettingsSection.ABOUT -> Glyph.More
     }
@@ -746,13 +761,13 @@ internal fun <T> OptionRow(choices: List<Pair<T, String>>, selected: T, pick: (T
 }
 
 private enum class OnlineSettingsTab {
-    Soulseek, JioSaavn, VkMusic, Proxy;
+    Soulseek, JioSaavn, Proxy;
 
-    fun label() = when (this) {
-        Proxy -> tr("Подключение")
-        VkMusic -> "VK Music"
-        else -> name
-    }
+    fun label() = if (this == Proxy) tr("Подключение") else name
+}
+
+private enum class MusicIntegrationTab(val label: String) {
+    CHROMIUM("Chromium"), VK("VK Music"), YANDEX("Яндекс Музыка"),
 }
 
 @Composable

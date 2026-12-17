@@ -7,6 +7,8 @@ import me.friwi.jcefmaven.impl.step.check.CefInstallationChecker
 import org.cef.CefApp
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.browser.CefRequestContext
+import org.cef.handler.CefDisplayHandlerAdapter
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.network.CefCookieManager
 import java.awt.EventQueue
@@ -21,6 +23,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JFrame
 import javax.swing.Timer
@@ -117,6 +120,76 @@ internal object VkWebLoginWindow {
                 }
             }.apply { isDaemon = true }.start()
         }
+
+    suspend fun openYandex(installDir: File): String =
+        suspendCancellableCoroutine { continuation ->
+            Thread {
+                try {
+                    val app = getCefApp(installDir)
+                    EventQueue.invokeLater {
+                        if (continuation.isActive) {
+                            try {
+                                showYandexWindow(app, continuation)
+                            } catch (failure: Exception) {
+                                continuation.resumeWith(Result.failure(failure))
+                            }
+                        }
+                    }
+                } catch (failure: Exception) {
+                    continuation.resumeWith(Result.failure(failure))
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+    private fun showYandexWindow(app: CefApp, continuation: CancellableContinuation<String>) {
+        val window = JFrame(tr("Вход в Яндекс Музыку"))
+        val client = app.createClient()
+        val context = CefRequestContext.createContext(null)
+        val state = UUID.randomUUID().toString()
+        var closed = false
+
+        fun closeWindow() {
+            if (closed) return
+            closed = true
+            try {
+                client.dispose()
+            } finally {
+                context.dispose()
+                window.dispose()
+            }
+        }
+
+        fun complete(result: Result<String>) {
+            if (closed) return
+            closeWindow()
+            if (continuation.isActive) continuation.resumeWith(result)
+        }
+
+        try {
+            client.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                override fun onAddressChange(browser: CefBrowser, frame: CefFrame, url: String) {
+                    if (!frame.isMain) return
+                    val token = yandexOAuthToken(url, state) ?: return
+                    EventQueue.invokeLater { complete(Result.success(token)) }
+                }
+            })
+            val browser = client.createBrowser("$YANDEX_MUSIC_LOGIN&force_confirm=yes&state=$state", false, false, context)
+            window.contentPane.add(browser.uiComponent)
+            window.setSize(1000, 740)
+            window.setLocationRelativeTo(null)
+            window.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+            window.addWindowListener(object : WindowAdapter() {
+                override fun windowClosing(e: WindowEvent) {
+                    complete(Result.failure(IOException(tr("Вход отменён."))))
+                }
+            })
+            continuation.invokeOnCancellation { EventQueue.invokeLater { closeWindow() } }
+            window.isVisible = true
+        } catch (failure: Exception) {
+            closeWindow()
+            throw failure
+        }
+    }
 
     fun close() {
         closed = true

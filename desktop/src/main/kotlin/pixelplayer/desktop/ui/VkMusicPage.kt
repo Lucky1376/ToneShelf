@@ -56,8 +56,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun VkMusicSettings(
     account: VkMusicAccount,
-    installBrowser: () -> Unit,
-    removeBrowser: () -> Unit,
+    openChromium: () -> Unit,
     openMusic: () -> Unit,
 ) {
     val profile by account.profile.collectAsState()
@@ -86,21 +85,55 @@ internal fun VkMusicSettings(
                 }) { Text(tr("Отключить")) }
             }
         }
+        if (connected == null) {
+            if (installation == VkBrowserInstallation.Installed) {
+                Button(enabled = !busy, onClick = {
+                    error = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            account.webLogin()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: tr("Не удалось войти через браузер.")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(tr("Войти через браузер (QR)")) }
+                if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(tr("Входим…"))
+                }
+            } else {
+                MusicChromiumLink(openChromium)
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun MusicChromiumLink(openChromium: () -> Unit) {
+    Text(tr("Для входа нужен встроенный Chromium."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FilledTonalButton(onClick = openChromium) { Text(tr("Открыть настройки Chromium")) }
+}
+
+@Composable
+internal fun MusicChromiumSettings(account: VkMusicAccount, install: () -> Unit, remove: () -> Unit) {
+    val installation by account.browserInstallation.collectAsState()
+    SettingsCard("Chromium") {
+        Text(tr("Встроенный браузер для входа в VK Music и Яндекс Музыку."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (val browser = installation) {
-            VkBrowserInstallation.Checking -> if (connected == null) Text(tr("Проверяем Chromium…"))
+            VkBrowserInstallation.Checking -> Text(tr("Проверяем Chromium…"))
             VkBrowserInstallation.Required, VkBrowserInstallation.Failed -> {
-                if (connected == null) {
-                    if (browser == VkBrowserInstallation.Failed) {
-                        Text(tr("Не удалось установить Chromium."), color = MaterialTheme.colorScheme.error)
-                    } else {
-                        Text(tr("Для входа в VK Music установи Chromium."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(onClick = {
-                        error = null
-                        installBrowser()
-                    }) {
-                        Text(if (browser == VkBrowserInstallation.Failed) tr("Повторить установку") else tr("Установить Chromium"))
-                    }
+                if (browser == VkBrowserInstallation.Failed) {
+                    Text(tr("Не удалось установить Chromium."), color = MaterialTheme.colorScheme.error)
+                }
+                Button(onClick = install) {
+                    Text(tr(if (browser == VkBrowserInstallation.Failed) "Повторить установку" else "Установить Chromium"))
                 }
             }
             is VkBrowserInstallation.Installing -> {
@@ -112,42 +145,18 @@ internal fun VkMusicSettings(
                     else -> tr("Устанавливаем Chromium…")
                 })
                 val progressBar = Modifier.widthIn(max = 320.dp).fillMaxWidth()
-                if (percent != null) {
-                    LinearProgressIndicator({ percent / 100f }, progressBar)
-                } else {
-                    LinearProgressIndicator(progressBar)
-                }
+                if (percent != null) LinearProgressIndicator({ percent / 100f }, progressBar)
+                else LinearProgressIndicator(progressBar)
             }
             VkBrowserInstallation.Installed -> {
-                if (connected == null) {
-                    Button(enabled = !busy, onClick = {
-                        error = null
-                        busy = true
-                        scope.launch {
-                            try {
-                                account.webLogin()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = e.message ?: tr("Не удалось войти через браузер.")
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    }) { Text(tr("Войти через браузер (QR)")) }
-                    if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(tr("Входим…"))
-                    }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-                TextButton(enabled = !busy, onClick = removeBrowser) { Text(tr("Удалить Chromium")) }
+                Text(tr("Chromium установлен"))
+                TextButton(onClick = remove) { Text(tr("Удалить Chromium")) }
             }
             VkBrowserInstallation.Removing -> Text(tr("Удаляем Chromium…"))
             VkBrowserInstallation.RemovalPending -> Text(tr("Chromium будет удалён при следующем запуске ToneShelf."))
             VkBrowserInstallation.RemovalFailed -> {
                 Text(tr("Не удалось удалить Chromium."), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = removeBrowser) { Text(tr("Повторить удаление")) }
+                TextButton(onClick = remove) { Text(tr("Повторить удаление")) }
             }
         }
     }
