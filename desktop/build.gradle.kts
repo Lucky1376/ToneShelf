@@ -12,7 +12,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "1.0.0"
+val playerVersion = "1.1.0"
 val osName = System.getProperty("os.name")
 val isWindows = osName.startsWith("Windows", ignoreCase = true)
 val isLinux = osName == "Linux"
