@@ -306,7 +306,8 @@ internal fun PixelPlayerApp(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
                 SideEffect { windowUsesDock = wide }
-                val compact = maxWidth < if (connectedMusic.isNotEmpty()) 950.dp else 850.dp
+                val narrowWindow = maxWidth < 850.dp
+                val compact = narrowWindow || (connectedMusic.isNotEmpty() && maxWidth < 950.dp)
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
@@ -326,7 +327,8 @@ internal fun PixelPlayerApp(
                                 selectPage(Page.Settings)
                                 settingsStart = SettingsSection.LIBRARY
                             } else model.retryServerSync()
-                        }, logo, onMinimizeToTray, connectedMusic, ::openMusicServices, ::leaveMusicServices,
+                        }, logo, onMinimizeToTray.takeUnless { narrowWindow },
+                        connectedMusic, ::openMusicServices, ::leaveMusicServices,
                     )
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = 12.dp).clipToBounds()) {
                         val stageSpace = maxWidth
@@ -630,7 +632,7 @@ private fun Header(
                     ToolIcon(Glyph.Info, "$serverError $retryLabel", tint = colors.error, onClick = retryServer)
                 }
             }
-            if (onMinimizeToTray != null && !compact) {
+            if (onMinimizeToTray != null) {
                 ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
             }
             ToolIcon(

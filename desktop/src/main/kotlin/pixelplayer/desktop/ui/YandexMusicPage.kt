@@ -42,6 +42,7 @@ import pixelplayer.desktop.online.YandexRelease
 import pixelplayer.desktop.online.YandexReleasePage
 import pixelplayer.desktop.online.YandexTrack
 import pixelplayer.desktop.online.YandexTrackPage
+import pixelplayer.desktop.platform.SecretStorageUnavailable
 
 @Composable
 internal fun YandexMusicSettings(
@@ -67,6 +68,8 @@ internal fun YandexMusicSettings(
                 throw e
             } catch (e: YandexMusicException) {
                 error = e.reason.label()
+            } catch (e: SecretStorageUnavailable) {
+                error = e.message ?: fallback
             } catch (_: Exception) {
                 error = fallback
             } finally {
