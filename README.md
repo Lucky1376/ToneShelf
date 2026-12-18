@@ -6,7 +6,7 @@
 
 # ToneShelf for Android
 
-Developer guide for the `android` branch. The app uses the `org.toneshelf` package ID and requires Android 11 (API 30) or later. It is built with Kotlin, Compose Material 3 Expressive, Media3, Room, and Hilt.
+Developer guide for the `android-1.1.0` branch. The app uses the `org.toneshelf` package ID and requires Android 11 (API 30) or later. It is built with Kotlin, Compose Material 3 Expressive, Media3, Room, and Hilt.
 
 ## Set up the environment
 
@@ -32,21 +32,25 @@ Choose the APK for your device architecture. The QA option uses the separate pac
 
 | Area | Where to start |
 | --- | --- |
-| Screens, settings, and library | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/) |
-| Player, mini widget, and lyrics | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/) |
-| Online providers and lyrics search history | [LyricsRepositoryImpl.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/repository/LyricsRepositoryImpl.kt) |
-| Playlist and mix generation | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt) |
-| `.tnpl` and `.pxpl` backups | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/) |
+| Screens, settings, and library | [presentation/screens](app/src/main/java/org/toneshelf/presentation/screens/) |
+| Player, mini widget, and lyrics | [presentation/components](app/src/main/java/org/toneshelf/presentation/components/) |
+| Online providers and lyrics search history | [LyricsRepositoryImpl.kt](app/src/main/java/org/toneshelf/data/repository/LyricsRepositoryImpl.kt) |
+| Playlist and mix generation | [AiMix.kt](app/src/main/java/org/toneshelf/data/playlist/AiMix.kt) |
+| `.tnpl` and `.pxpl` backups | [data/backup](app/src/main/java/org/toneshelf/data/backup/) |
 | Strings and artwork | [app/src/main/res](app/src/main/res/) |
 | Tests | [Unit tests](app/src/test/) · [On-device tests](app/src/androidTest/) |
 
-The Kotlin source still uses the `com.lostf1sh.pixelplayeross` namespace. The app ID is set separately in [app/build.gradle.kts](app/build.gradle.kts).
+Kotlin source files use the `org.toneshelf` namespace. The app ID is set separately in [app/build.gradle.kts](app/build.gradle.kts).
 
 ## Verify your changes
 
 - Exercise UI changes on a phone. Make sure actions near the bottom remain accessible with the mini-player and keyboard open.
 - For playback and lyrics, check pause, seeking, track changes, and long lists. For backups, use test settings and verify the selected sections after import.
 - Add UI strings to the resources. Update the default and Russian translations. Record follow-up checks and limitations in BMad if its project tasks are available in your checkout.
+
+## Music services development
+
+Yandex Music opens its sign-in page in Android System WebView. Library browsing, search, and playback are part of ToneShelf. Full playback requires an account with Yandex Plus.
 
 ## Release build
 

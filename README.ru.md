@@ -6,7 +6,7 @@
 
 # ToneShelf для Android
 
-Руководство по разработке для ветки `android`. Пакет приложения — `org.toneshelf`, минимальная версия — Android 11 (API 30). Проект использует Kotlin, Compose Material 3 Expressive, Media3, Room и Hilt.
+Руководство по разработке для ветки `android-1.1.0`. Пакет приложения — `org.toneshelf`, минимальная версия — Android 11 (API 30). Проект использует Kotlin, Compose Material 3 Expressive, Media3, Room и Hilt.
 
 ## Подготовка окружения
 
@@ -32,21 +32,25 @@
 
 | Что меняется                               | Где начать                                                                                                       |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Экраны, настройки, библиотека              | [presentation/screens](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/screens/)                      |
-| Плеер, мини-виджет и тексты                | [presentation/components](app/src/main/java/com/lostf1sh/pixelplayeross/presentation/components/)                |
-| Сетевые источники и история поиска текстов | [LyricsRepositoryImpl.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/repository/LyricsRepositoryImpl.kt) |
-| Генерация плейлистов и микса               | [AiMix.kt](app/src/main/java/com/lostf1sh/pixelplayeross/data/playlist/AiMix.kt)                                 |
-| Резервные копии `.tnpl` и `.pxpl`          | [data/backup](app/src/main/java/com/lostf1sh/pixelplayeross/data/backup/)                                        |
+| Экраны, настройки, библиотека              | [presentation/screens](app/src/main/java/org/toneshelf/presentation/screens/)                      |
+| Плеер, мини-виджет и тексты                | [presentation/components](app/src/main/java/org/toneshelf/presentation/components/)                |
+| Сетевые источники и история поиска текстов | [LyricsRepositoryImpl.kt](app/src/main/java/org/toneshelf/data/repository/LyricsRepositoryImpl.kt) |
+| Генерация плейлистов и микса               | [AiMix.kt](app/src/main/java/org/toneshelf/data/playlist/AiMix.kt)                                 |
+| Резервные копии `.tnpl` и `.pxpl`          | [data/backup](app/src/main/java/org/toneshelf/data/backup/)                                        |
 | Строки и графика                           | [app/src/main/res](app/src/main/res/)                                                                            |
 | Тесты                                      | [Модульные](app/src/test/) · [На устройстве](app/src/androidTest/)                                               |
 
-В Kotlin-путях сохранено пространство имён `com.lostf1sh.pixelplayeross`. Идентификатор приложения задаётся отдельно в [app/build.gradle.kts](app/build.gradle.kts).
+Исходники Kotlin используют пространство имён `org.toneshelf`. Идентификатор приложения задаётся отдельно в [app/build.gradle.kts](app/build.gradle.kts).
 
 ## Проверка правок
 
 - Для интерфейса пройдите обычный сценарий на телефоне. Проверьте, что при открытом мини-плеере и клавиатуре доступны нижние действия.
 - Для плеера и текстов проверьте паузу, перемотку, переходы между треками и длинный список. Для резервных копий используйте тестовые настройки и проверяйте выбранные разделы после импорта.
 - Строки интерфейса добавляйте через ресурсы. Обновляйте базовую и русскую локализации. Ближайшие проверки и ограничения фиксируйте в задаче BMad, если она доступна в рабочей копии.
+
+## Разработка интеграций с музыкальными сервисами
+
+Страница входа Яндекс Музыки открывается в Android System WebView. Коллекция, поиск и плеер работают в ToneShelf. Для полного воспроизведения нужен аккаунт с Яндекс Плюсом.
 
 ## Релизная сборка
 

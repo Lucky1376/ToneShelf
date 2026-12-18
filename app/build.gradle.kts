@@ -39,7 +39,7 @@ val enableComposeCompilerReports = providers.gradleProperty("pixelplayer.enableC
 
 @Suppress("DEPRECATION")
 android {
-    namespace = "com.lostf1sh.pixelplayeross"
+    namespace = "org.toneshelf"
     compileSdk = 37
 
     sourceSets {
@@ -79,7 +79,9 @@ android {
 
     defaultConfig {
         val pixelQa = providers.gradleProperty("toneshelf.pixelQa").orNull == "true"
-        applicationId = if (pixelQa) "org.toneshelf.qa" else "org.toneshelf"
+        val installedApplicationId = if (pixelQa) "org.toneshelf.qa" else "org.toneshelf"
+        applicationId = installedApplicationId
+        resValue("string", "installed_application_id", installedApplicationId)
         manifestPlaceholders["launcherLabel"] = if (pixelQa) "ToneShelf QA" else "@string/app_name"
         minSdk = 30
         targetSdk = 37
@@ -133,6 +135,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions {

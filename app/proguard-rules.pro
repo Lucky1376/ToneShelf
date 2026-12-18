@@ -24,20 +24,20 @@
 -dontwarn com.jsyn.**
 -dontwarn com.softsynth.**
 
--keepclassmembers class com.lostf1sh.pixelplayeross.data.model.** { *; }
+-keepclassmembers class org.toneshelf.data.model.** { *; }
 
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken
 
--keep class com.lostf1sh.pixelplayeross.data.preferences.PreferenceBackupEntry { *; }
--keep class com.lostf1sh.pixelplayeross.data.backup.model.** { *; }
--keep class com.lostf1sh.pixelplayeross.data.backup.module.** { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.FavoritesEntity { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.SongEngagementEntity { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.LyricsEntity { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.SearchHistoryEntity { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.TransitionRuleEntity { *; }
--keep class com.lostf1sh.pixelplayeross.data.database.AudioBookmarkEntity { *; }
+-keep class org.toneshelf.data.preferences.PreferenceBackupEntry { *; }
+-keep class org.toneshelf.data.backup.model.** { *; }
+-keep class org.toneshelf.data.backup.module.** { *; }
+-keep class org.toneshelf.data.database.FavoritesEntity { *; }
+-keep class org.toneshelf.data.database.SongEngagementEntity { *; }
+-keep class org.toneshelf.data.database.LyricsEntity { *; }
+-keep class org.toneshelf.data.database.SearchHistoryEntity { *; }
+-keep class org.toneshelf.data.database.TransitionRuleEntity { *; }
+-keep class org.toneshelf.data.database.AudioBookmarkEntity { *; }
 
 -keep class io.ktor.server.engine.** { *; }
 -keep class io.ktor.server.cio.** { *; }

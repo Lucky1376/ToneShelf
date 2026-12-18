@@ -62,12 +62,6 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.MUSIC_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -75,10 +69,23 @@
                 <action android:name="com.lostf1sh.pixelplayeross.action.OPEN_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+        </activity>
+
+        <!-- Existing launchers keep the original component name across updates. -->
+        <activity-alias
+            android:name="com.lostf1sh.pixelplayeross.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-        </activity>
+        </activity-alias>
 
         <activity
             android:name=".presentation.navidrome.auth.NavidromeLoginActivity"
@@ -138,7 +145,7 @@
             tools:node="merge" />
 
         <receiver
-            android:name=".ui.glancewidget.PixelPlayerGlanceWidgetReceiver"
+            android:name="com.lostf1sh.pixelplayeross.ui.glancewidget.PixelPlayerGlanceWidgetReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -149,7 +156,7 @@
         </receiver>
 
         <receiver
-            android:name=".ui.glancewidget.BarWidget4x1Receiver"
+            android:name="com.lostf1sh.pixelplayeross.ui.glancewidget.BarWidget4x1Receiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -160,7 +167,7 @@
         </receiver>
 
         <receiver
-            android:name=".ui.glancewidget.ControlWidget4x2Receiver"
+            android:name="com.lostf1sh.pixelplayeross.ui.glancewidget.ControlWidget4x2Receiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -171,7 +178,7 @@
         </receiver>
 
         <receiver
-            android:name=".ui.glancewidget.GridWidget2x2Receiver"
+            android:name="com.lostf1sh.pixelplayeross.ui.glancewidget.GridWidget2x2Receiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -205,6 +212,7 @@
         <receiver android:name=".ui.glancewidget.WidgetUpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="com.lostf1sh.pixelplayeross.ACTION_WIDGET_UPDATE_PLAYBACK_STATE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -226,7 +234,7 @@
             tools:ignore="ExportedContentProvider" />
 
         <service
-            android:name=".data.service.tile.ShuffleAllTileService"
+            android:name="com.lostf1sh.pixelplayeross.data.service.tile.ShuffleAllTileService"
             android:exported="true"
             android:label="@string/tile_shuffle_all"
             android:icon="@drawable/ic_shortcut_shuffle"
@@ -237,7 +245,7 @@
         </service>
 
         <service
-            android:name=".data.service.tile.LastPlaylistTileService"
+            android:name="com.lostf1sh.pixelplayeross.data.service.tile.LastPlaylistTileService"
             android:exported="true"
             android:label="@string/tile_last_playlist"
             android:icon="@drawable/ic_shortcut_playlist"
@@ -264,6 +272,10 @@
             android:name=".data.update.UpdateDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver android:name="com.lostf1sh.pixelplayeross.data.service.SleepTimerReceiver" android:exported="false" />
+
+        <receiver android:name="com.lostf1sh.pixelplayeross.data.update.UpdateInstallReceiver" android:exported="false" />
 
     </application>
 
