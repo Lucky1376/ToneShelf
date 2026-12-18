@@ -54,6 +54,6 @@
 ./gradlew :app:assembleRelease -Ppixelplayer.enableAbiSplits=true -Ppixelplayer.disableReleaseSigning=true
 ```
 
-Release APK собираются для `arm64-v8a` и `armeabi-v7a`. Версия и код задаются в [gradle.properties](gradle.properties). Параметры CI, исходный ключ обновления и проверка подписи описаны в [инструкции для релиза](docs/toneshelf-android-release.md).
+Release APK собираются для `arm64-v8a` и `armeabi-v7a`. Версия и код задаются в [gradle.properties](gradle.properties). Параметры CI, исходный ключ обновления и проверка подписи описаны в [инструкции для релиза](docs/toneshelf-android-release.ru.md).
 
 Android-версию ToneShelf ведёт **rizza**. [Исходный PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [Лицензия GPL-3.0-or-later](LICENSE) · [Лицензии сторонних компонентов](THIRD_PARTY_NOTICES.md)
