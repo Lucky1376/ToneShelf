@@ -1,9 +1,7 @@
 # Contributing to PixelPlayerOSS
 
 Thanks for your interest in improving PixelPlayerOSS! This guide covers the
-conventions that aren't obvious from the code alone. For a deeper architectural
-overview, see [CLAUDE.md](CLAUDE.md) (written for AI assistants but accurate for
-humans too).
+conventions that aren't obvious from the code alone.
 
 ## Getting started
 
@@ -46,7 +44,7 @@ These are easy to get wrong and will come up in review:
   position tick, so collecting all ~30 fields in a screen causes recomposition
   storms. Map to a small slice + `distinctUntilChanged()`. The reference pattern
   is `PlayerUiSheetSliceV2` in `UnifiedPlayerSheetV2`. See
-  [app/performance_analysis.md](app/performance_analysis.md) before touching list
+  [performance analysis (in Spanish)](app/performance_analysis.md) before touching list
   rendering, animations, or `PlayerUiState`.
 - **Prefer `ImmutableList<T>` over `List<T>` in `@Composable` params** for
   strong-skipping (`kotlinx.collections.immutable`). But `.toImmutableList()` is
