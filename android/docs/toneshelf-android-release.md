@@ -1,15 +1,17 @@
-# Сборка Android-релиза ToneShelf
+[Русский](toneshelf-android-release.ru.md) · **English**
 
-Для `toneshelf` workflow находится в корневом `.github/workflows/android-build.yml`, а проект в `android/`. На Android-ветке с проектом в корне workflow находится по тому же пути. Сборка использует JDK 21 и SDK 37.0. Версия и код берутся из `gradle.properties` Android-проекта. Перед выпуском проверьте, что код выше кода предыдущего установленного APK.
+# Building a ToneShelf Android release
 
-## APK для обновления
+On the shared `toneshelf` branch, the workflow is in `.github/workflows/android-build.yml` at the repository root, and the Android project is in `android/`. On Android branches where the project is at the repository root, the workflow uses the same path. The build uses JDK 21 and SDK 37.0. It reads the version and version code from the Android project's `gradle.properties`. Before releasing, check that the version code is higher than that of the previously installed APK.
 
-1. В настройках Actions добавьте секреты `TONESHELF_ANDROID_KEYSTORE_B64` и `TONESHELF_ANDROID_KEYSTORE_PASSWORD`. Первый содержит PKCS#12 исходного ключа ToneShelf в Base64. Второй содержит пароль хранилища и ключа.
-2. Запустите **Build ToneShelf Android** на нужной ветке с опцией **Sign with the ToneShelf update key**. Workflow сверит сертификат с ранее выпущенными APK ToneShelf.
-3. Скачайте артефакт с APK `arm64-v8a` и `armeabi-v7a`, картой соответствия R8 и `SHA256SUMS`. Проверьте обновление поверх предыдущей версии и приложите APK и контрольные суммы к релизу.
+## APKs for updates
 
-GitHub показывает ручной запуск, когда workflow доступен в ветке по умолчанию. На ветках `android-*` сборку запускает сам push. Пока workflow находится в отдельной ветке, её APK можно скачать из артефактов и подписать локально обычным ключом ToneShelf.
+1. In the Actions settings, add the `TONESHELF_ANDROID_KEYSTORE_B64` and `TONESHELF_ANDROID_KEYSTORE_PASSWORD` secrets. The first contains the PKCS#12 keystore for the original ToneShelf signing key, encoded in Base64. The second contains the password for the keystore and key.
+2. Run **Build ToneShelf Android** on the target branch with **Sign with the ToneShelf update key** enabled. The workflow checks the signing certificate against previously released ToneShelf APKs.
+3. Download the artifact containing the `arm64-v8a` and `armeabi-v7a` APKs, the R8 mapping file, and `SHA256SUMS`. Verify that the APK installs over the previous version, then attach the APKs and checksums to the release.
 
-Сборки без опции подписания сохраняют APK с суффиксом `-unsigned.apk`. Они подходят для проверки компиляции. Публикация выполняется отдельно, после проверки.
+GitHub shows the manual run option when the workflow is available on the default branch. On `android-*` branches, a push triggers the build. While the workflow is on a separate branch, you can download its APKs from the build artifacts and sign them locally with the usual ToneShelf key.
 
-[Синтаксис GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Пакеты Android SDK](https://developer.android.com/tools/sdkmanager)
+Builds with signing disabled produce APKs with the `-unsigned.apk` suffix. Use them to check that the project compiles. Publish the release separately after verification.
+
+[GitHub Actions workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Android SDK packages](https://developer.android.com/tools/sdkmanager)

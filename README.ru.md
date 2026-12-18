@@ -121,7 +121,7 @@
 
 авторы: **rizza** (Windows и Android), **velarance** (Linux). Android-версия ToneShelf — форк PixelPlayerOSS, который поддерживает lostf1sh. Windows- и Linux-версии ToneShelf написаны с нуля по мотивам PixelPlayerOSS. Aureal разработал оригинальный знак PixelPlayerOSS. [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)
 
-ToneShelf распространяется по GPL-3.0-or-later. [Лицензия](LICENSE) · [Документация источников](docs/sources.md)
+ToneShelf распространяется по GPL-3.0-or-later. [Лицензия](LICENSE) · [Документация источников](docs/sources.ru.md)
 
 ### Разработчикам
 
