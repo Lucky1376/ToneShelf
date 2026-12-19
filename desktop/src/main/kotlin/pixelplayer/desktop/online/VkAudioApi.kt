@@ -98,7 +98,8 @@ internal class VkApiException(val code: Int, message: String) : IOException(mess
 internal class VkAudioClient(private val account: VkMusicAccount) {
     private val libraryPages = VkCatalogCache<String?, VkLibraryPage>()
     private val playlistPages = VkCatalogCache<Int, List<VkPlaylist>>()
-    private val playlistContents = VkCatalogCache<String, List<VkTrack>>()
+    private val playlistContents = VkCatalogCache<Pair<String, String?>, List<VkTrack>>()
+    private val recommendations = VkCatalogCache<Unit, VkPlaylist>()
     private val artistPages = VkCatalogCache<VkArtist, VkArtistPage>()
     private val searchPages = VkCatalogCache<Pair<String, Boolean>, VkSearchPage>()
     private val continuationPages = VkCatalogCache<Pair<Boolean, String>, VkSearchPage>()
@@ -115,7 +116,8 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
 
     fun cachedLibrary() = libraryPages.peek(null)
     fun cachedPlaylists() = playlistPages.peek(0)
-    fun cachedPlaylist(playlist: VkPlaylist) = playlistContents.peek(playlist.key)
+    fun cachedPlaylist(playlist: VkPlaylist, section: String? = null) = playlistContents.peek(playlist.key to section)
+    fun cachedRecommendations() = recommendations.peek(Unit)
 
     suspend fun libraryPage(cursor: String?, refreshSeconds: Int) =
         libraryPages.load(cursor, refreshSeconds) { library(cursor) }
@@ -123,16 +125,31 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
     suspend fun playlistPage(offset: Int, refreshSeconds: Int) =
         playlistPages.load(offset, refreshSeconds) { playlists(offset) }
 
-    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int) =
-        playlistContents.load(playlist.key, refreshSeconds) { playlistTracks(playlist) }
+    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int, section: String? = null) =
+        playlistContents.load(playlist.key to section, refreshSeconds) { playlistTracks(playlist, section) }
+
+    suspend fun recommendationPlaylist(refreshSeconds: Int): VkPlaylist = recommendations.load(Unit, refreshSeconds) {
+        val userId = account.ensureSession()
+        val response = runInterruptible(Dispatchers.IO) {
+            callBlocking(linkedMapOf(
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "general",
+            ))
+        }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
+        val playlists = response.vkPayloadPair()?.second.asVkObject()?.arrayAt("playlists").orEmpty()
+        parseVkForYouPlaylist(playlists) ?: throw IOException(tr("В VK пока нет подборки «Для вас»."))
+    }
 
     suspend fun library(cursor: String?): VkLibraryPage = runInterruptible(Dispatchers.IO) { libraryBlocking(cursor) }
 
     internal fun libraryBlocking(cursor: String?): VkLibraryPage {
-        runBlocking { account.ensureSession() }
+        val userId = runBlocking { account.ensureSession() }
         val response = if (cursor == null) {
             callBlocking(linkedMapOf(
-                "act" to "section", "is_layer" to "0", "owner_id" to (account.cachedUserId ?: 0).toString(), "section" to "all",
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "all",
             ))
         } else {
             val separator = cursor.indexOf('|')
@@ -143,10 +160,14 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
                 "start_from" to cursor.substring(separator + 1),
             ))
         }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")?.takeIf { it >= 1000 }
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
         val (items, more) = parseSectionPage(response)
         if (items.isEmpty() && more == null && cursor == null) {
             // Диагностика: показываем, какие куки уходили и что вернул VK.
-            val cookieNames = vkSharedJar.header("https://vk.ru/al_audio.php")
+            val cookieNames = account.sessionCookies.header("https://vk.ru/al_audio.php")
                 .split("; ").mapNotNull { c -> c.substringBefore("=").takeIf { it.isNotBlank() } }
             throw IOException(tr(
                 "al_audio без списка треков. Куки: {0}. Ответ VK: {1}",
@@ -221,12 +242,18 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         val overview = searchOverview(artist.name, ownLibrary = false)
         val preview = assembleArtistPage(artist, overview)
         onPreview(preview)
-        coroutineScope {
+        val page = coroutineScope {
             val tracks = async { artistSearchSection(artist, overview, VkSearchKind.Tracks).items }
             val releases = async { artistSearchSection(artist, overview, VkSearchKind.Albums).releases }
             assembleArtistPage(artist, overview, tracks.await(), releases.await())
         }
+        page.withAlbumTracks(requireArtistIdentity = overview.hasAmbiguousArtist(artist)) { album ->
+            cachedPlaylist(album) ?: playlistTracks(album, section = null)
+        }
     }
+
+    private fun VkSearchPage.hasAmbiguousArtist(artist: VkArtist) =
+        artists.count { it.name.equals(artist.name, ignoreCase = true) } > 1
 
     private suspend fun artistSearchSection(artist: VkArtist, overview: VkSearchPage, kind: VkSearchKind): VkSearchPage {
         val block = overview.blocks[kind] ?: return VkSearchPage()
@@ -240,7 +267,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         moreReleases: List<VkPlaylist> = emptyList(),
     ): VkArtistPage {
         val profile = vkArtistProfile(artist, overview.copy(items = overview.items + moreTracks))
-        val ambiguous = overview.artists.count { it.name.equals(artist.name, ignoreCase = true) } > 1
+        val ambiguous = overview.hasAmbiguousArtist(artist)
         val tracks = (overview.items + moreTracks).filter { vkArtistMatches(it, profile, requireSlug = ambiguous) }
             .distinctBy(VkTrack::key)
         val releases = vkArtistAlbums(profile, tracks, overview.releases + moreReleases, requireTrackMatch = ambiguous)
@@ -331,9 +358,9 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             ?: emptyList()
     }
 
-    suspend fun playlistTracks(playlist: VkPlaylist): List<VkTrack> = runInterruptible(Dispatchers.IO) {
+    private suspend fun playlistTracks(playlist: VkPlaylist, section: String?): List<VkTrack> = runInterruptible(Dispatchers.IO) {
         val userId = runBlocking { account.ensureSession() }
-        val context = when {
+        val context = section ?: when {
             playlist.ownerId == userId -> "my"
             playlist.ownerId < 0 -> "group_list"
             else -> "user_playlists"
@@ -351,6 +378,12 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             "playlist_id" to playlist.id.toString(),
             "type" to "playlist",
         ))
+        if (section == "general") {
+            val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+            if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+                throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+            }
+        }
         val (first, _) = response.vkPayloadPair() ?: return@runInterruptible emptyList()
         val rawPlaylist = first.asVkObject()
         val list = rawPlaylist?.getOrNull("list")?.asVkArray() ?: emptyList()
@@ -386,7 +419,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         val text = postForm("https://vk.ru/al_audio.php", LinkedHashMap(fields).apply {
             putIfAbsent("al", "1")
             putIfAbsent("claim", "0")
-        }, mapOf("X-Requested-With" to "XMLHttpRequest"))
+        }, mapOf("X-Requested-With" to "XMLHttpRequest"), account.sessionCookies)
         val cleaned = if (text.startsWith("<!--")) text.removePrefix("<!--") else text
         val parsed = runCatching { Json.parseToJsonElement(cleaned) }.getOrNull().asVkObject()
             ?: throw IOException(tr("Не удалось прочитать ответ VK."))

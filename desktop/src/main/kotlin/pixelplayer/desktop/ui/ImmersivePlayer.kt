@@ -32,11 +32,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
-import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
 
 @Composable
-internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: CoverData?, exit: () -> Unit) {
+internal fun ImmersivePlayer(
+    state: PlayerState, model: PlayerModel, cover: CoverData?, exit: () -> Unit,
+    openAlbum: (() -> Unit)?, artists: List<ArtistOption>, openArtist: (String) -> Unit,
+) {
     val palette = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
@@ -78,7 +80,8 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
             val animate = LocalPixelMotion.current
             val art: @Composable (Modifier) -> Unit = { bounds ->
                 transition.AnimatedContent(
-                    modifier = bounds.coverSwipe(model, track.path).clip(shape),
+                    modifier = bounds.coverSwipe(model, track.path).clip(shape)
+                        .playerLink(tr("Открыть альбом"), openAlbum, onArt = true),
                     contentKey = { it.track.path },
                     transitionSpec = { trackEnter(animate) togetherWith trackExit(animate) },
                 ) { shown -> Cover(shown.cover, Modifier.fillMaxSize(), shape, shown.track, true) }
@@ -94,8 +97,10 @@ internal fun ImmersivePlayer(state: PlayerState, model: PlayerModel, cover: Cove
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(shown.track.displayTitle(), style = MaterialTheme.typography.displaySmall,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(shown.track.displayArtist(), style = MaterialTheme.typography.titleLarge,
-                                    color = palette.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                PlayerArtistLabel(
+                                    shown.track, artists.takeIf { shown.track.path == track.path }.orEmpty(), openArtist,
+                                    MaterialTheme.typography.titleLarge, palette.onSurfaceVariant,
+                                )
                                 if (shown.track.path in state.downloadedPaths) DownloadedBadge()
                             }
                         }

@@ -1,8 +1,12 @@
 package pixelplayer.desktop.online
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 import java.util.Locale
 
 internal data class VkArtist(val name: String, val slug: String = "", val cover: String = "", val id: String = "") {
@@ -13,10 +17,39 @@ internal data class VkArtistPage(
     val artist: VkArtist,
     val tracks: List<VkTrack>,
     val albums: List<VkPlaylist>,
+    val tracksFromAlbums: Boolean = false,
 )
+
+internal suspend fun VkArtistPage.withAlbumTracks(
+    requireArtistIdentity: Boolean,
+    loadAlbum: suspend (VkPlaylist) -> List<VkTrack>,
+): VkArtistPage {
+    if (tracks.isNotEmpty() || albums.isEmpty()) return this
+    val samples = albums.filter(VkPlaylist::officialAlbum).sortedBy { it.count <= 1 }.take(3)
+    val loaded = coroutineScope {
+        samples.map { album ->
+            async {
+                try {
+                    loadAlbum(album)
+                } catch (_: IOException) {
+                    emptyList()
+                }
+            }
+        }.awaitAll()
+    }.flatten().filter { vkArtistMatches(it, artist, requireSlug = requireArtistIdentity) }.distinctBy(VkTrack::key)
+    return if (loaded.isEmpty()) this else copy(tracks = loaded, tracksFromAlbums = true)
+}
 
 internal enum class VkSearchKind(val blockName: String) {
     Tracks("audios"), Albums("albums"), Artists("artists"), Playlists("playlists")
+}
+
+internal fun parseVkForYouPlaylist(entries: List<JsonElement>): VkPlaylist? = entries.firstNotNullOfOrNull { entry ->
+    val data = entry as? JsonObject ?: return@firstNotNullOfOrNull null
+    val title = vkUnescape(data.stringAt("title").orEmpty()).trim().lowercase(Locale.ROOT)
+    if (data.stringAt("is_generated_playlist") in setOf("true", "1") && title in setOf("для вас", "for you")) {
+        parsePlaylist(data)
+    } else null
 }
 
 private val artistPath = Regex("""(?:https://(?:m\.)?vk\.(?:ru|com))?/artist/([A-Za-z0-9._%-]+)(?:[?#].*)?""")

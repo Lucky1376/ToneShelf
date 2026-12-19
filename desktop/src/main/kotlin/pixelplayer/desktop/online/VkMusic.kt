@@ -67,19 +67,17 @@ internal class VkMusicAccount(private val appDirectory: Path) {
     }
     private val mutableProfile = MutableStateFlow(readProfile())
     val profile = mutableProfile.asStateFlow()
-    @Volatile internal var catalogClient = VkAudioClient(this)
-        private set
+    private val mutableCatalogClient = MutableStateFlow(VkAudioClient(this))
+    val catalogClient = mutableCatalogClient.asStateFlow()
     private val browserDir = appDirectory.resolve("kcef").toFile()
     private val browserRemoval = appDirectory.resolve(".remove-vk-chromium")
     private val mutableBrowserInstallation = MutableStateFlow<VkBrowserInstallation>(VkBrowserInstallation.Checking)
     val browserInstallation = mutableBrowserInstallation.asStateFlow()
 
     @Volatile internal var cachedUserId: Long? = readSession()
-    private val jar: VkCookieJar get() = vkSharedJar
-
-    init {
-        VkJarHolder.jar = vkSharedJar
-    }
+        private set
+    internal val sessionCookies: VkCookieJar get() = vkSharedJar
+    private val jar: VkCookieJar get() = sessionCookies
 
     suspend fun signInStart(login: String, password: String) = login(login, password)
 
@@ -289,13 +287,14 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         }
     }
 
+    @Synchronized
     fun disconnect() {
         cookiesSecret.clear()
         credentialsSecret.clear()
-        updateProfile(null)
         cachedUserId = null
+        vkSharedJar = VkCookieJar()
         Files.deleteIfExists(sessionFile)
-        jar.clear()
+        updateProfile(null)
     }
 
     suspend fun checkBrowserInstallation() {
@@ -359,11 +358,11 @@ internal class VkMusicAccount(private val appDirectory: Path) {
 
     suspend fun yandexLogin(): String = VkWebLoginWindow.openYandex(browserDir)
 
-    suspend fun webLogin(): VkQrConfirmed {
+    suspend fun webLogin(confirm: suspend (VkMusicProfile) -> Boolean): VkQrConfirmed? {
         webLoginStatus.value = null
         // Явный вход через браузер ВСЕГДА открывает окно для свежего QR — даже если
         // сохранённая сессия ещё жива. Тихое восстановление живёт в restoreSession().
-        val cookies = try {
+        val browserSession = try {
             VkWebLoginWindow.openAndCapture(browserDir) { status ->
                 debugLog("webLogin окно: $status")
                 webLoginStatus.value = status
@@ -372,32 +371,29 @@ internal class VkMusicAccount(private val appDirectory: Path) {
             mutableBrowserInstallation.value = VkBrowserInstallation.Required
             throw e
         }
-        if (cookies.isEmpty()) throw IOException(tr("Вход отменён."))
-        debugLog("webLogin захват: ${cookies.size} кук")
-        runInterruptible(Dispatchers.IO) {
-            jar.importWeb(cookies)
-            jar.save(cookiesSecret, VK_COOKIES_ADDRESS)
-        }
+        debugLog("webLogin owner shown by browser: ${browserSession.userId}")
+        val captured = VkCookieJar().apply { importWeb(browserSession.cookies) }
         // Сразу после ввода кода куки и сессия ещё оседают — al_audio может отвечать "3"
         // несколько секунд. Повторяем проверку, прежде чем объявлять сессию негодной.
         var ownerId: Long? = null
         var authError: IOException? = null
         for (attempt in 1..5) {
             try {
-                ownerId = resolveSessionOwner()
-                break
+                ownerId = resolveSessionOwner(captured)
+                if (ownerId == browserSession.userId) break
             } catch (e: IOException) {
                 authError = e
-                if (attempt < 5) {
-                    debugLog("webLogin: VK не принял сессию (попытка $attempt/5), ждём 3 с")
-                    delay(3000)
-                }
             }
+            if (attempt < 5) delay(3000)
         }
         val finalOwnerId = ownerId ?: throw (authError
             ?: IOException(tr("Не удалось определить пользователя VK.")))
+        if (finalOwnerId != browserSession.userId) {
+            throw IOException(tr("VK вернул другую медиатеку. Повтори вход в нужный аккаунт."))
+        }
+        if (!confirm(VkMusicProfile("id$finalOwnerId"))) return null
         debugLog("webLogin owner_id=$finalOwnerId")
-        finishWebLogin(finalOwnerId)
+        runInterruptible(Dispatchers.IO) { finishWebLogin(finalOwnerId, captured) }
         return VkQrConfirmed(superAppToken = "", userId = finalOwnerId)
     }
 
@@ -425,11 +421,11 @@ internal class VkMusicAccount(private val appDirectory: Path) {
      * не принял; иначе owner_id берём из statsMeta.id ответа (remixuid/числовая p/feed
      * надёжно не работают: remixuid отсутствует, p — токен vk1.a, feed отдаёт 302).
      */
-    private suspend fun resolveSessionOwner(): Long? {
+    private suspend fun resolveSessionOwner(cookies: VkCookieJar = jar): Long? {
         val body = runCatching {
             postForm("https://vk.ru/al_audio.php", linkedMapOf(
                 "al" to "1", "claim" to "0", "act" to "section", "is_layer" to "0", "section" to "all",
-            ), mapOf("X-Requested-With" to "XMLHttpRequest"))
+            ), mapOf("X-Requested-With" to "XMLHttpRequest"), cookies)
         }.getOrNull() ?: return null.also { debugLog("webLogin: al_audio недоступен") }
         val json = runCatching { Json.parseToJsonElement(
             if (body.startsWith("<!--")) body.removePrefix("<!--") else body) }.getOrNull() as? JsonObject
@@ -439,15 +435,20 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         debugLog("webLogin al_audio → payload[0]=$status, statsMeta.id=$ownerId, ${body.length} байт")
         if (status == "3") throw IOException(tr("VK не принял сессию для музыки — войди заново."))
         if (status != "0") return null
-        return ownerId ?: jar.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 }
+        return ownerId ?: cookies.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 }
     }
 
-    private fun finishWebLogin(ownerId: Long) {
-        cachedUserId = ownerId
+    @Synchronized
+    internal fun finishWebLogin(ownerId: Long, cookies: VkCookieJar? = null) {
         Files.createDirectories(appDirectory)
+        if (cookies != null && cachedUserId != ownerId) credentialsSecret.clear()
+        cookies?.save(cookiesSecret, VK_COOKIES_ADDRESS)
         Files.writeString(sessionFile, Json.encodeToString(VkSessionInfo(ownerId)))
-        if (mutableProfile.value == null) {
-            VkMusicProfile("id$ownerId").validated()?.let(::updateProfile)
+        if (cookies != null) vkSharedJar = cookies
+        cachedUserId = ownerId
+        val handle = "id$ownerId"
+        if (mutableProfile.value?.handle != handle) {
+            VkMusicProfile(handle).validated()?.let(::updateProfile)
         }
     }
 
@@ -597,7 +598,7 @@ internal class VkMusicAccount(private val appDirectory: Path) {
                 Files.deleteIfExists(temporary)
             }
         }
-        if (accountChanged) catalogClient = VkAudioClient(this)
+        if (accountChanged) mutableCatalogClient.value = VkAudioClient(this)
         mutableProfile.value = profile
     }
 
@@ -691,6 +692,10 @@ internal class VkCookieJar {
         val now = System.currentTimeMillis()
         for (headerValue in setCookieHeaders) {
             for (cookie in runCatching { HttpCookie.parse(headerValue) }.getOrDefault(emptyList())) {
+                if (cookie.maxAge == 0L) {
+                    cookies.remove(cookie.name)
+                    continue
+                }
                 val domain = cookie.domain?.lowercase()?.takeIf { it.isNotBlank() }
                     ?: runCatching { URI(url) }.getOrNull()?.host?.lowercase()
                     ?: continue
@@ -712,9 +717,6 @@ internal class VkCookieJar {
     fun notEmpty() = cookies.isNotEmpty()
 
     @Synchronized
-    fun clear() = cookies.clear()
-
-    @Synchronized
     fun save(secret: CredentialStore, address: String) {
         val list = cookies.values.map {
             VkStoredCookie(it.name, it.value, it.domain, it.expiresAtMs / 1000, it.secure)
@@ -726,8 +728,9 @@ internal class VkCookieJar {
 
     @Synchronized
     fun importWeb(entries: List<VkWebCookie>) {
-        for (c in entries) {
-            cookies[c.name] = Entry(name = c.name, value = c.value, domain = c.domain, secure = true, expiresAtMs = 0)
+        // The music endpoint lives on vk.ru. Keep its cookies when both aliases set the same name.
+        for (c in entries.filter { isVkWebHost(it.domain) }.sortedBy { it.domain.trimStart('.').equals("vk.ru", true) }) {
+            cookies[c.name] = Entry(c.name, c.value, c.domain, secure = true, expiresAtMs = 0)
         }
     }
 
@@ -775,27 +778,24 @@ private val vkWebClient: HttpClient = HttpClient.newBuilder()
     .build()
 
 /** Single web-session cookie jar (there is one VK account per app instance). */
-internal val vkSharedJar = VkCookieJar()
-private object VkJarHolder {
-    @Volatile var jar: VkCookieJar? = null
-}
+@Volatile private var vkSharedJar = VkCookieJar()
 
-/** GET with manual redirect following, absorbing Set-Cookie on every hop into the shared jar. */
-internal fun get(url: String, hops: Int = 0): String {
+/** GET with manual redirects that keep using the same login session. */
+internal fun get(url: String, hops: Int = 0, cookies: VkCookieJar = vkSharedJar): String {
     val request = HttpRequest.newBuilder(URI(url))
         .timeout(Duration.ofSeconds(20))
         .header("User-Agent", VK_WEB_UA)
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-        .apply { val cookie = vkSharedJar.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
+        .apply { val cookie = cookies.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
         .GET()
         .build()
     val response = vkWebClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-    vkSharedJar.absorb(url, response.headers().allValues("Set-Cookie"))
+    cookies.absorb(url, response.headers().allValues("Set-Cookie"))
     TimedServerBody(response.body(), Duration.ofSeconds(20)).use { body ->
         val status = response.statusCode()
         if (status in 300..399 && hops < 5) {
             val location = response.headers().firstValue("Location").orElse(null) ?: return ""
-            return get(URI(url).resolve(location).toString(), hops + 1)
+            return get(URI(url).resolve(location).toString(), hops + 1, cookies)
         }
         val bytes = body.readNBytes(VK_HTML_LIMIT + 1)
         if (bytes.size > VK_HTML_LIMIT) throw IOException(tr("VK вернул слишком большую страницу."))
@@ -807,12 +807,13 @@ internal fun postFormFull(
     url: String,
     fields: Map<String, String>,
     extraHeaders: Map<String, String> = emptyMap(),
+    cookies: VkCookieJar = vkSharedJar,
 ): Pair<Int, String> {
     val request = HttpRequest.newBuilder(URI(url))
         .timeout(Duration.ofSeconds(20))
         .header("User-Agent", VK_WEB_UA)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .apply { val cookie = vkSharedJar.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
+        .apply { val cookie = cookies.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
         .apply { extraHeaders.forEach { (key, value) -> header(key, value) } }
         .POST(HttpRequest.BodyPublishers.ofString(
             fields.entries.joinToString("&") { (key, value) ->
@@ -821,7 +822,7 @@ internal fun postFormFull(
         ))
         .build()
     val response = vkWebClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-    vkSharedJar.absorb(url, response.headers().allValues("Set-Cookie"))
+    cookies.absorb(url, response.headers().allValues("Set-Cookie"))
     val contentType = response.headers().firstValue("Content-Type").orElse("")
     val charsetName = contentType.substringAfter("charset=", "").substringBefore(';').trim()
     val charset = charsetName.takeIf { it.isNotEmpty() }
@@ -834,8 +835,12 @@ internal fun postFormFull(
     }
 }
 
-internal fun postForm(url: String, fields: Map<String, String>, extraHeaders: Map<String, String> = emptyMap()): String =
-    postFormFull(url, fields, extraHeaders).second
+internal fun postForm(
+    url: String,
+    fields: Map<String, String>,
+    extraHeaders: Map<String, String> = emptyMap(),
+    cookies: VkCookieJar = vkSharedJar,
+): String = postFormFull(url, fields, extraHeaders, cookies).second
 
 internal fun postJson(url: String, fields: Map<String, String>, extraHeaders: Map<String, String> = emptyMap()): JsonObject {
     val text = postForm(url, fields, extraHeaders)
@@ -845,11 +850,12 @@ internal fun postJson(url: String, fields: Map<String, String>, extraHeaders: Ma
 
 /** POST that returns only the redirect Location (used by the final QR web-session exchange). */
 internal fun postFormLocation(url: String, fields: Map<String, String>, extraHeaders: Map<String, String> = emptyMap()): String? {
+    val cookies = vkSharedJar
     val request = HttpRequest.newBuilder(URI(url))
         .timeout(Duration.ofSeconds(20))
         .header("User-Agent", VK_WEB_UA)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .apply { val cookie = vkSharedJar.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
+        .apply { val cookie = cookies.header(url); if (cookie.isNotEmpty()) header("Cookie", cookie) }
         .apply { extraHeaders.forEach { (key, value) -> header(key, value) } }
         .POST(HttpRequest.BodyPublishers.ofString(
             fields.entries.joinToString("&") { (key, value) ->
@@ -858,7 +864,7 @@ internal fun postFormLocation(url: String, fields: Map<String, String>, extraHea
         ))
         .build()
     val response = vkWebClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-    vkSharedJar.absorb(url, response.headers().allValues("Set-Cookie"))
+    cookies.absorb(url, response.headers().allValues("Set-Cookie"))
     response.body().use { }
     return response.headers().firstValue("Location").orElse(null)
 }

@@ -20,6 +20,7 @@ import pixelplayer.desktop.platform.CredentialStore
 import pixelplayer.desktop.platform.credentialStore
 import java.io.IOException
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -45,8 +46,17 @@ internal const val YANDEX_MUSIC_LOGIN =
 
 internal data class YandexProfile(val uid: Long, val name: String, val hasPlus: Boolean)
 internal data class YandexPlaylist(val kind: Long, val title: String, val cover: String?, val trackCount: Long?)
-internal data class YandexTrack(val track: Track, val cover: String?, val artists: List<YandexRelease>)
-internal data class YandexTrackPage(val tracks: List<YandexTrack>, val nextPage: Int?)
+internal data class YandexTrack(
+    val track: Track,
+    val cover: String?,
+    val artists: List<YandexRelease>,
+    val album: YandexRelease? = null,
+)
+internal data class YandexTrackPage(
+    val tracks: List<YandexTrack>,
+    val nextPage: Int?,
+    val release: YandexRelease? = null,
+)
 internal enum class YandexCatalog(val type: String, val label: String) {
     TRACK("track", "Треки"), ALBUM("album", "Альбомы"), ARTIST("artist", "Артисты"),
     PLAYLIST("playlist", "Плейлисты"),
@@ -134,10 +144,28 @@ internal class YandexMusic(
     }
 
     suspend fun search(query: String, page: Int = 0): YandexTrackPage = runInterruptible(Dispatchers.IO) {
-        val search = fetch("/search?type=track&page=$page&text=" + encode(query), authenticated().token)
+        val token = authenticated().token
+        val search = fetch("/search?type=track&page=$page&text=" + encode(query), token)
         val tracks = search.field("tracks")
         val results = tracks.field("results").array()
-        YandexTrackPage(results.mapNotNull(::parseTrack), nextYandexPage(tracks, page, results.size, pageSize(search)))
+        val parsed = results.mapNotNull(::parseTrack)
+        val directTracks = if (page == 0 && parsed.none { it.searchMatchPriority(query) < 2 }) {
+            val artist = parsed.firstNotNullOfOrNull { hit ->
+                hit.artists.firstOrNull { it.title.equals(query, ignoreCase = true) }
+            }
+            artist?.let { exact ->
+                try {
+                    fetch("/artists/${exact.id}/brief-info", token).field("popularTracks").array()
+                        .mapNotNull(::parseTrack)
+                        .filter { it.artists.firstOrNull()?.id == exact.id }
+                        .take(5)
+                } catch (_: IOException) {
+                    emptyList()
+                }
+            }.orEmpty()
+        } else emptyList()
+        val ranked = (parsed + directTracks).distinctBy { it.track.path }.sortedBy { it.searchMatchPriority(query) }
+        YandexTrackPage(ranked, nextYandexPage(tracks, page, results.size, pageSize(search)))
     }
 
     suspend fun searchReleases(query: String, catalog: YandexCatalog, page: Int = 0): YandexReleasePage =
@@ -150,10 +178,15 @@ internal class YandexMusic(
             YandexReleasePage(entries, nextYandexPage(result, page, items.size, pageSize(search)))
         }
 
+    private val artistCovers = ConcurrentHashMap<Long, String>()
+
+    suspend fun artistCover(id: Long): String? = artistCovers[id] ?: artist(id).artist.cover
+
     suspend fun artist(id: Long): YandexArtist = runInterruptible(Dispatchers.IO) {
         val result = fetch("/artists/$id/brief-info", authenticated().token)
         val info = result.field("artist")
         val entry = parseRelease(info, YandexCatalog.ARTIST) ?: throw YandexMusicException(YandexFailure.REQUEST)
+        entry.cover?.let { artistCovers[id] = it }
         fun releases(key: String, catalog: YandexCatalog = YandexCatalog.ALBUM) =
             result.field(key).array().mapNotNull { parseRelease(it, catalog) }.distinctBy { it.id to it.owner }
         val description = info.field("description").field("text").str()
@@ -188,8 +221,11 @@ internal class YandexMusic(
         val id = release.id
         when (release.catalog) {
             YandexCatalog.ALBUM -> {
-                val volumes = fetch("/albums/$id/with-tracks", token).field("volumes").array()
-                YandexTrackPage(volumes.flatMap { it.array() }.mapNotNull(::parseTrack), null)
+                val album = fetch("/albums/$id/with-tracks", token)
+                val details = parseRelease(album, YandexCatalog.ALBUM)
+                val tracks = album.field("volumes").array().flatMap { it.array() }.mapNotNull(::parseTrack)
+                    .map { item -> if (item.album == null) item.copy(album = details ?: release) else item }
+                YandexTrackPage(tracks, null, details)
             }
             YandexCatalog.ARTIST -> artistTracksPage(id, page, token)
             YandexCatalog.PLAYLIST -> {
@@ -272,6 +308,14 @@ internal class YandexMusic(
         }
         if (session !== connected) throw YandexMusicException(YandexFailure.TOKEN)
         tracks
+    }
+
+    suspend fun trackDetails(path: String): YandexTrack? = runInterruptible(Dispatchers.IO) {
+        val id = yandexTrackId(path) ?: return@runInterruptible null
+        val connected = authenticated()
+        val track = tracksById(listOf(id), connected.token).firstOrNull()
+        if (session !== connected) throw YandexMusicException(YandexFailure.TOKEN)
+        track
     }
 
     private fun tracksById(ids: List<String>, token: String): List<YandexTrack> =
@@ -424,6 +468,19 @@ private fun parseArtistLink(item: JsonElement?, urlField: String): YandexArtistL
     return YandexArtistLink(title, uri.toString())
 }
 
+// Keep the service's order within each group, including matches from other metadata.
+private fun YandexTrack.searchMatchPriority(query: String): Int {
+    val title = track.title.substringBeforeLast(" (", track.title)
+    return when {
+        track.title.equals(query, ignoreCase = true) || title.equals(query, ignoreCase = true) -> 0
+        artists.firstOrNull()?.title.equals(query, ignoreCase = true) -> 1
+        artists.any { it.title.equals(query, ignoreCase = true) } -> 2
+        track.title.contains(query, ignoreCase = true) ||
+            artists.any { it.title.contains(query, ignoreCase = true) } -> 3
+        else -> 4
+    }
+}
+
 private fun parseTrack(item: JsonElement?): YandexTrack? {
     val id = item.field("id").str()?.takeIf(trackId::matches) ?: return null
     val title = item.field("title").str()?.takeIf(String::isNotBlank) ?: return null
@@ -442,7 +499,7 @@ private fun parseTrack(item: JsonElement?): YandexTrack? {
         album = album.field("title").str().orEmpty(),
         durationMs = item.field("durationMs").number()?.coerceAtLeast(0) ?: 0,
     )
-    return YandexTrack(track, yandexCover(item) ?: yandexCover(album), artists)
+    return YandexTrack(track, yandexCover(item) ?: yandexCover(album), artists, parseRelease(album, YandexCatalog.ALBUM))
 }
 
 private fun yandexCover(item: JsonElement?): String? {

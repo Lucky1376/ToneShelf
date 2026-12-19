@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,36 +108,60 @@ internal fun YandexMusicSettings(
     }
 }
 
-private enum class YandexSection(val label: String) {
+internal enum class YandexSection(val label: String) {
     LIKES("Мне нравится"), SEARCH("Поиск"), PLAYLISTS("Плейлисты"), WAVE("Моя волна"),
+}
+
+internal data class YandexPageRequest(
+    val uid: Long,
+    val section: YandexSection,
+    val catalog: YandexCatalog,
+    val query: String,
+    val revision: Int,
+)
+
+internal class YandexPageMemory {
+    val section = mutableStateOf(YandexSection.LIKES)
+    val catalog = mutableStateOf(YandexCatalog.TRACK)
+    val query = mutableStateOf("")
+    val submitted = mutableStateOf("")
+    val revision = mutableIntStateOf(0)
+    val tracks = mutableStateOf<List<YandexTrack>>(emptyList())
+    val entries = mutableStateOf<List<YandexRelease>>(emptyList())
+    val nextPage = mutableStateOf<Int?>(null)
+    val release = mutableStateOf<YandexRelease?>(null)
+    val artist = YandexArtistMemory()
+    var loaded: YandexPageRequest? = null
 }
 
 @Composable
 internal fun YandexMusicPage(
-    model: PlayerModel, state: PlayerState,
-    initialRelease: YandexRelease? = null,
-    back: () -> Unit = {},
+    model: PlayerModel,
+    state: PlayerState,
+    memory: YandexPageMemory,
+    opened: YandexRelease?,
+    back: () -> Unit,
+    openRelease: (YandexRelease) -> Unit,
 ) {
     val account = model.yandexMusic
     val profile by account.profile.collectAsState()
     val connected = profile ?: return
     val scope = rememberCoroutineScope()
-    var section by remember(connected, initialRelease) {
-        mutableStateOf(if (initialRelease == null) YandexSection.LIKES else YandexSection.SEARCH)
-    }
-    var catalog by remember(connected) { mutableStateOf(YandexCatalog.TRACK) }
-    var query by remember(connected) { mutableStateOf("") }
-    var submitted by remember(connected) { mutableStateOf("") }
-    val albumGridState = key(connected, submitted) { rememberLazyGridState() }
-    var revision by remember(connected) { mutableIntStateOf(0) }
-    var opened by remember(connected, initialRelease) { mutableStateOf(initialRelease) }
-    var releaseParents by remember(connected, initialRelease) { mutableStateOf(emptyList<YandexRelease>()) }
-    var tracks by remember(connected) { mutableStateOf<List<YandexTrack>>(emptyList()) }
-    var nextPage by remember(connected) { mutableStateOf<Int?>(null) }
-    var entries by remember(connected) { mutableStateOf<List<YandexRelease>>(emptyList()) }
+    var section by memory.section
+    var catalog by memory.catalog
+    var query by memory.query
+    var submitted by memory.submitted
+    val albumGridState = key(connected.uid, submitted) { rememberLazyGridState() }
+    val listState = key(connected.uid, section, catalog, submitted) { rememberLazyListState() }
+    var revision by memory.revision
+    var tracks by memory.tracks
+    var nextPage by memory.nextPage
+    var entries by memory.entries
+    var resolvedRelease by memory.release
+    var searchPending by remember { mutableStateOf(false) }
     var newPlaylist by remember(connected) { mutableStateOf(false) }
     var playlistTitle by remember(connected) { mutableStateOf("") }
-    var busy by remember(connected) { mutableStateOf(true) }
+    var busy by remember(connected) { mutableStateOf(memory.loaded == null) }
     var moreBusy by remember(connected) { mutableStateOf(false) }
     var mutationBusy by remember(connected) { mutableStateOf(false) }
     var playbackSelection by remember(connected) { mutableIntStateOf(0) }
@@ -143,8 +169,8 @@ internal fun YandexMusicPage(
     val wave by model.yandexWave.collectAsState()
     val likedIds by account.likedIds.collectAsState()
     val likeBusy by model.yandexLikeBusy.collectAsState()
-    LaunchedEffect(connected.uid, section) {
-        if (section != YandexSection.LIKES && account.likedIds.value == null) {
+    LaunchedEffect(connected.uid, section, opened) {
+        if ((section != YandexSection.LIKES || opened != null) && account.likedIds.value == null) {
             try {
                 account.refreshLikedIds()
             } catch (_: YandexMusicException) {
@@ -153,40 +179,26 @@ internal fun YandexMusicPage(
         }
     }
 
-    fun openRelease(release: YandexRelease) {
-        opened?.let { releaseParents = releaseParents + it }
-        opened = release
-    }
-
-    fun closeRelease() {
-        val parent = releaseParents.lastOrNull()
-        if (parent != null) {
-            releaseParents = releaseParents.dropLast(1)
-            opened = parent
-        } else if (initialRelease != null) {
-            back()
-        } else {
-            opened = null
-        }
-    }
-
     val artist = opened?.takeIf { it.catalog == YandexCatalog.ARTIST }
     if (artist != null) {
-        YandexArtistPage(artist, model, state, connected.hasPlus, ::closeRelease, ::openRelease)
+        YandexArtistPage(artist, memory.artist, model, state, connected.hasPlus, back, openRelease)
         return
     }
 
-    fun submit() {
+    fun submit(type: YandexCatalog = catalog) {
+        searchPending = false
         submitted = query.trim()
-        opened = null
-        releaseParents = emptyList()
-        revision++
+        if (submitted.isNotEmpty()) {
+            catalog = type
+            section = YandexSection.SEARCH
+        } else if (section == YandexSection.SEARCH) {
+            section = YandexSection.LIKES
+        }
     }
 
-    val searchText = query.trim()
-    LaunchedEffect(section, opened, searchText, submitted) {
-        if (section == YandexSection.SEARCH && opened == null && searchText != submitted) {
-            if (searchText.isNotEmpty()) delay(400)
+    LaunchedEffect(query, searchPending) {
+        if (searchPending) {
+            if (query.isNotBlank()) delay(400)
             submit()
         }
     }
@@ -195,6 +207,7 @@ internal fun YandexMusicPage(
         model.rememberYandexTracks(result.tracks)
         tracks = (tracks + result.tracks).distinctBy { it.track.path }
         nextPage = result.nextPage
+        resolvedRelease = result.release ?: resolvedRelease
     }
 
     fun assign(result: YandexReleasePage) {
@@ -234,7 +247,10 @@ internal fun YandexMusicPage(
         }
     }
 
-    LaunchedEffect(section, catalog, submitted, revision, opened) {
+    val request = YandexPageRequest(connected.uid, section, catalog, submitted, revision)
+    LaunchedEffect(request) {
+        if (memory.loaded == request) return@LaunchedEffect
+        memory.loaded = null
         busy = true
         error = null
         tracks = emptyList()
@@ -254,6 +270,7 @@ internal fun YandexMusicPage(
                     else assign(account.searchReleases(submitted, catalog))
                 }
             }
+            memory.loaded = request
         } catch (e: CancellationException) {
             throw e
         } catch (e: YandexMusicException) {
@@ -264,45 +281,48 @@ internal fun YandexMusicPage(
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(tr("Яндекс Музыка"), style = MaterialTheme.typography.headlineSmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            YandexSection.entries.forEach { tab ->
-                Pill(tr(tab.label), section == tab, compact = true) {
-                    opened = null
-                    releaseParents = emptyList()
-                    section = tab
+        if (opened == null) {
+            Text(tr("Яндекс Музыка"), style = MaterialTheme.typography.headlineSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                YandexSection.entries.forEach { tab ->
+                    Pill(tr(tab.label), section == tab, compact = true) {
+                        searchPending = false
+                        section = tab
+                    }
                 }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
+                Text(tr("Яндекс Музыка"), style = MaterialTheme.typography.titleMedium)
             }
         }
         if (!connected.hasPlus) Text(YandexFailure.SUBSCRIPTION.label(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (section == YandexSection.SEARCH && opened == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    query, { query = it }, Modifier.weight(1f), singleLine = true,
-                    shape = CircleShape,
-                    placeholder = { Text(tr("Поиск в Яндекс Музыке")) },
-                    leadingIcon = { PixelIcon(Glyph.Search, null) },
-                    trailingIcon = if (query.isBlank()) null else {
-                        { ToolIcon(Glyph.Close, tr("Очистить")) { query = ""; submit() } }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
-                )
-                Button(enabled = query.isNotBlank(), onClick = { submit() }) { Text(tr("Поиск")) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                YandexCatalog.entries.forEach { type ->
-                    Pill(tr(type.label), catalog == type, compact = true) { catalog = type }
+        if (opened == null) {
+            val colors = MaterialTheme.colorScheme
+            TextField(
+                query, { query = it.take(200); searchPending = true }, Modifier.fillMaxWidth(), singleLine = true,
+                shape = CircleShape,
+                placeholder = { Text(tr("Поиск в Яндекс Музыке")) },
+                leadingIcon = { PixelIcon(Glyph.Search, null) },
+                trailingIcon = if (query.isEmpty()) null else {
+                    { ToolIcon(Glyph.Close, tr("Очистить")) { query = ""; submit() } }
+                },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = colors.surfaceContainerHighest,
+                    unfocusedContainerColor = colors.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+            )
+            if (query.isNotBlank()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YandexCatalog.entries.forEach { type ->
+                        Pill(tr(type.label), section == YandexSection.SEARCH && catalog == type, compact = true) { submit(type) }
+                    }
                 }
-            }
-        }
-        opened?.let { detail ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalIconButton(onClick = ::closeRelease) {
-                    PixelIcon(Glyph.Back, tr("Назад"))
-                }
-                YandexCatalogArtwork(detail, model)
-                Text(detail.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (section == YandexSection.PLAYLISTS && opened == null) {
@@ -347,30 +367,31 @@ internal fun YandexMusicPage(
                 dismissButton = { TextButton(onClick = { newPlaylist = false }) { Text(tr("Отмена")) } },
             )
         }
-        if (section == YandexSection.WAVE) {
+        if (section == YandexSection.WAVE && opened == null) {
             Button(enabled = connected.hasPlus && !wave.loading, onClick = model::startYandexWave) {
                 Text(tr("Запустить Мою волну"))
             }
             wave.error?.let { Text(it.label(), color = MaterialTheme.colorScheme.error) }
         }
-        if (busy || moreBusy || (section == YandexSection.WAVE && wave.loading)) {
+        if (busy || moreBusy || (opened == null && section == YandexSection.WAVE && wave.loading)) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         error?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { revision++ }) { Text(tr("Повторить")) }
         }
-        val visibleTracks = when (section) {
-            YandexSection.WAVE -> wave.tracks
-            YandexSection.LIKES -> tracks.filter { likedIds == null || model.isYandexLiked(it.track.path, likedIds) }
+        val visibleTracks = when {
+            opened != null -> tracks
+            section == YandexSection.WAVE -> wave.tracks
+            section == YandexSection.LIKES -> tracks.filter { likedIds == null || model.isYandexLiked(it.track.path, likedIds) }
             else -> tracks
         }
         val canStartCollection = opened != null || section == YandexSection.LIKES ||
             (section == YandexSection.SEARCH && catalog == YandexCatalog.TRACK && submitted.isNotBlank())
-        if (canStartCollection && !busy && (visibleTracks.isNotEmpty() || nextPage != null)) {
+        if (opened == null && canStartCollection && !busy && (visibleTracks.isNotEmpty() || nextPage != null)) {
             key(connected, section, catalog, submitted, revision, opened, playbackSelection) {
                 YandexPlaybackActions(model, connected.hasPlus) {
-                    if (opened == null && section == YandexSection.LIKES && nextPage != null) account.allLikedTracks()
+                    if (section == YandexSection.LIKES && nextPage != null) account.allLikedTracks()
                     else visibleTracks
                 }
             }
@@ -378,7 +399,7 @@ internal fun YandexMusicPage(
         val showEmpty = opened != null || section == YandexSection.LIKES || section == YandexSection.PLAYLISTS ||
             section == YandexSection.SEARCH && submitted.isNotBlank()
         if (!busy && error == null && showEmpty && entries.isEmpty() && visibleTracks.isEmpty()) {
-            if (section == YandexSection.LIKES) {
+            if (opened == null && section == YandexSection.LIKES) {
                 Text(tr("В Яндекс Музыке пока нет понравившихся треков."))
                 FilledTonalButton(onClick = { section = YandexSection.SEARCH }) { Text(tr("Найти треки")) }
             } else {
@@ -414,13 +435,37 @@ internal fun YandexMusicPage(
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(), state = listState,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (opened != null) {
+                    item("release-header") {
+                        val detail = resolvedRelease?.let { it.copy(cover = it.cover ?: opened.cover) } ?: opened
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            val artworkSize = if (detail.catalog == YandexCatalog.ALBUM) 140.dp else 104.dp
+                            YandexCatalogArtwork(detail, model, Modifier.size(artworkSize), size = ArtworkSize.CARD)
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(detail.title, style = MaterialTheme.typography.headlineSmall,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                detail.attribution?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                val facts = listOfNotNull(detail.edition?.let { tr(it.label) }, detail.year?.toString())
+                                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (!busy && visibleTracks.isNotEmpty()) item("release-actions") {
+                        key(connected.uid, opened, revision, playbackSelection) {
+                            YandexPlaybackActions(model, connected.hasPlus) { visibleTracks }
+                        }
+                    }
+                }
                 items(entries) { entry ->
                     YandexCatalogRow(entry, model) { openRelease(entry) }
                 }
                 items(visibleTracks, key = { it.track.path }) { item ->
                     val playing = state.current?.path == item.track.path
-                    val waveSection = section == YandexSection.WAVE
+                    val waveSection = opened == null && section == YandexSection.WAVE
                     val liked = model.isYandexLiked(item.track.path, likedIds)
                     YandexTrackRow(item, model, playing, connected.hasPlus, !likeBusy, liked,
                         play = {
@@ -518,6 +563,7 @@ internal fun YandexCatalogArtwork(
     val url = entry.cover
     val shape = if (entry.catalog == YandexCatalog.ARTIST && roundArtist) CircleShape else RoundedCornerShape(14.dp)
     val cover by produceState<CoverData?>(null, model, url, size) {
+        value = null
         value = url?.let {
             val key = ArtworkKey(it, 0, null, size, ArtworkQuality.BALANCED)
             artworkLoader.load(key) { model.yandexCatalogArtwork(it) }
@@ -526,11 +572,26 @@ internal fun YandexCatalogArtwork(
     if (cover != null) {
         Cover(cover, modifier, shape = shape)
     } else {
-        val icon = if (entry.catalog == YandexCatalog.PLAYLIST) Glyph.Playlist else Glyph.Music
+        val icon = when (entry.catalog) {
+            YandexCatalog.PLAYLIST -> Glyph.Playlist
+            else -> Glyph.Music
+        }
         Box(modifier.clip(shape).background(colors.secondaryContainer), contentAlignment = Alignment.Center) {
             PixelIcon(icon, null, Modifier.size(22.dp), colors.onSecondaryContainer)
         }
     }
+}
+
+@Composable
+internal fun YandexArtistMenuArtwork(entry: YandexRelease, model: PlayerModel) {
+    val cover by produceState(entry.cover, entry.id, entry.cover, model) {
+        value = entry.cover ?: try {
+            model.yandexMusic.artistCover(entry.id)
+        } catch (_: YandexMusicException) {
+            null
+        }
+    }
+    YandexCatalogArtwork(entry.copy(cover = cover), model, Modifier.size(30.dp))
 }
 
 @Composable

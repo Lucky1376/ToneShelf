@@ -698,7 +698,7 @@ private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
     SettingsCard(tr("Источники текста")) {
         Text(tr("Если у трека есть встроенный текст или файл .lrc, плеер читает его с диска."),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SettingsSwitch(tr("Поиск текстов в интернете"), tr("Запрос отправляется, когда ты запускаешь поиск в окне текста."),
+        SettingsSwitch(tr("Поиск текстов в интернете"), tr("Плеер ищет текст для треков Яндекс Музыки автоматически. Для других треков поиск можно запустить вручную."),
             state.lyricsOnline, model::setLyricsOnline)
         if (state.lyricsOnline) {
             LyricsProvider.entries.forEach { provider ->

@@ -11,9 +11,10 @@ import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.browser.CefRequestContext
 import org.cef.handler.CefDisplayHandlerAdapter
+import org.cef.handler.CefLoadHandler.ErrorCode
 import org.cef.handler.CefLoadHandlerAdapter
-import org.cef.network.CefCookieManager
 import java.awt.EventQueue
+import java.awt.KeyboardFocusManager
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
@@ -28,6 +29,8 @@ import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JFrame
 import javax.swing.Timer
@@ -36,6 +39,9 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.suspendCancellableCoroutine
 import pixelplayer.desktop.i18n.tr
 
@@ -76,6 +82,54 @@ internal suspend fun chromiumPackage(sources: List<URI>): ChromiumPackage? = run
 
 internal data class VkWebCookie(val name: String, val value: String, val domain: String)
 
+internal fun isVkWebHost(domain: String): Boolean {
+    val host = domain.trimStart('.').lowercase()
+    return host == "vk.ru" || host == "vk.com" || host.endsWith(".vk.ru") || host.endsWith(".vk.com")
+}
+
+internal class VkBrowserSession(val userId: Long, val cookies: List<VkWebCookie>)
+
+internal fun vkBrowserUserId(response: String): Long? =
+    vkLong(Json.parseToJsonElement(response).asVkObject()?.objectAt("result"), "value")?.takeIf { it > 0 }
+
+internal fun vkBrowserMusicCookies(response: String): List<VkWebCookie>? {
+    val items = Json.parseToJsonElement(response).asVkObject()?.get("cookies") as? JsonArray ?: return null
+    val cookies = items.mapNotNull { item ->
+        val cookie = item.asVkObject() ?: return@mapNotNull null
+        val name = cookie.stringAt("name") ?: return@mapNotNull null
+        val value = cookie.stringAt("value") ?: return@mapNotNull null
+        val domain = cookie.stringAt("domain") ?: return@mapNotNull null
+        if (!domain.trimStart('.').equals("vk.ru", true)) return@mapNotNull null
+        VkWebCookie(name, value, domain)
+    }.distinctBy { it.name }
+    return cookies.takeIf { list -> list.any { it.name == "remixsid" && it.value.length > 40 } }
+}
+
+private val vkBrowserUserQuery = buildJsonObject {
+    put("expression", """
+        (async () => {
+            if (location.origin !== "https://vk.ru" || /^\/(login|join|auth)(\/|$)/.test(location.pathname)) return null;
+            const currentId = Number(globalThis.vk?.id);
+            if (Number.isSafeInteger(currentId) && currentId > 0) return currentId;
+            const response = await fetch("/al_audio.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "X-Requested-With": "XMLHttpRequest"
+                },
+                body: "al=1&claim=0&act=section&is_layer=0&section=all"
+            });
+            if (!response.ok) return null;
+            const result = JSON.parse((await response.text()).replace(/^<!--/, ""));
+            return String(result.payload?.[0]) === "0" ? Number(result.statsMeta?.id) || null : null;
+        })()
+    """.trimIndent())
+    put("awaitPromise", true)
+    put("returnByValue", true)
+}.toString()
+
+private const val vkBrowserCookieQuery = """{"urls":["https://vk.ru/al_audio.php"]}"""
+
 internal class VkBrowserNotInstalled : IOException(tr("Для входа в VK Music установи Chromium."))
 
 /**
@@ -88,9 +142,6 @@ internal object VkWebLoginWindow {
     private val cefApp = AtomicReference<CefApp?>()
     @Volatile private var closed = false
     private var nativeStartupAttempted = false
-
-    @Volatile
-    private var settling = false
 
     fun isInstalled(installDir: File): Boolean =
         hasBrowserFiles(installDir) && CefInstallationChecker.checkInstallation(installDir)
@@ -144,7 +195,7 @@ internal object VkWebLoginWindow {
         return required.all { name -> installDir.resolve(name).let { it.isFile && it.length() > 0 } }
     }
 
-    suspend fun openAndCapture(installDir: File, onStatus: (String) -> Unit): List<VkWebCookie> =
+    suspend fun openAndCapture(installDir: File, onStatus: (String) -> Unit): VkBrowserSession =
         suspendCancellableCoroutine { continuation ->
             Thread {
                 try {
@@ -264,129 +315,119 @@ internal object VkWebLoginWindow {
     }
 
     private fun showWindow(
-        continuation: CancellableContinuation<List<VkWebCookie>>,
+        continuation: CancellableContinuation<VkBrowserSession>,
         onStatus: (String) -> Unit,
         app: CefApp,
     ) {
-        val frame = JFrame("Вход ВКонтакте")
+        val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+        val window = JFrame("Вход ВКонтакте")
         val client = app.createClient()
+        val openTimer = Timer(200, null)
         val timer = Timer(2000, null)
+        var context: CefRequestContext? = null
+        var browser: CefBrowser? = null
         var closed = false
-        settling = false
+        var checking = false
+        var observedUser: Long? = null
 
         fun closeWindow() {
             if (closed) return
             closed = true
             timer.stop()
+            openTimer.stop()
             try {
                 client.dispose()
             } finally {
-                frame.dispose()
+                context?.dispose()
+                window.dispose()
             }
         }
 
-        fun complete(result: Result<List<VkWebCookie>>) {
+        fun complete(result: Result<VkBrowserSession>) {
             if (closed) return
             closeWindow()
             if (continuation.isActive) continuation.resumeWith(result)
         }
 
-        fun checkSession() {
-            if (closed || !continuation.isActive) return
-            visitSessionCookies { cookies ->
-                EventQueue.invokeLater { complete(Result.success(cookies)) }
-            }
-        }
-
         try {
-            // Важно: в памяти Chromium могут остаться куки прошлой сессии (профиль CEF
-            // живёт до конца работы приложения). Без очистки браузер сразу «уже залогинен»
-            // и захват вернёт старые куки вместо свежего QR. Чистим и списком хостов,
-            // и каждую куку по точному имени и пути — deleteCookies асинхронный, поэтому
-            // навигацию на vk.ru/login откладываем на секунду.
-            runCatching {
-                val manager = CefCookieManager.getGlobalManager()
-                for (host in listOf("https://vk.ru", "https://vk.com", "https://id.vk.ru",
-                                    "https://id.vk.com", "https://login.vk.ru", "https://login.vk.com")) {
-                    manager.deleteCookies(host, "")
-                }
-                manager.visitAllCookies { cookie, _, _, _ ->
-                    val domain = cookie.domain.removePrefix(".")
-                    manager.deleteCookies("https://$domain${cookie.path}", cookie.name)
-                    true
-                }
+            timer.addActionListener {
+                if (closed || checking || !continuation.isActive) return@addActionListener
+                val browser = browser ?: return@addActionListener
+                val location = runCatching { URI(browser.url) }.getOrNull()
+                if (location?.host != "vk.ru" || location.path == "/login") return@addActionListener
+                val tools = browser.devToolsClient ?: return@addActionListener
+                checking = true
+                tools.executeDevToolsMethod("Runtime.evaluate", vkBrowserUserQuery)
+                    .thenCompose<VkBrowserSession?> { response ->
+                        val userId = vkBrowserUserId(response)
+                            ?: return@thenCompose CompletableFuture.completedFuture(null)
+                        tools.executeDevToolsMethod("Network.getCookies", vkBrowserCookieQuery)
+                            .thenApply { cookies -> vkBrowserMusicCookies(cookies)?.let { VkBrowserSession(userId, it) } }
+                    }
+                    .orTimeout(6, TimeUnit.SECONDS)
+                    .whenComplete { session, _ ->
+                        EventQueue.invokeLater {
+                            checking = false
+                            if (!closed && continuation.isActive) {
+                                // Allow redirects to settle before committing the selected identity.
+                                if (session != null && observedUser == session.userId) complete(Result.success(session))
+                                observedUser = session?.userId
+                            }
+                        }
+                    }
             }
-            val browser = client.createBrowser("about:blank", false, false)
             client.addLoadHandler(object : CefLoadHandlerAdapter() {
                 override fun onLoadEnd(browser: CefBrowser, frame: CefFrame?, status: Int) {
-                    val url = browser.getURL() ?: return
-                    if (url.contains("/feed") || url.contains("/index.php") || url.contains("/im")) {
-                        EventQueue.invokeLater { checkSession() }
+                    if (frame?.isMain != true) return
+                    val host = runCatching { URI(frame.url).host }.getOrNull()
+                    if (host != null && isVkWebHost(host)) {
+                        EventQueue.invokeLater { if (!closed) onStatus("Страница входа VK: HTTP $status") }
                     }
                 }
-            })
 
-            frame.contentPane.add(browser.uiComponent)
-            frame.setSize(1100, 760)
-            frame.setLocationRelativeTo(null)
-            frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
-            frame.addWindowListener(object : WindowAdapter() {
+                override fun onLoadError(browser: CefBrowser, frame: CefFrame?, code: ErrorCode, text: String?, url: String?) {
+                    if (frame?.isMain != true || code == ErrorCode.ERR_ABORTED) return
+                    EventQueue.invokeLater { if (!closed) onStatus("Ошибка загрузки страницы входа VK: ${code.name}") }
+                }
+            })
+            window.setSize(1100, 760)
+            window.setLocationRelativeTo(owner)
+            window.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+            window.addWindowListener(object : WindowAdapter() {
                 override fun windowClosing(e: WindowEvent) {
-                    complete(Result.failure(IOException("Вход отменён.")))
+                    complete(Result.failure(IOException(tr("Вход отменён."))))
                 }
             })
             continuation.invokeOnCancellation { EventQueue.invokeLater { closeWindow() } }
-            frame.isVisible = true
-            timer.addActionListener { checkSession() }
-            timer.start()
-            // даём асинхронному deleteCookies секунду, потом открываем страницу входа
-            Timer(1000) { browser.loadURL("https://vk.ru/login") }.apply { isRepeats = false }.start()
-            onStatus("Отсканируй QR приложением ВК или войди любым способом")
-        } catch (failure: Throwable) {
+            // The first client starts the native runtime asynchronously.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            openTimer.addActionListener {
+                if (closed || !continuation.isActive) return@addActionListener
+                try {
+                    val isolated = CefRequestContext.createContext(null)
+                    if (isolated == null) {
+                        if (System.nanoTime() >= deadline) {
+                            complete(Result.failure(IOException(tr("Не удалось запустить Chromium."))))
+                        }
+                        return@addActionListener
+                    }
+                    context = isolated
+                    check(!isolated.isGlobal)
+                    openTimer.stop()
+                    val created = client.createBrowser("https://vk.ru/login", false, false, isolated)
+                    browser = created
+                    window.contentPane.add(created.uiComponent)
+                    window.isVisible = true
+                    timer.start()
+                    onStatus("Отсканируй QR приложением ВК или войди любым способом")
+                } catch (failure: Exception) {
+                    complete(Result.failure(failure))
+                }
+            }
+            openTimer.start()
+        } catch (failure: Exception) {
             closeWindow()
             throw failure
-        }
-    }
-
-    /** Снимает все куки VK; если есть живой remixsid — даём им 2.5 с «дозреть» и снимаем повторно. */
-    private fun visitSessionCookies(complete: (List<VkWebCookie>) -> Unit) {
-        try {
-            val collected = mutableListOf<VkWebCookie>()
-            CefCookieManager.getGlobalManager().visitAllCookies { cookie, count, total, _ ->
-                if (cookie.domain.contains("vk.")) {
-                    collected.add(VkWebCookie(cookie.name, cookie.value, cookie.domain))
-                }
-                if (count + 1 == total && collected.any {
-                        it.name == "remixsid" && it.value.length > 40 && it.value != "DELETED"
-                    }) {
-                    if (!settling) {
-                        settling = true
-                        // после ввода кода куки оседают порциями (редиректы login.vk.ru → vk.ru):
-                        // повторный снимок забирает дозревший полный набор
-                        Timer(2500) { snapshotCookies(collected, complete) }.apply { isRepeats = false }.start()
-                    }
-                }
-                true
-            }
-        } catch (_: Exception) {
-            // сессия ещё не готова — попробуем на следующем тике
-        }
-    }
-
-    private fun snapshotCookies(fallback: List<VkWebCookie>, complete: (List<VkWebCookie>) -> Unit) {
-        try {
-            val fresh = mutableListOf<VkWebCookie>()
-            CefCookieManager.getGlobalManager().visitAllCookies { cookie, count, total, _ ->
-                if (cookie.domain.contains("vk.")) {
-                    fresh.add(VkWebCookie(cookie.name, cookie.value, cookie.domain))
-                }
-                if (count + 1 == total) {
-                    complete(if (fresh.any { it.name == "remixsid" && it.value.length > 40 }) fresh else fallback)
-                }
-                true
-            }
-        } catch (_: Exception) {
-            complete(fallback)
         }
     }
 }

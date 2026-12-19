@@ -107,7 +107,8 @@ class YandexMusicTest {
                     """{"result":{"tracks":{"pager":{"perPage":1,"total":2},"results":[$TRACK]}}}"""
                 uri.path == "/search" && uri.query.contains("type=album") ->
                     """{"result":{"albums":{"results":[{"id":54,"title":"Album"}]}}}"""
-                uri.path == "/albums/54/with-tracks" -> """{"result":{"volumes":[[$TRACK]]}}"""
+                uri.path == "/albums/54/with-tracks" ->
+                    """{"result":{"id":54,"title":"Album","coverUri":"avatars.yandex.net/album/%%","volumes":[[$TRACK]]}}"""
                 uri.path == "/search" && uri.query.contains("type=playlist") ->
                     """{"result":{"playlists":{"results":[{"kind":7,"title":"Mix","owner":{"uid":73}}]}}}"""
                 uri.path == "/users/73/playlists/create" && form == "title=Private+mix&visibility=private" ->
@@ -133,7 +134,10 @@ class YandexMusicTest {
         assertEquals(180_000L, item.track.durationMs)
         assertEquals("https://avatars.yandex.net/some/400x400", item.cover)
         assertEquals(listOf(YandexRelease(19, "Artist", YandexCatalog.ARTIST)), item.artists)
-        assertEquals(item, account.release(account.searchReleases("Album", YandexCatalog.ALBUM).entries.single()).tracks.single())
+        assertEquals("https://avatars.yandex.net/album/400x400", item.album?.cover)
+        val album = account.release(account.searchReleases("Album", YandexCatalog.ALBUM).entries.single())
+        assertEquals(item, album.tracks.single())
+        assertEquals(item.album?.cover, album.release?.cover)
         assertEquals(item, account.release(account.searchReleases("Mix", YandexCatalog.PLAYLIST).entries.single()).tracks.single())
         account.createPlaylist("Private mix")
         assertEquals(item, account.likes().tracks.single())
@@ -148,6 +152,83 @@ class YandexMusicTest {
         assertEquals(item, account.wave(wave.cursor).tracks.single())
     }
 
+
+    @Test
+    fun loadsNavigationMetadataForATrackRestoredFromHistory() = runBlocking {
+        val account = music { uri, _, _ ->
+            when (uri.path) {
+                "/account/status" -> accountJson(true)
+                "/tracks" -> {
+                    assertEquals("track-ids=14", uri.query)
+                    """{"result":[$TRACK]}"""
+                }
+                "/artists/19/brief-info" ->
+                    """{"result":{"artist":{"id":19,"name":"Artist","cover":{"uri":"avatars.yandex.net/portrait/%%"}}}}"""
+                else -> error("Unexpected request: " + uri.path)
+            }
+        }
+        account.connect(TOKEN)
+        assertNull(account.trackDetails("C:/music/local.mp3"))
+        val track = account.trackDetails(TRACK_URL)
+        assertEquals(54L, track?.album?.id)
+        assertEquals(19L, track?.artists?.single()?.id)
+        assertEquals("https://avatars.yandex.net/portrait/400x400", account.artistCover(19))
+    }
+
+    @Test
+    fun ranksTrackTitlesAndArtistCreditsBeforeIndirectMatches() = runBlocking {
+        val account = music { uri, _, _ ->
+            when (uri.path) {
+                "/account/status" -> accountJson(true)
+                "/search" -> """{"result":{"tracks":{"pager":{"perPage":7,"total":8},"results":[
+                    {"id":"1","title":"Indirect result","artists":[{"id":11,"name":"elyaplugg"}]},
+                    {"id":"2","title":"Feature","artists":[{"id":12,"name":"scally milano"},{"id":13,"name":"madk1d"}]},
+                    {"id":"3","title":"Partial MADK1D","artists":[{"id":14,"name":"Other"}]},
+                    {"id":"4","title":"First song","artists":[{"id":13,"name":"madk1d"}]},
+                    {"id":"5","title":"MADK1D","version":"Live"},
+                    {"id":"6","title":"Next song","artists":[{"id":13,"name":"Madk1d"}]},
+                    {"id":"7","title":"Another indirect result"}
+                ]}}}"""
+                else -> error("Unexpected request: " + uri.path)
+            }
+        }
+        account.connect(TOKEN)
+        val result = account.search("madk1d")
+        assertEquals(
+            listOf("MADK1D (Live)", "First song", "Next song", "Feature", "Partial MADK1D",
+                "Indirect result", "Another indirect result"),
+            result.tracks.map { it.track.title },
+        )
+        assertEquals(1, result.nextPage)
+    }
+
+    @Test
+    fun supplementsAnExactFeaturedArtistWithTheirOwnTracksOnTheFirstPage() = runBlocking {
+        var artistRequests = 0
+        val account = music { uri, _, _ ->
+            when (uri.path) {
+                "/account/status" -> accountJson(true)
+                "/search" -> """{"result":{"tracks":{"pager":{"perPage":2,"total":4},"results":[
+                    {"id":"1","title":"Indirect result"},
+                    {"id":"2","title":"Feature","artists":[{"id":12,"name":"Other"},{"id":13,"name":"madk1d"}]}
+                ]}}}"""
+                "/artists/13/brief-info" -> {
+                    artistRequests++
+                    """{"result":{"popularTracks":[
+                        {"id":"2","title":"Feature","artists":[{"id":12,"name":"Other"},{"id":13,"name":"madk1d"}]},
+                        {"id":"3","title":"Artist's own song","artists":[{"id":13,"name":"madk1d"}]}
+                    ]}}"""
+                }
+                else -> error("Unexpected request: " + uri.path)
+            }
+        }
+        account.connect(TOKEN)
+        val first = account.search("madk1d")
+        assertEquals(listOf("Artist's own song", "Feature", "Indirect result"), first.tracks.map { it.track.title })
+        assertEquals(1, first.nextPage)
+        assertEquals(listOf("Feature", "Indirect result"), account.search("madk1d", 1).tracks.map { it.track.title })
+        assertEquals(1, artistRequests)
+    }
 
     @Test
     fun collectsAllArtistTracksAndFavoriteBatches() = runBlocking {
@@ -208,7 +289,7 @@ class YandexMusicTest {
     private companion object {
         const val TOKEN = "fixture-test-token"
         const val TRACK_URL = "https://api.music.yandex.net/tracks/14"
-        const val TRACK = """{"id":"14","title":"Song","durationMs":180000,"artists":[{"id":19,"name":"Artist"}],"albums":[{"title":"Album"}],"coverUri":"avatars.yandex.net/some/%%"}"""
+        const val TRACK = """{"id":"14","title":"Song","durationMs":180000,"artists":[{"id":19,"name":"Artist"}],"albums":[{"id":54,"title":"Album","coverUri":"avatars.yandex.net/album/%%"}],"coverUri":"avatars.yandex.net/some/%%"}"""
         const val MANIFEST = """<download-info><host>s50vla.storage.yandex.net</host><path>/track.mp3</path><ts>4B31f8e71a9f6b2A</ts><s>salt</s></download-info>"""
     }
 }

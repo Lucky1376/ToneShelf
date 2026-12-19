@@ -5,18 +5,61 @@ import pixelplayer.desktop.i18n.tr
 import java.io.IOException
 import java.net.URI
 import java.time.Duration
+import java.text.Normalizer
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.io.encoding.Base64
+import pixelplayer.desktop.library.Track
+import pixelplayer.desktop.library.artistCredits
+import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.parseLyrics
+import pixelplayer.desktop.library.splitArtistCredits
 
 enum class LyricsProvider(val label: String) {
     LRCLIB("LRCLIB"), BETTER_LYRICS("BetterLyrics"), LRC_RED("lrc.red"),
     PAXSENIX("Paxsenix"), KUGOU("KuGou"), NETEASE("NetEase"), LYRICS_OVH("Lyrics.ovh"),
+}
+
+private val metadataSeparator = Regex("[^\\p{L}\\p{N}]+")
+private fun lyricsIdentity(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+        .replace('ё', 'е').replace(metadataSeparator, " ").trim()
+
+internal fun selectPlaybackLyrics(track: Track, matches: List<LyricsSearchResult>): LyricsSearchResult? {
+    val title = lyricsIdentity(track.displayTitle())
+    val originalTitle = lyricsIdentity(track.title)
+    val artists = track.artistCredits().map(::lyricsIdentity).filter(String::isNotEmpty).toSet()
+    val duration = track.durationMs
+    if (title.isEmpty() || artists.isEmpty()) return null
+
+    return matches.mapNotNull { match ->
+        if (match.instrumental || (match.synced.isNullOrBlank() && match.plain.isNullOrBlank())) return@mapNotNull null
+        val candidateTitle = lyricsIdentity(match.title)
+        if (candidateTitle != title && candidateTitle != originalTitle) return@mapNotNull null
+        val credit = splitArtistCredits(match.artist).map(::lyricsIdentity).toSet()
+        val artistMatches = artists.intersect(credit).size
+        if (artistMatches == 0) return@mapNotNull null
+        val difference = match.durationMs?.takeIf { it > 0 && duration > 0 }?.let { abs(it - duration) }
+        val hasTiming = !match.synced.isNullOrBlank()
+        val tolerance = if (hasTiming) (duration * .02).toLong().coerceIn(5_000, 8_000)
+            else (duration * .04).toLong().coerceIn(8_000, 15_000)
+        if (difference != null && difference > tolerance) return@mapNotNull null
+        val rank = (if (hasTiming) 100 else 0) + (if (difference == null) 0 else 30) + artistMatches * 4
+        Triple(match, rank, difference ?: Long.MAX_VALUE)
+    }.minWithOrNull(compareByDescending<Triple<LyricsSearchResult, Int, Long>> { it.second }.thenBy { it.third })?.first
 }
 
 data class LyricsSearchResult(
@@ -34,6 +77,51 @@ data class LyricsSearchResult(
 }
 
 object OnlineLyrics {
+    internal suspend fun findForPlayback(track: Track, providers: Set<LyricsProvider>): String? {
+        val title = track.displayTitle()
+        val credits = track.artistCredits()
+        val primary = credits.firstOrNull() ?: return null
+        if (title.isBlank() || providers.isEmpty()) return null
+
+        return coroutineScope {
+            val completed = Channel<LyricsSearchResult?>(providers.size)
+            val workers = providers.map { provider ->
+                launch {
+                    val result = try {
+                        withTimeoutOrNull(12_000) {
+                            runInterruptible(Dispatchers.IO) {
+                                val artists = if (provider == LyricsProvider.LRCLIB) {
+                                    (credits.take(2) + "").distinct()
+                                } else listOf(primary)
+                                var best: LyricsSearchResult? = null
+                                for (artist in artists) {
+                                    val matches = search(provider, title, artist)
+                                    best = selectPlaybackLyrics(track, listOfNotNull(best) + matches)
+                                    if (!best?.synced.isNullOrBlank() && best?.durationMs != null) break
+                                }
+                                best
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    completed.send(result)
+                }
+            }
+            var best: LyricsSearchResult? = null
+            repeat(providers.size) {
+                best = selectPlaybackLyrics(track, listOfNotNull(best, completed.receive()))
+                if (!best?.synced.isNullOrBlank() && best?.durationMs != null) {
+                    workers.forEach { it.cancel() }
+                    return@coroutineScope best?.synced
+                }
+            }
+            best?.synced?.takeIf(String::isNotBlank) ?: best?.plain?.takeIf(String::isNotBlank)
+        }
+    }
+
     fun search(provider: LyricsProvider, title: String, artist: String): List<LyricsSearchResult> {
         require(title.isNotBlank())
         val name = title.trim()

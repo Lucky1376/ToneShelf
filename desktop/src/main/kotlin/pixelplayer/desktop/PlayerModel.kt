@@ -117,7 +117,6 @@ import pixelplayer.desktop.online.YandexFailure
 import pixelplayer.desktop.online.YandexMusic
 import pixelplayer.desktop.online.YandexMusicException
 import pixelplayer.desktop.online.YandexPlaybackBuffer
-import pixelplayer.desktop.online.YandexRelease
 import pixelplayer.desktop.online.YandexWaveCursor
 import pixelplayer.desktop.online.yandexTrackId
 import pixelplayer.desktop.online.YandexTrack
@@ -190,7 +189,7 @@ class PlayerModel internal constructor(
     private var soulseekDownloadJob: Job? = null
     internal val yandexMusic = YandexMusic(dataDir)
     private val yandexCovers = ConcurrentHashMap<String, String>()
-    private val yandexCredits = mutableMapOf<String, List<YandexRelease>>()
+    private val yandexCatalogTracks = mutableMapOf<String, YandexTrack>()
     private val mutableYandexRestoreError = MutableStateFlow<YandexFailure?>(null)
     internal val yandexMusicRestoreError = mutableYandexRestoreError.asStateFlow()
     private val mutableYandexWave = MutableStateFlow(YandexWaveState())
@@ -206,6 +205,8 @@ class PlayerModel internal constructor(
     private val jioSaavn by jioSaavnService
     private val jioSaavnTransfer = MutableStateFlow<JioSaavnTransfer?>(null)
     internal val jioSaavnDownload = jioSaavnTransfer.asStateFlow()
+    private val lastJioSaavnFailure = MutableStateFlow<String?>(null)
+    internal val failedJioSaavnDownload = lastJioSaavnFailure.asStateFlow()
     private var jioSaavnDownloadJob: Job? = null
     @Volatile private var jioSaavnSearchMatches = emptyMap<String, JioSaavnMatch>()
     @Volatile private var jioSaavnPlayingMatches = emptyMap<String, JioSaavnMatch>()
@@ -849,6 +850,11 @@ class PlayerModel internal constructor(
     }
 
     private var lyricsRequest = 0L
+    private var playbackLyricsJob: Job? = null
+    private val playbackLyricsCache = object : LinkedHashMap<Pair<String, Set<LyricsProvider>>, String>(32, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Set<LyricsProvider>>, String>?): Boolean =
+            size > 96
+    }
 
     private fun loadLyrics(track: Track) = libraryAction(false) { readLyrics(track) }
 
@@ -856,8 +862,21 @@ class PlayerModel internal constructor(
         val source = lyricsSource(track)
         if (ui.current?.path != track.path) return
         val request = ++lyricsRequest
+        playbackLyricsJob?.cancel()
         val text = withContext(disk) { library.lyrics(source) }.orEmpty()
-        showLyrics(track, text, request)
+        if (request != lyricsRequest || ui.current?.path != track.path) return
+        val providers = activeLyricsProviders().takeIf { text.isBlank() && isYandexTrack(track.path) }.orEmpty()
+        val cacheKey = track.path to providers
+        val cached = playbackLyricsCache[cacheKey]
+        showLyrics(track, cached ?: text, request)
+        if (providers.isEmpty() || cached != null) return
+
+        playbackLyricsJob = scope.launch {
+            val found = OnlineLyrics.findForPlayback(track, providers) ?: return@launch
+            if (request != lyricsRequest || activeLyricsProviders() != providers || ui.current?.path != track.path) return@launch
+            playbackLyricsCache[cacheKey] = found
+            showLyrics(track, found, request)
+        }
     }
 
     private fun lyricsSource(track: Track): Track =
@@ -939,9 +958,18 @@ class PlayerModel internal constructor(
         mutable.update { it.copy(sleepAt = minutes?.let { min -> System.currentTimeMillis() + min * 60_000L }) }
     }
 
-    fun setLyricsOnline(enabled: Boolean) = mutable.update { it.copy(lyricsOnline = enabled) }
-    fun setLyricsProvider(provider: LyricsProvider, enabled: Boolean) = mutable.update {
-        it.copy(lyricsProviders = if (enabled) it.lyricsProviders + provider else it.lyricsProviders - provider)
+    fun setLyricsOnline(enabled: Boolean) {
+        if (ui.lyricsOnline == enabled) return
+        mutable.update { it.copy(lyricsOnline = enabled) }
+        ui.current?.takeIf { isYandexTrack(it.path) }?.let(::loadLyrics)
+    }
+
+    fun setLyricsProvider(provider: LyricsProvider, enabled: Boolean) {
+        if ((provider in ui.lyricsProviders) == enabled) return
+        mutable.update {
+            it.copy(lyricsProviders = if (enabled) it.lyricsProviders + provider else it.lyricsProviders - provider)
+        }
+        ui.current?.takeIf { isYandexTrack(it.path) }?.let(::loadLyrics)
     }
 
     internal suspend fun connectSoulseek(username: String, password: String) = soulseekSession.withLock {
@@ -1128,12 +1156,28 @@ class PlayerModel internal constructor(
 
     internal fun rememberYandexTracks(items: List<YandexTrack>) {
         for (item in items) {
-            item.cover?.let { yandexCovers[item.track.path] = it }
-            if (item.artists.isNotEmpty()) yandexCredits[item.track.path] = item.artists
+            val path = item.track.path
+            val previous = yandexCatalogTracks[path]
+            item.cover?.let { yandexCovers[path] = it }
+            yandexCatalogTracks[path] = item.copy(
+                artists = item.artists.ifEmpty { previous?.artists.orEmpty() },
+                album = item.album ?: previous?.album,
+            )
         }
     }
 
-    internal fun yandexArtists(path: String): List<YandexRelease> = yandexCredits[path].orEmpty()
+    internal fun cachedYandexTrack(path: String): YandexTrack? = yandexCatalogTracks[path]
+
+    internal suspend fun loadYandexTrack(path: String): YandexTrack? =
+        cachedYandexTrack(path) ?: try {
+            yandexMusic.trackDetails(path)?.also { item ->
+                rememberYandexTracks(listOf(item))
+                // The queue and history can contain the track ID with or without the album suffix.
+                yandexCatalogTracks[path] = item
+            }
+        } catch (_: YandexMusicException) {
+            null
+        }
 
     internal fun playYandexTrack(item: YandexTrack, context: List<YandexTrack>) {
         if (yandexMusic.profile.value?.hasPlus != true) return
@@ -1254,7 +1298,7 @@ class PlayerModel internal constructor(
             queue.removeAll(::isYandexTrack)
         }
         yandexCovers.clear()
-        yandexCredits.clear()
+        yandexCatalogTracks.clear()
         rebuildQueue()
         persistAsync()
     }
@@ -1291,9 +1335,9 @@ class PlayerModel internal constructor(
         return converted
     }
 
-    internal fun playVk(track: VkTrack, list: List<VkTrack>, shuffle: Boolean = false) {
+    internal fun playVk(track: VkTrack, list: List<VkTrack>, shuffle: Boolean = false, restartQueue: Boolean = false) {
         val first = rememberVkTrack(track) ?: return
-        if (ui.current?.path?.let(vkPlayingMatches::get)?.downloadId == track.downloadId) {
+        if (!restartQueue && ui.current?.path?.let(vkPlayingMatches::get)?.downloadId == track.downloadId) {
             togglePlayback()
             return
         }
@@ -1451,13 +1495,19 @@ class PlayerModel internal constructor(
     internal fun isVkTrack(path: String): Boolean = isVkStream(path) || path in vkPlayingMatches
 
     internal fun downloadJioSaavn(match: JioSaavnMatch) {
-        val folder = ui.jioSaavnDownloadFolder ?: return error(downloadFolderMessage("JioSaavn"))
         if (jioSaavnTransfer.value != null || match.id in ui.jioSaavnDownloaded) return
+        val folder = ui.jioSaavnDownloadFolder
+        if (folder == null) {
+            lastJioSaavnFailure.value = match.id
+            return error(downloadFolderMessage("JioSaavn"))
+        }
+        if (lastJioSaavnFailure.value == match.id) lastJioSaavnFailure.value = null
         jioSaavnTransfer.value = JioSaavnTransfer(match)
         jioSaavnDownloadJob = scope.launch {
             try {
                 val directory = Path.of(folder)
                 if (!withContext(disk) { Files.isDirectory(directory) }) {
+                    lastJioSaavnFailure.value = match.id
                     error(tr("Папка загрузок JioSaavn недоступна."))
                     return@launch
                 }
@@ -1473,6 +1523,7 @@ class PlayerModel internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                lastJioSaavnFailure.value = match.id
                 error(if (e is SecretStorageUnavailable) e.message.orEmpty() else tr("Не удалось скачать аудио JioSaavn."))
             } finally {
                 jioSaavnTransfer.value = null

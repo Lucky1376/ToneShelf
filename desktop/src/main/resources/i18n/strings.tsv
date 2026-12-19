@@ -136,7 +136,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Закрыть	Close	关闭
 Заменить файл «{0}»?	Replace “{0}”?	替换“{0}”？
 Запоминать позицию	Remember position	记住位置
-Запрос отправляется, когда ты запускаешь поиск в окне текста.	Sends a request when you start a lyrics search.	仅在你发起歌词搜索时发送请求。
+Плеер ищет текст для треков Яндекс Музыки автоматически. Для других треков поиск можно запустить вручную.	Looks up lyrics automatically for Yandex Music tracks. For other tracks, start a search manually.	自动查找 Yandex 音乐歌曲的歌词。其他歌曲可以手动搜索。
 Звезда	Star	星形
 Звуковые эффекты	Sound effects	音效
 Здесь будут плейлисты	Playlists will be here	播放列表将在这里
@@ -437,6 +437,8 @@ ToneShelf пока не записывает теги в файлы {0}.	ToneShe
 Толщина шкалы перемотки	Seek bar thickness	进度条粗细
 Трек добавлен в локальную библиотеку	Track added to local library	曲目已添加到本地库
 Треки	Tracks	曲目
+Треки из альбомов	Tracks from albums	专辑曲目
+Не удалось загрузить треки исполнителя.	Could not load the artist's tracks.	无法加载该艺人的曲目。
 Треки появятся здесь после добавления.	Tracks will appear here after adding.	添加后曲目将出现在此处。
 Треков · {0}	Tracks · {0}	曲目 · {0}
 Треков · {0}  •  Релизов · {1}	Tracks · {0} • Releases · {1}	曲目 · {0} · 发行作品 · {1}
@@ -1073,3 +1075,9 @@ Chromium установлен	Chromium is installed	Chromium 已安装
 Источник · {0}	Source · {0}	来源 · {0}
 Собираем очередь…	Preparing the queue…	正在准备播放队列…
 Нет доступных треков для воспроизведения.	No tracks available to play.	没有可播放的曲目。
+Подключить аккаунт VK	Connect VK account	连接 VK 账户
+VK вернул другую медиатеку. Повтори вход в нужный аккаунт.	VK returned a different library. Sign in to the intended account again.	VK 返回了其他账户的音乐库。请重新登录所需账户。
+Сменить аккаунт	Switch account	切换账户
+Рекомендации	Recommendations	推荐
+Загружаем рекомендации VK…	Loading VK recommendations…	正在加载 VK 推荐…
+В VK пока нет подборки «Для вас».	VK has no For You playlist yet.	VK 暂无为你推荐的歌单。

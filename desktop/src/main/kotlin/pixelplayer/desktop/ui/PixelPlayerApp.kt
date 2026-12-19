@@ -77,6 +77,8 @@ private data class PageEntry(
     val returnToPlayer: Boolean = false,
     val yandexRelease: YandexRelease? = null,
     val vkDestination: VkDestination? = null,
+    val vkOwner: String? = null,
+    val yandexMemory: YandexPageMemory? = if (page == Page.YandexMusic) YandexPageMemory() else null,
 )
 
 @Composable
@@ -162,7 +164,10 @@ internal fun PixelPlayerApp(
         }
         val sameTopLevel = active.page == destination && active.yandexRelease == null && active.vkDestination == null &&
             (destination != Page.Library || active.library is LibraryDestination.Section)
-        if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
+        val owner = vkProfile?.handle.takeIf { destination == Page.VkMusic }
+        if (!sameTopLevel || active.vkOwner != owner) {
+            push(PageEntry(destination, destination.name + "-" + nextRoute++, vkOwner = owner))
+        }
         playerOnly = false
     }
     fun openMusicServices() {
@@ -191,16 +196,17 @@ internal fun PixelPlayerApp(
         lastMusicService = Page.VkMusic
         if (backStack.last().vkDestination != destination) {
             push(PageEntry(Page.VkMusic, "vk-catalog-" + nextRoute++, returnToPlayer = playerOnly,
-                vkDestination = destination))
+                vkDestination = destination, vkOwner = vkProfile?.handle))
         }
         playerOnly = false
         if (fullscreen) onExitFullscreen()
     }
-    fun openYandexArtist(artist: YandexRelease) {
+    fun openYandexRelease(release: YandexRelease) {
         lastMusicService = Page.YandexMusic
-        if (backStack.last().yandexRelease?.id != artist.id) {
-            push(PageEntry(Page.YandexMusic, "yandex-artist-" + nextRoute++, returnToPlayer = playerOnly,
-                yandexRelease = artist))
+        val active = backStack.last().yandexRelease
+        if (active == null || active.id != release.id || active.catalog != release.catalog || active.owner != release.owner) {
+            push(PageEntry(Page.YandexMusic, "yandex-catalog-" + nextRoute++, returnToPlayer = playerOnly,
+                yandexRelease = release))
         }
         playerOnly = false
         if (fullscreen) onExitFullscreen()
@@ -222,8 +228,11 @@ internal fun PixelPlayerApp(
         backStack = backStack + next
         playerOnly = false
     }
-    LaunchedEffect(connectedMusic) {
-        val removed = (backStack + forwardStack).filter { it.page.isMusicService && it.page !in connectedMusic }
+    LaunchedEffect(connectedMusic, vkProfile?.handle) {
+        val removed = (backStack + forwardStack).filter {
+            it.page.isMusicService && it.page !in connectedMusic ||
+                it.page == Page.VkMusic && it.vkOwner != vkProfile?.handle
+        }
         removed.forEach { pageState.removeState(it.key) }
         backStack = backStack.filterNot { it in removed }.ifEmpty { listOf(PageEntry(Page.Home)) }
         forwardStack = forwardStack.filterNot { it in removed }
@@ -236,13 +245,22 @@ internal fun PixelPlayerApp(
     val grouping = model.libraryGroups
     val current = state.current
     val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
-    val yandexArtistLinks = current?.path?.takeIf(::isYandexTrack)?.let(model::yandexArtists)
+    val yandexPath = current?.path?.takeIf(::isYandexTrack)
+    val yandexTrack = key(model, yandexPath, yandexProfile?.uid) {
+        val metadata by produceState(yandexPath?.let(model::cachedYandexTrack)) {
+            if (value == null && yandexPath != null && yandexProfile != null) value = model.loadYandexTrack(yandexPath)
+        }
+        metadata
+    }
+    val yandexArtistLinks = yandexTrack?.artists.orEmpty()
     val vkTrack = current?.let { model.vkTrack(it.path) }
     val vkArtistLinks = vkTrack?.artists
-    val currentArtists = remember(current, grouping, yandexArtistLinks, vkArtistLinks) {
+    val currentArtists = remember(current, grouping, yandexPath, yandexArtistLinks, vkArtistLinks) {
         when {
             vkArtistLinks != null -> vkArtistLinks.map { ArtistOption(it.name, it.key) }
-            yandexArtistLinks != null -> yandexArtistLinks.map { ArtistOption(it.title, it.id.toString()) }
+            yandexPath != null -> yandexArtistLinks.map { entry ->
+                ArtistOption(entry.title, entry.id.toString()) { YandexArtistMenuArtwork(entry, model) }
+            }
             else -> current?.artistCredits().orEmpty().mapNotNull { name ->
                 val key = name.lowercase(Locale.ROOT)
                 grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
@@ -253,12 +271,13 @@ internal fun PixelPlayerApp(
         when {
             vkArtistLinks != null -> vkArtistLinks.firstOrNull { it.key == key }
                 ?.let { openVkDestination(VkDestination.Artist(it)) }
-            yandexArtistLinks != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexArtist)
+            yandexPath != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexRelease)
             else -> openLibrary(LibraryDestination.Artist(key))
         }
     }
     val openCurrentAlbum: (() -> Unit)? = when {
         vkTrack != null -> vkTrack.release?.let { album -> { openVkDestination(VkDestination.Release(album)) } }
+        yandexPath != null -> yandexTrack?.album?.let { album -> { openYandexRelease(album) } }
         else -> currentAlbum?.let { album -> { openLibrary(album) } }
     }
 
@@ -279,7 +298,9 @@ internal fun PixelPlayerApp(
         if (fullscreen) {
             PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
                 Box(Modifier.fillMaxSize()) {
-                    ImmersivePlayer(state, model, cover, onExitFullscreen)
+                    ImmersivePlayer(
+                        state, model, cover, onExitFullscreen, openCurrentAlbum, currentArtists, openCurrentArtist,
+                    )
                     PlayerNotice(state, model)
                 }
             }
@@ -379,10 +400,17 @@ internal fun PixelPlayerApp(
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
-                                            Page.YandexMusic -> YandexMusicPage(model, state, selected.yandexRelease, ::back)
-                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
-                                                selectPage(Page.Settings)
-                                                settingsStart = SettingsSection.MUSIC_INTEGRATIONS
+                                            Page.YandexMusic -> YandexMusicPage(
+                                                model, state, requireNotNull(selected.yandexMemory), selected.yandexRelease,
+                                                ::back, ::openYandexRelease,
+                                            )
+                                            Page.VkMusic -> {
+                                                if (selected.vkOwner == vkProfile?.handle) {
+                                                    VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
+                                                        selectPage(Page.Settings)
+                                                        settingsStart = SettingsSection.MUSIC_INTEGRATIONS
+                                                    }
+                                                }
                                             }
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
                                                 resetKey = settingsReset, initialSection = settingsStart,

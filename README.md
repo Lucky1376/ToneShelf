@@ -4,6 +4,8 @@
 
 Developer guide for the `windows-v1.1.0` branch. The desktop project uses Kotlin/JVM, Compose Multiplatform, SQLite and FFmpeg.
 
+[Download ToneShelf 1.1.0 for Windows x64](https://github.com/Lucky1376/ToneShelf/releases/tag/v1.1.0)
+
 ## Run and test
 
 Install JDK 21 and run these commands from the repository root.

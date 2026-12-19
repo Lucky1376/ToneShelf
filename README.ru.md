@@ -4,6 +4,8 @@
 
 Руководство по разработке для активной ветки `windows-v1.1.0`. Настольный проект использует Kotlin/JVM, Compose Multiplatform, SQLite и FFmpeg.
 
+[Скачать ToneShelf 1.1.0 для Windows x64](https://github.com/Lucky1376/ToneShelf/releases/tag/v1.1.0)
+
 ## Запуск и тесты
 
 Установите JDK 21 и выполните команды из корня репозитория.

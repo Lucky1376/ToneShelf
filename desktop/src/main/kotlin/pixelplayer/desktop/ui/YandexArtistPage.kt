@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,13 +29,24 @@ import pixelplayer.desktop.online.YandexMusicException
 import pixelplayer.desktop.online.YandexRelease
 import pixelplayer.desktop.online.YandexTrack
 
-private enum class ArtistSection(val label: String) {
+internal enum class ArtistSection(val label: String) {
     OVERVIEW("Обзор"), TRACKS("Треки"), RELEASES("Дискография"), SIMILAR("Похожие артисты"), ABOUT("Об исполнителе"),
+}
+
+internal class YandexArtistMemory {
+    val section = mutableStateOf(ArtistSection.OVERVIEW)
+    val artist = mutableStateOf<YandexArtist?>(null)
+    val tracks = mutableStateOf<List<YandexTrack>>(emptyList())
+    val releases = mutableStateOf<List<YandexRelease>>(emptyList())
+    val nextTrackPage = mutableStateOf<Int?>(0)
+    val nextReleasePage = mutableStateOf<Int?>(0)
+    val listState = LazyListState()
 }
 
 @Composable
 internal fun YandexArtistPage(
     entry: YandexRelease,
+    memory: YandexArtistMemory,
     model: PlayerModel,
     state: PlayerState,
     canPlay: Boolean,
@@ -46,20 +57,21 @@ internal fun YandexArtistPage(
     val scope = rememberCoroutineScope()
     val likedIds by account.likedIds.collectAsState()
     val likeBusy by model.yandexLikeBusy.collectAsState()
-    var section by rememberSaveable(entry.id) { mutableStateOf(ArtistSection.OVERVIEW) }
-    var artist by remember(entry.id) { mutableStateOf<YandexArtist?>(null) }
-    var tracks by remember(entry.id) { mutableStateOf<List<YandexTrack>>(emptyList()) }
-    var releases by remember(entry.id) { mutableStateOf<List<YandexRelease>>(emptyList()) }
-    var nextTrackPage by remember(entry.id) { mutableStateOf<Int?>(0) }
-    var nextReleasePage by remember(entry.id) { mutableStateOf<Int?>(0) }
+    var section by memory.section
+    var artist by memory.artist
+    var tracks by memory.tracks
+    var releases by memory.releases
+    var nextTrackPage by memory.nextTrackPage
+    var nextReleasePage by memory.nextReleasePage
     var request by remember(entry.id) { mutableIntStateOf(0) }
-    var busy by remember(entry.id) { mutableStateOf(true) }
+    var busy by remember(entry.id) { mutableStateOf(artist == null) }
     var loadingPage by remember(entry.id) { mutableStateOf(false) }
     var playbackSelection by remember(entry.id) { mutableIntStateOf(0) }
     var error by remember(entry.id) { mutableStateOf<String?>(null) }
     var pageError by remember(entry.id) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(entry.id, request) {
+        if (artist != null && request == 0) return@LaunchedEffect
         busy = true
         error = null
         try {
@@ -117,7 +129,7 @@ internal fun YandexArtistPage(
             Text(tr("Яндекс Музыка"), style = MaterialTheme.typography.titleMedium)
         }
 
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memory.listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item("hero") {
                 YandexArtistHeader(details?.artist ?: entry, details, model) {
                     key(entry.id, playbackSelection) {

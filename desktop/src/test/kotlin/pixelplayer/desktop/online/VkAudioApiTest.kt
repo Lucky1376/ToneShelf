@@ -1,6 +1,8 @@
 package pixelplayer.desktop.online
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,6 +77,36 @@ class VkAudioApiTest {
         assertEquals(credit, vkArtistProfile(credit, overview.copy(items = emptyList())))
         assertEquals(profile.copy(id = "40"), vkArtistProfile(credit, VkSearchPage(artists = listOf(profile))))
         assertEquals(other, vkArtistProfile(other, overview))
+    }
+
+    @Test
+    fun artistWithOnlyAlbumsLoadsMatchingTracksFromAFewReleases() = runBlocking {
+        val artist = VkArtist("Same name", slug = "known", id = "40")
+        val valid = VkTrack("1_2", 1, 2, "Track", artist.name, 0, credits = listOf(artist))
+        val other = valid.copy(key = "1_3", credits = listOf(artist.copy(id = "41", slug = "other")))
+        val unknown = valid.copy(key = "1_4", credits = emptyList())
+        val albums = (1L..4L).map { VkPlaylist("1_$it", 1, it, "Album $it", count = 10, officialAlbum = true) }
+        val page = VkArtistPage(artist, emptyList(), albums)
+        val fallback = page.withAlbumTracks(requireArtistIdentity = true) { album ->
+            when (album.id) {
+                1L -> throw IOException("Album unavailable")
+                2L -> listOf(other, unknown, valid)
+                3L -> listOf(valid)
+                else -> error("Loaded too many albums")
+            }
+        }
+        assertEquals(listOf(valid), fallback.tracks)
+        assertEquals(albums, fallback.albums)
+        assertTrue(fallback.tracksFromAlbums)
+    }
+
+    @Test
+    fun artistWithSearchTracksKeepsThemWithoutLoadingAlbums() = runBlocking {
+        val artist = VkArtist("Artist", slug = "known")
+        val track = VkTrack("1_2", 1, 2, "Track", artist.name, 0, credits = listOf(artist))
+        val album = VkPlaylist("1_3", 1, 3, "Album", officialAlbum = true)
+        val page = VkArtistPage(artist, listOf(track), listOf(album))
+        assertEquals(page, page.withAlbumTracks(requireArtistIdentity = false) { error("Album fetch was unnecessary") })
     }
 
     @Test

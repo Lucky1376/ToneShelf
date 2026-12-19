@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,7 +93,11 @@ import pixelplayer.desktop.library.displayArtist
 import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.online.isJioSaavnStream
 
-internal data class ArtistOption(val name: String, val key: String)
+internal data class ArtistOption(
+    val name: String,
+    val key: String,
+    val avatar: (@Composable () -> Unit)? = null,
+)
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -203,7 +208,7 @@ private fun NowPlayingBody(
     val animated = LocalPixelMotion.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val landscape = isLandscapePlayer(maxWidth.value, maxHeight.value)
-        val short = maxHeight < 460.dp
+        val short = maxHeight < 510.dp
         val placeArt: @Composable (Modifier) -> Unit = { bounds ->
             Box(artworkModifier.then(bounds).coverSwipe(model, current.path)
                 .clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
@@ -232,7 +237,7 @@ private fun NowPlayingBody(
                 Spacer(Modifier.height(if (landscape) 10.dp else 4.dp))
                 SeekBar(state, model, showFile = state.appearance.fileInfo)
                 Transport(state, model, if (short) 57.dp else 72.dp)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(if (short) 4.dp else 8.dp))
                 SecondaryControls(state, model)
                 VolumeControl(state, model, short)
             }
@@ -282,12 +287,6 @@ internal fun TrackLabel(
     artists: List<ArtistOption> = emptyList(),
     openArtist: (String) -> Unit = {},
 ) {
-    var chooser by remember(track.path) { mutableStateOf(false) }
-    val click: (() -> Unit)? = when (artists.size) {
-        0 -> null
-        1 -> { { openArtist(artists.single().key) } }
-        else -> { { chooser = true } }
-    }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(track.displayTitle(), Modifier.weight(1f, fill = false),
@@ -295,19 +294,38 @@ internal fun TrackLabel(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             TrackDownloadBadge(track)
         }
-        Box {
-            Text(track.displayArtist(), Modifier.clip(RoundedCornerShape(8.dp))
-                .playerLink(if (artists.size > 1) tr("Выбрать исполнителя") else tr("Открыть исполнителя"), click)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-                style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
-                color = LocalContentColor.current.copy(alpha = .80f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PlayerMenu(chooser, { chooser = false }) {
-                artists.forEach { artist ->
-                    PlayerMenuItem(text = { Text(artist.name) }, onClick = {
-                        chooser = false
-                        openArtist(artist.key)
-                    })
-                }
+        PlayerArtistLabel(
+            track, artists, openArtist,
+            if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+internal fun PlayerArtistLabel(
+    track: Track,
+    artists: List<ArtistOption>,
+    openArtist: (String) -> Unit,
+    style: TextStyle,
+    color: Color = LocalContentColor.current.copy(alpha = .80f),
+) {
+    var chooser by remember(track.path) { mutableStateOf(false) }
+    val click: (() -> Unit)? = when (artists.size) {
+        0 -> null
+        1 -> { { openArtist(artists.single().key) } }
+        else -> { { chooser = true } }
+    }
+    Box {
+        Text(track.displayArtist(), Modifier.clip(RoundedCornerShape(8.dp))
+            .playerLink(if (artists.size > 1) tr("Выбрать исполнителя") else tr("Открыть исполнителя"), click)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+            style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        PlayerMenu(chooser, { chooser = false }) {
+            artists.forEach { artist ->
+                PlayerMenuItem(text = { Text(artist.name) }, leadingIcon = artist.avatar, onClick = {
+                    chooser = false
+                    openArtist(artist.key)
+                })
             }
         }
     }
@@ -383,10 +401,12 @@ internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
 private fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel, track: Track) {
     val match = model.jioSaavnMatch(track.path) ?: return
     val transfer by model.jioSaavnDownload.collectAsState()
+    val failure by model.failedJioSaavnDownload.collectAsState()
     val active = transfer
     val status = when {
         match.id in state.jioSaavnDownloaded -> null
         active?.match?.id == match.id -> PlayerDownloadStatus.Progress(active.progress)
+        failure == match.id -> PlayerDownloadStatus.Button(active == null, tr("Повторить"), Glyph.Refresh)
         else -> PlayerDownloadStatus.Button(enabled = active == null, label = tr("Скачать"))
     }
     key(track.path) {
@@ -395,7 +415,7 @@ private fun JioSaavnDownloadAction(state: PlayerState, model: PlayerModel, track
 }
 
 private sealed interface PlayerDownloadStatus {
-    data class Button(val enabled: Boolean, val label: String) : PlayerDownloadStatus
+    data class Button(val enabled: Boolean, val label: String, val glyph: Glyph = Glyph.Download) : PlayerDownloadStatus
     data class Progress(val fraction: Float?) : PlayerDownloadStatus
 }
 
@@ -439,7 +459,11 @@ private fun PlayerDownloadControl(status: PlayerDownloadStatus?, onClick: () -> 
                     onClick = onClick,
                     enabled = displayed.enabled && (status as? PlayerDownloadStatus.Button)?.enabled == true,
                     modifier = Modifier.fillMaxSize(),
-                ) { PixelIcon(Glyph.Download, displayed.label) }
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) { PixelIcon(displayed.glyph, displayed.label) }
                 is PlayerDownloadStatus.Progress -> PlayerDownloadProgress(displayed.fraction)
                 null -> Unit
             }
@@ -452,7 +476,13 @@ private fun PlayerDownloadControl(status: PlayerDownloadStatus?, onClick: () -> 
 private fun PlayerDownloadProgress(progress: Float?) {
     val motion = LocalPixelMotion.current
     val label = tr("Скачивается")
-    Box(Modifier.fillMaxSize().semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    val colors = MaterialTheme.colorScheme
+    val tint = colors.onSecondaryContainer
+    Box(
+        Modifier.fillMaxSize().clip(CircleShape).background(colors.secondaryContainer)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
         val indicator = Modifier.fillMaxSize().padding(3.dp)
         when {
             progress != null && motion -> {
@@ -464,8 +494,8 @@ private fun PlayerDownloadProgress(progress: Float?) {
                     label = "Download progress",
                 )
                 val percent by remember { derivedStateOf { (arc.value.coerceIn(0f, 1f) * 100).roundToInt() } }
-                CircularWavyProgressIndicator(progress = { arc.value.coerceIn(0f, 1f) }, modifier = indicator)
-                Text("$percent%", style = MaterialTheme.typography.labelSmall)
+                CircularWavyProgressIndicator(progress = { arc.value.coerceIn(0f, 1f) }, modifier = indicator, color = tint)
+                Text("$percent%", color = tint, style = MaterialTheme.typography.labelSmall)
             }
             progress != null -> {
                 CircularWavyProgressIndicator(
@@ -473,11 +503,12 @@ private fun PlayerDownloadProgress(progress: Float?) {
                     modifier = indicator,
                     amplitude = { 0f },
                     waveSpeed = 0.dp,
+                    color = tint,
                 )
-                Text("${(progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                Text("${(progress * 100).roundToInt()}%", color = tint, style = MaterialTheme.typography.labelSmall)
             }
-            motion -> CircularWavyProgressIndicator(modifier = indicator)
-            else -> PixelIcon(Glyph.Download, null)
+            motion -> CircularWavyProgressIndicator(modifier = indicator, color = tint)
+            else -> PixelIcon(Glyph.Download, null, tint = tint)
         }
     }
 }
@@ -580,9 +611,13 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
 }
 
 @Composable
-internal fun Transport(state: PlayerState, model: PlayerModel, height: Dp, modifier: Modifier = Modifier) {
+internal fun Transport(
+    state: PlayerState, model: PlayerModel, height: Dp,
+    modifier: Modifier = Modifier, compact: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
+    val waiting = compact && state.audio.playing && state.audio.buffering
     val corner by animateDpAsState(if (state.audio.playing) height * 0.30f else height / 2,
         tween(if (motion) 220 else 0, easing = FastOutSlowInEasing), label = "Play shape")
     val weight by animateFloatAsState(if (state.audio.playing) 1.42f else 1f,
@@ -599,7 +634,17 @@ internal fun Transport(state: PlayerState, model: PlayerModel, height: Dp, modif
             TransportKey(
                 if (state.audio.playing) tr("Пауза") else tr("Воспроизвести"),
                 Modifier.weight(weight), colors.tertiary, corner, model::togglePlayback,
-            ) { MorphingTransportGlyph(state.audio.playing, colors.onTertiary, iconSize + 2.dp) }
+            ) {
+                if (waiting) {
+                    val loading = tr("Загрузка аудио…")
+                    if (motion) CircularProgressIndicator(
+                        Modifier.size(iconSize).semantics { contentDescription = loading },
+                        color = colors.onTertiary,
+                        trackColor = colors.onTertiary.copy(alpha = .24f),
+                        strokeWidth = 2.dp,
+                    ) else PixelIcon(Glyph.Pause, loading, Modifier.size(iconSize), colors.onTertiary)
+                } else MorphingTransportGlyph(state.audio.playing, colors.onTertiary, iconSize + 2.dp)
+            }
             TransportKey(tr("Следующий трек"), Modifier.weight(1f), colors.primary, height / 2, model::next,
                 horizontalStretch = stretch) {
                 PixelIcon(Glyph.Next, null, Modifier.size(iconSize), colors.onPrimary)
@@ -1227,7 +1272,7 @@ internal fun MiniPlayer(
                             openArtist = openArtist)
                     }
                 }
-                Transport(state, model, controlsHeight, Modifier.width(controlsWidth))
+                Transport(state, model, controlsHeight, Modifier.width(controlsWidth), compact = true)
             }
         }
     }
