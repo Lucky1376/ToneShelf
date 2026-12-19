@@ -130,6 +130,7 @@ import org.toneshelf.presentation.components.AppSidebarDrawer
 import org.toneshelf.presentation.components.CrashReportDialog
 import org.toneshelf.presentation.components.DismissUndoBar
 import org.toneshelf.presentation.components.DrawerDestination
+import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import org.toneshelf.presentation.components.MiniPlayerBottomSpacer
 import org.toneshelf.presentation.components.MiniPlayerHeight
 import org.toneshelf.data.yandexmusic.YandexMusic
@@ -1002,24 +1003,34 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        AppNavigation(
-                            playerViewModel = playerViewModel,
-                            navController = navController,
-                            paddingValues = innerPadding,
-                            userPreferencesRepository = userPreferencesRepository,
-                            onSearchBarActiveChange = { isSearchBarActive = it },
-                            onOpenSidebar = {
-                                scope.launch {
-                                    drawerState.animateTo(
-                                        targetValue = DrawerValue.Open,
-                                        anim = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
+                        val playerOverlayHeight = if (showPlayerContentInitially && !shouldHideMiniPlayer) {
+                            miniPlayerBottomMargin + MiniPlayerBottomSpacer + MiniPlayerHeight
+                        } else 0.dp
+                        val bottomOverlayHeight = maxOf(
+                            systemNavBarInset,
+                            innerPadding.calculateBottomPadding(),
+                            playerOverlayHeight,
                         )
+                        CompositionLocalProvider(LocalBottomOverlayHeight provides bottomOverlayHeight) {
+                            AppNavigation(
+                                playerViewModel = playerViewModel,
+                                navController = navController,
+                                paddingValues = innerPadding,
+                                userPreferencesRepository = userPreferencesRepository,
+                                onSearchBarActiveChange = { isSearchBarActive = it },
+                                onOpenSidebar = {
+                                    scope.launch {
+                                        drawerState.animateTo(
+                                            targetValue = DrawerValue.Open,
+                                            anim = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                        }
 
                         val dismissUndoBarSlice by remember {
                             playerViewModel.playerUiState

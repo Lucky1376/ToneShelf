@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
 import javax.inject.Inject
@@ -23,13 +24,15 @@ enum class OnlineDownloadSource(val label: String) {
     SOULSEEK("Soulseek"),
 }
 
+internal class OnlineDownloadFolderAccessException(val folder: Uri, cause: Throwable? = null) :
+    IOException("Download folder is no longer writable", cause)
+
 @Singleton
 class OnlineDownloadFolders @Inject constructor(
     @ApplicationContext private val context: Context,
     private val store: DataStore<Preferences>,
 ) {
     private val resolver get() = context.contentResolver
-    private fun uriKey(source: OnlineDownloadSource) = stringPreferencesKey("online_download_${source.name}_uri")
     private fun nameKey(source: OnlineDownloadSource) = stringPreferencesKey("online_download_${source.name}_name")
 
     fun folder(source: OnlineDownloadSource) = store.data.map { preferences ->
@@ -40,16 +43,7 @@ class OnlineDownloadFolders @Inject constructor(
     suspend fun select(source: OnlineDownloadSource, tree: Uri) = withContext(Dispatchers.IO) {
         require(DocumentsContract.isTreeUri(tree))
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val root = documentRoot(tree)
-        val name = resolver.query(
-            root,
-            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_FLAGS),
-            null, null, null,
-        )?.use { cursor ->
-            if (!cursor.moveToFirst() ||
-                (cursor.getInt(1) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) == 0
-            ) null else cursor.getString(0)
-        } ?: throw IOException("Folder does not allow creating files")
+        val name = writableFolderName(tree) ?: throw IOException("Folder does not allow creating files")
         store.edit {
             it[uriKey(source)] = tree.toString()
             it[nameKey(source)] = name
@@ -63,24 +57,68 @@ class OnlineDownloadFolders @Inject constructor(
         }
     }
 
+    internal suspend fun requireWritableFolder(source: OnlineDownloadSource): Uri? = withContext(Dispatchers.IO) {
+        val tree = folder(source).first()?.uri ?: return@withContext null
+        if (resolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) {
+            throw OnlineDownloadFolderAccessException(tree)
+        }
+        try {
+            if (writableFolderName(tree) == null) throw OnlineDownloadFolderAccessException(tree)
+        } catch (error: SecurityException) {
+            throw OnlineDownloadFolderAccessException(tree, error)
+        } catch (error: FileNotFoundException) {
+            throw OnlineDownloadFolderAccessException(tree, error)
+        }
+        tree
+    }
+
     suspend fun writeIfSelected(
         source: OnlineDownloadSource,
         filename: String,
         mime: String,
         write: suspend (OutputStream) -> Unit,
     ): Uri? = withContext(Dispatchers.IO) {
-        val tree = folder(source).first()?.uri ?: return@withContext null
-        val document = DocumentsContract.createDocument(resolver, documentRoot(tree), mime, filename)
-            ?: throw IOException("Cannot create download")
+        val tree = requireWritableFolder(source) ?: return@withContext null
+        val document = try {
+            DocumentsContract.createDocument(resolver, documentRoot(tree), mime, filename)
+                ?: throw OnlineDownloadFolderAccessException(tree)
+        } catch (error: SecurityException) {
+            throw OnlineDownloadFolderAccessException(tree, error)
+        } catch (error: FileNotFoundException) {
+            throw OnlineDownloadFolderAccessException(tree, error)
+        }
         var complete = false
         try {
-            val output = resolver.openOutputStream(document, "wt") ?: throw IOException("Cannot write download")
+            val output = try {
+                resolver.openOutputStream(document, "wt") ?: throw OnlineDownloadFolderAccessException(tree)
+            } catch (error: SecurityException) {
+                throw OnlineDownloadFolderAccessException(tree, error)
+            } catch (error: FileNotFoundException) {
+                throw OnlineDownloadFolderAccessException(tree, error)
+            }
             output.buffered().use { write(it) }
             complete = true
             document
         } finally {
             if (!complete) runCatching { DocumentsContract.deleteDocument(resolver, document) }
         }
+    }
+
+    private fun writableFolderName(tree: Uri): String? = resolver.query(
+        documentRoot(tree),
+        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_FLAGS),
+        null, null, null,
+    )?.use { cursor ->
+        if (cursor.moveToFirst() && cursor.getInt(1) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE != 0) {
+            cursor.getString(0)
+        } else null
+    }
+
+    internal companion object {
+        private fun uriKey(source: OnlineDownloadSource) = stringPreferencesKey("online_download_${source.name}_uri")
+
+        fun isSelected(preferences: Preferences, tree: Uri): Boolean =
+            OnlineDownloadSource.entries.any { source -> preferences[uriKey(source)] == tree.toString() }
     }
 
     private fun documentRoot(tree: Uri): Uri =

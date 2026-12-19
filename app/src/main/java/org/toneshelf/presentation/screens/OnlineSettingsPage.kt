@@ -51,9 +51,7 @@ import org.toneshelf.data.jiosaavn.JioRoute
 import org.toneshelf.data.jiosaavn.JioSaavn
 import org.toneshelf.data.soulseek.Soulseek
 import org.toneshelf.data.soulseek.SoulseekAccount
-import org.toneshelf.presentation.components.MiniPlayerHeight
-import org.toneshelf.presentation.components.getNavigationBarHeight
-import org.toneshelf.presentation.components.resolveNavBarOccupiedHeight
+import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -65,7 +63,7 @@ class OnlineServicesViewModel @Inject constructor(val jioSaavn: JioSaavn, val so
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ToneShelfSettingsPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    val bottomSpace = MiniPlayerHeight + resolveNavBarOccupiedHeight(getNavigationBarHeight(), compactMode = false) + 32.dp
+    val overlayHeight = LocalBottomOverlayHeight.current
     Scaffold(topBar = {
         TopAppBar(title = { Text(title) }, navigationIcon = {
             IconButton(onClick = onBack) {
@@ -75,7 +73,10 @@ internal fun ToneShelfSettingsPage(title: String, onBack: () -> Unit, content: @
     }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomSpace),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp,
+                bottom = (overlayHeight - insets.calculateBottomPadding()).coerceAtLeast(0.dp) + 16.dp,
+            ),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }

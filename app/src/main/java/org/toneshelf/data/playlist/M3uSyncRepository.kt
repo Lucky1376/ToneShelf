@@ -723,7 +723,7 @@ class M3uSyncRepository @Inject constructor(
             .getOrDefault(false)
 
     private suspend fun releaseTreePermission(treeUri: Uri) {
-        if (cloudDownloadExports.folder.first()?.uri == treeUri) return
+        if (cloudDownloadExports.folder.first()?.uri == treeUri || cloudDownloadExports.isOnlineDownloadFolder(treeUri)) return
         runCatching {
             resolver.releasePersistableUriPermission(treeUri, TREE_PERMISSION_FLAGS)
         }.onFailure { error ->

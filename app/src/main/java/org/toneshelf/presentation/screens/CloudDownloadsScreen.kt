@@ -47,8 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
-import org.toneshelf.presentation.components.getNavigationBarHeight
-import org.toneshelf.presentation.components.resolveNavBarOccupiedHeight
+import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -91,7 +90,6 @@ import org.toneshelf.data.offline.OfflineDownload
 import org.toneshelf.data.offline.NavidromeDownloadQuality
 import org.toneshelf.data.offline.NavidromeDownloadQueue
 import org.toneshelf.data.offline.OfflineDownloadStatus
-import org.toneshelf.presentation.components.MiniPlayerHeight
 import org.toneshelf.presentation.components.rememberSyncedSliderState
 import org.toneshelf.presentation.viewmodel.CloudDownloadsViewModel
 import kotlin.math.roundToInt
@@ -204,7 +202,7 @@ fun CloudDownloadsScreen(
                 start = 16.dp,
                 top = scaffoldPadding.calculateTopPadding() + 12.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + resolveNavBarOccupiedHeight(getNavigationBarHeight(), compactMode = false) + 32.dp
+                bottom = maxOf(LocalBottomOverlayHeight.current, scaffoldPadding.calculateBottomPadding()) + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

@@ -241,6 +241,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         isShuffleEnabledProvider = isShuffleEnabledProvider,
                         totalDurationProvider = totalDurationProvider,
                         lyricsProvider = lyricsProvider,
+                        isPreparingPlayback = isPreparingPlayback,
                         isOutputConnecting = isOutputConnecting,
                         isFavoriteProvider = isFavoriteProvider,
                         onPlayPause = onPlayPause,

@@ -1,5 +1,8 @@
 package org.toneshelf.presentation.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.annotation.OptIn
@@ -8,12 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Check
@@ -24,6 +31,8 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,6 +42,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +64,12 @@ import org.toneshelf.data.jiosaavn.JioDownloadState
 import org.toneshelf.data.jiosaavn.stateFor
 import org.toneshelf.data.jiosaavn.JioTrack
 import org.toneshelf.data.model.Song
+import org.toneshelf.data.offline.OnlineDownloadFolderAccessException
+import org.toneshelf.data.offline.OnlineDownloadFolders
 import org.toneshelf.data.offline.OnlineDownloadSource
 import org.toneshelf.data.soulseek.Soulseek
 import org.toneshelf.data.soulseek.SoulseekMatch
+import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import org.toneshelf.presentation.components.SmartImage
 import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,7 +84,11 @@ import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 @HiltViewModel
-class OnlineSearchViewModel @Inject constructor(val jioSaavn: JioSaavn, val soulseek: Soulseek) : ViewModel() {
+class OnlineSearchViewModel @Inject constructor(
+    val jioSaavn: JioSaavn,
+    val soulseek: Soulseek,
+    val downloadFolders: OnlineDownloadFolders,
+) : ViewModel() {
     private var queueJob: kotlinx.coroutines.Job? = null
 
     internal suspend fun cover(track: JioTrack): String? = try {
@@ -126,6 +144,7 @@ internal fun OnlineSearchResults(
     var soulTracks by remember(source, query) { mutableStateOf<List<SoulseekMatch>>(emptyList()) }
     val context = LocalContext.current
     val downloads by viewModel.jioSaavn.downloads.collectAsStateWithLifecycle()
+    val bottomPadding = maxOf(LocalBottomOverlayHeight.current, WindowInsets.ime.asPaddingValues().calculateBottomPadding())
     LaunchedEffect(source, query) {
         val term = query.trim()
         if (term.length < 2) {
@@ -158,7 +177,7 @@ internal fun OnlineSearchResults(
         }
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 150.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(jioTracks, key = { it.id }) { track ->
@@ -172,13 +191,16 @@ internal fun OnlineSearchResults(
                         }
                     },
                     downloadState = downloads.stateFor(track.id, track.title, track.artist),
-                    onDownload = { viewModel.jioSaavn.download(track) },
+                    onDownload = rememberOnlineDownloadAction(viewModel.downloadFolders, source) {
+                        viewModel.jioSaavn.download(track)
+                    },
                 )
             }
             items(soulTracks, key = { it.user.length.toString() + ":" + it.user + it.path }) { track ->
-                OnlineTrackRow(track.filename, track.user, artwork = null, onPlay = null, onDownload = {
+                val download = rememberOnlineDownloadAction(viewModel.downloadFolders, source) {
                     viewModel.download({ viewModel.soulseek.download(track) {} }) { player.sendToast(context.getString(it)) }
-                })
+                }
+                OnlineTrackRow(track.filename, track.user, artwork = null, onPlay = null, onDownload = download)
             }
         }
     }
@@ -220,13 +242,50 @@ private fun OnlineTrackRow(
 }
 
 
+@Composable
+internal fun rememberOnlineDownloadAction(
+    folders: OnlineDownloadFolders,
+    source: OnlineDownloadSource,
+    onDownload: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val download by rememberUpdatedState(onDownload)
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                folders.select(source, uri)
+                download()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.toneshelf_folder_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    return {
+        scope.launch {
+            try {
+                folders.requireWritableFolder(source)
+                download()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: OnlineDownloadFolderAccessException) {
+                choose.launch(error.folder)
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.jio_download_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun JioDownloadButton(state: JioDownloadState?, filled: Boolean = false, onDownload: () -> Unit) {
-    val modifier = if (filled) {
-        Modifier.size(48.dp).clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-    } else Modifier
+internal fun JioDownloadButton(
+    state: JioDownloadState?,
+    colors: IconButtonColors = IconButtonDefaults.iconButtonColors(),
+    onDownload: () -> Unit,
+) {
     AnimatedContent(
         targetState = state,
         contentKey = { it?.let { download -> download::class } },
@@ -234,13 +293,16 @@ internal fun JioDownloadButton(state: JioDownloadState?, filled: Boolean = false
     ) { status ->
         val progress = status as? JioDownloadState.Downloading
         if (progress != null) {
-            Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(colors.containerColor),
+                contentAlignment = Alignment.Center,
+            ) {
                 val fraction = progress.fraction
-                if (fraction == null) CircularWavyProgressIndicator(Modifier.size(27.dp))
-                else CircularWavyProgressIndicator(progress = { fraction }, modifier = Modifier.size(27.dp))
+                if (fraction == null) CircularWavyProgressIndicator(Modifier.size(27.dp), color = colors.contentColor)
+                else CircularWavyProgressIndicator(progress = { fraction }, modifier = Modifier.size(27.dp), color = colors.contentColor)
             }
         } else {
-            IconButton(onClick = onDownload, enabled = status !is JioDownloadState.Saved, modifier = modifier) {
+            IconButton(onClick = onDownload, enabled = status !is JioDownloadState.Saved, colors = colors) {
                 when (status) {
                     is JioDownloadState.Saved -> Icon(Icons.Rounded.Check, stringResource(R.string.toneshelf_download_ready))
                     JioDownloadState.Failed -> Icon(Icons.Rounded.Refresh, stringResource(R.string.jio_download_failed))

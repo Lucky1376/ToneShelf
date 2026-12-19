@@ -577,7 +577,8 @@ fun UnifiedPlayerSheetV2(
     )
     val albumColorScheme = sheetThemeState.albumColorScheme
     val miniPlayerScheme = sheetThemeState.miniPlayerScheme
-    val isPreparingPlayback = sheetThemeState.isPreparingPlayback
+    val isPreparingPlayback = sheetThemeState.isPreparingPlayback ||
+        (infrequentPlayerState.isBuffering && infrequentPlayerState.playWhenReady)
     val miniReadyAlpha = sheetThemeState.miniReadyAlpha
     val miniAppearScale = sheetThemeState.miniAppearScale
     val playerAreaBackground = sheetThemeState.playerAreaBackground

@@ -73,8 +73,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -130,6 +128,9 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import org.toneshelf.presentation.screens.JioDownloadButton
+import org.toneshelf.presentation.screens.rememberOnlineDownloadAction
+import org.toneshelf.data.offline.OnlineDownloadSource
+import org.toneshelf.data.yandexmusic.isYandexMusicSong
 import org.toneshelf.data.jiosaavn.stateFor
 import org.toneshelf.presentation.screens.OnlineSearchViewModel
 import org.toneshelf.presentation.viewmodel.AudioBookmarksViewModel
@@ -162,6 +163,7 @@ import org.toneshelf.utils.LyricsImportValidationResult
 import org.toneshelf.utils.ValidatedLyricsImport
 import org.toneshelf.utils.formatDuration
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -244,6 +246,7 @@ fun FullPlayerContent(
     totalDurationProvider: () -> Long,
     lyricsProvider: () -> Lyrics? = { null }, 
     isOutputConnecting: Boolean = false,
+    isPreparingPlayback: Boolean = false,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onNext: () -> Unit,
@@ -274,13 +277,27 @@ fun FullPlayerContent(
     var showAudioOutputSheet by rememberSaveable { mutableStateOf(false) }
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     val jioTrack = currentSong?.takeIf { it.id.startsWith("jiosaavn:") }
-    val jioDownloads = if (jioTrack != null) hiltViewModel<OnlineSearchViewModel>().jioSaavn else null
+    val onlineSearch = if (jioTrack != null) hiltViewModel<OnlineSearchViewModel>() else null
+    val jioDownloads = onlineSearch?.jioSaavn
     val downloadStates = jioDownloads?.downloads?.collectAsStateWithLifecycle()?.value
-    val downloadAction: (@Composable () -> Unit)? = if (jioTrack != null && jioDownloads != null) {
-        {
-            val state = downloadStates?.stateFor(jioTrack.id.removePrefix("jiosaavn:"), jioTrack.title, jioTrack.displayArtist)
-            JioDownloadButton(state, filled = true) { jioDownloads.download(jioTrack) }
+    val downloadAction: (@Composable (Color, Color) -> Unit)? = if (jioTrack != null && onlineSearch != null) {
+        val download = rememberOnlineDownloadAction(onlineSearch.downloadFolders, OnlineDownloadSource.JIOSAAVN) {
+            onlineSearch.jioSaavn.download(jioTrack)
         }
+        val action: @Composable (Color, Color) -> Unit = { container, content ->
+            val state = downloadStates?.stateFor(jioTrack.id.removePrefix("jiosaavn:"), jioTrack.title, jioTrack.displayArtist)
+            JioDownloadButton(
+                state,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = container,
+                    contentColor = content,
+                    disabledContainerColor = container,
+                    disabledContentColor = content.copy(alpha = 0.6f),
+                ),
+                onDownload = download,
+            )
+        }
+        action
     } else null
 
     
@@ -288,7 +305,9 @@ fun FullPlayerContent(
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
-    val currentSongArtists = fullPlayerSlice.currentSongArtists
+    val currentSongArtists = if (song.isYandexMusicSong()) {
+        remember(song.artists) { song.artists.map { Artist(it.id, it.name, 0, imageUrl = it.imageUrl) }.toImmutableList() }
+    } else fullPlayerSlice.currentSongArtists
     val lyricsSyncOffset = fullPlayerSlice.lyricsSyncOffset
     val albumArtQuality = fullPlayerSlice.albumArtQuality
     val playbackAudioMetadata = fullPlayerSlice.audioMetadata
@@ -486,7 +505,7 @@ fun FullPlayerContent(
         if (currentSongArtists.size > 1) {
             showArtistPicker = true
         } else {
-            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId)
+            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId, song)
         }
     }
 
@@ -598,7 +617,7 @@ fun FullPlayerContent(
             requestedScrollIndex = pendingCarouselIndex,
             onSongSelected = onAlbumSongSelected,
             onAlbumClick = { albumSong ->
-                playerViewModel.triggerAlbumNavigationFromPlayer(albumSong.albumId, albumSong.id)
+                playerViewModel.triggerAlbumNavigationFromPlayer(albumSong)
             },
             modifier = modifier
         )
@@ -665,6 +684,7 @@ fun FullPlayerContent(
             isLandscape = false,
             onLyricsClick = onLyricsClick,
             downloadAction = downloadAction,
+            isPreparingPlayback = isPreparingPlayback,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
             gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
@@ -690,6 +710,7 @@ fun FullPlayerContent(
             isLandscape = isCompactHeight,
             onLyricsClick = onLyricsClick,
             downloadAction = downloadAction,
+            isPreparingPlayback = isPreparingPlayback,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
             gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
@@ -1105,9 +1126,10 @@ fun FullPlayerContent(
             song = song,
             artists = currentSongArtists,
             sheetState = artistPickerSheetState,
+            loadAvatar = if (song.isYandexMusicSong()) playerViewModel::loadYandexArtistAvatar else null,
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
-                playerViewModel.triggerArtistNavigationFromPlayer(artist.id)
+                playerViewModel.triggerArtistNavigationFromPlayer(artist.id, song)
                 showArtistPicker = false
             }
         )
@@ -1507,7 +1529,8 @@ private fun FullPlayerSongMetadataSection(
     placeholderOnColor: Color,
     isLandscape: Boolean,
     onLyricsClick: () -> Unit,
-    downloadAction: (@Composable () -> Unit)?,
+    downloadAction: (@Composable (Color, Color) -> Unit)?,
+    isPreparingPlayback: Boolean,
     playerOnBaseColor: Color,
     playerViewModel: PlayerViewModel,
     gradientEdgeColor: Color,
@@ -1550,6 +1573,7 @@ private fun FullPlayerSongMetadataSection(
                 .padding(start = 0.dp),
             onClickLyrics = onLyricsClick,
             downloadAction = downloadAction,
+            isPreparingPlayback = isPreparingPlayback,
             song = song,
             currentSongArtists = currentSongArtists,
             expansionFractionProvider = expansionFractionProvider,
@@ -1796,7 +1820,8 @@ private fun SongMetadataDisplaySection(
     chipColor: Color,
     chipContentColor: Color,
     onClickLyrics: () -> Unit,
-    downloadAction: (@Composable () -> Unit)?,
+    downloadAction: (@Composable (Color, Color) -> Unit)?,
+    isPreparingPlayback: Boolean,
     showQueueButton: Boolean,
     onClickQueue: () -> Unit,
     onClickArtist: () -> Unit,
@@ -1813,9 +1838,7 @@ private fun SongMetadataDisplaySection(
     ) {
         song?.let { currentSong ->
             PlayerSongInfo(
-                title = currentSong.title,
-                artist = currentSong.displayArtist,
-                artistId = currentSong.artistId,
+                song = currentSong,
                 artists = currentSongArtists,
                 expansionFractionProvider = expansionFractionProvider,
                 textColor = textColor,
@@ -1830,26 +1853,17 @@ private fun SongMetadataDisplaySection(
             )
         }
         
-        val stream = downloadAction != null
-        val showProgress by remember(playerViewModel, stream) {
-            playerViewModel.stablePlayerState
-                .map { if (stream) it.isLoadingLyrics else it.isBuffering }
-                .distinctUntilChanged()
-        }.collectAsStateWithLifecycle(initialValue = false)
-
         AnimatedVisibility(
-            visible = showProgress,
+            visible = isPreparingPlayback,
             enter = scaleIn(
                 initialScale = 0.85f,
                 animationSpec = tween(
                     durationMillis = 400,
-                    delayMillis = 80,
                     easing = FastOutSlowInEasing
                 )
             ) + fadeIn(
                 animationSpec = tween(
-                    durationMillis = 300,
-                    delayMillis = 80
+                    durationMillis = 150
                 )
             ),
             exit = scaleOut(
@@ -1873,15 +1887,16 @@ private fun SongMetadataDisplaySection(
                     modifier = Modifier.padding(10.dp), 
                     contentAlignment = Alignment.Center
                 ) {
+                    val label = stringResource(R.string.mini_player_loading_audio)
                     LoadingIndicator(
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(28.dp).semantics { contentDescription = label },
                         color = chipContentColor
                     )
                 }
             }
         }
 
-        downloadAction?.invoke()
+        downloadAction?.invoke(chipColor, chipContentColor)
 
         if (showQueueButton) {
             Row(
@@ -2449,9 +2464,7 @@ private data class DelayedContentFrame(
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun PlayerSongInfo(
-    title: String,
-    artist: String,
-    artistId: Long,
+    song: Song,
     artists: ImmutableList<Artist>,
     expansionFractionProvider: () -> Float,
     textColor: Color,
@@ -2464,9 +2477,7 @@ private fun PlayerSongInfo(
 ) {
     val coroutineScope = rememberCoroutineScope()
     var isNavigatingToArtist by remember { mutableStateOf(false) }
-    val resolvedArtistId by remember(artists, artistId) {
-        derivedStateOf { artists.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: artistId }
-    }
+    val resolvedArtistId = artists.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: song.artistId
     val titleStyle = MaterialTheme.typography.headlineSmall.copy(
         fontWeight = FontWeight.Bold,
         fontFamily = RoundedSans,
@@ -2490,7 +2501,7 @@ private fun PlayerSongInfo(
             }
     ) {
         AutoScrollingTextOnDemand(
-            text = title,
+            text = song.title,
             style = titleStyle,
             gradientEdgeColor = gradientEdgeColor,
             expansionFractionProvider = expansionFractionProvider,
@@ -2502,7 +2513,7 @@ private fun PlayerSongInfo(
 
 
         AutoScrollingTextOnDemand(
-            text = artist,
+            text = song.displayArtist,
             style = artistStyle,
             gradientEdgeColor = gradientEdgeColor,
             expansionFractionProvider = expansionFractionProvider,
@@ -2528,7 +2539,7 @@ private fun PlayerSongInfo(
                     coroutineScope.launch {
                         isNavigatingToArtist = true
                         try {
-                            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId)
+                            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId, song)
                         } finally {
                             isNavigatingToArtist = false
                         }

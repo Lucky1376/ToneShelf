@@ -252,12 +252,17 @@ fun AppNavigation(
                     navArgument("artistId") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("albumId") { type = NavType.LongType; defaultValue = 0L },
                 ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
             ) { entry ->
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     YandexMusicScreen(
-                        hiltViewModel(), playerViewModel, paddingValues,
+                        hiltViewModel(), playerViewModel,
                         entry.arguments?.getLong("artistId") ?: 0L,
                         entry.arguments?.getLong("albumId") ?: 0L,
+                        onBackFromDetail = { navController.popBackStack() },
                     )
                 }
             }

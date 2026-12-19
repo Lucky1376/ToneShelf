@@ -38,12 +38,15 @@ internal data class YandexBrowseState(
     val tracks: List<YandexTrack> = emptyList(),
     val releases: List<YandexRelease> = emptyList(),
     val artist: YandexArtist? = null,
+    val release: YandexRelease? = null,
     val nextPage: Int? = null,
     val waveCursor: YandexWaveCursor? = null,
     val busy: Boolean = false,
     val failedPage: Int? = null,
     val error: Int? = null,
     val canGoBack: Boolean = false,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
 )
 
 @HiltViewModel
@@ -70,9 +73,9 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         changePage(page)
     }
 
-    internal fun open(page: YandexPage) {
+    internal fun open(page: YandexPage, scrollIndex: Int, scrollOffset: Int) {
         if (page == state.value.page) return
-        history.addLast(state.value.copy(busy = false))
+        history.addLast(state.value.copy(busy = false, scrollIndex = scrollIndex, scrollOffset = scrollOffset))
         changePage(page)
     }
 
@@ -152,6 +155,7 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
                     tracks = tracks.distinctBy { it.track.id },
                     releases = releases.distinctBy { Triple(it.id, it.catalog, it.owner) },
                     artist = chunk.artist ?: previous.artist,
+                    release = chunk.release ?: previous.release,
                     nextPage = chunk.nextPage,
                     waveCursor = chunk.waveCursor,
                     busy = false,
@@ -169,7 +173,8 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
     }
 
     private suspend fun fetch(state: YandexBrowseState, number: Int): YandexBrowseChunk {
-        fun tracks(page: YandexTrackPage) = YandexBrowseChunk(tracks = page.tracks, nextPage = page.nextPage)
+        fun tracks(page: YandexTrackPage) =
+            YandexBrowseChunk(tracks = page.tracks, nextPage = page.nextPage, release = page.release)
         fun releases(page: YandexReleasePage) = YandexBrowseChunk(releases = page.entries, nextPage = page.nextPage)
 
         return when (val page = state.page) {
@@ -208,6 +213,7 @@ private data class YandexBrowseChunk(
     val tracks: List<YandexTrack> = emptyList(),
     val releases: List<YandexRelease> = emptyList(),
     val artist: YandexArtist? = null,
+    val release: YandexRelease? = null,
     val nextPage: Int? = null,
     val waveCursor: YandexWaveCursor? = null,
 )

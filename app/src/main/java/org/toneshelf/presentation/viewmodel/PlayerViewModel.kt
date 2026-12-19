@@ -24,6 +24,7 @@ import android.content.Context
 import org.toneshelf.data.yandexmusic.YandexMusic
 import org.toneshelf.data.yandexmusic.YandexWaveCursor
 import org.toneshelf.data.yandexmusic.isYandexTrack
+import org.toneshelf.data.yandexmusic.isYandexMusicSong
 import org.toneshelf.data.yandexmusic.yandexTrackId
 import android.content.Intent
 import android.os.Bundle
@@ -414,13 +415,21 @@ class PlayerViewModel @Inject constructor(
         .distinctUntilChangedBy { it?.id }
         .flatMapLatest { song ->
             if (song != null && isYandexTrack(song.path)) {
-                return@flatMapLatest flowOf(song.artists.map { Artist(it.id, it.name, 0) }.toImmutableList())
+                return@flatMapLatest flowOf(song.artists.map { Artist(it.id, it.name, 0, imageUrl = it.imageUrl) }.toImmutableList())
             }
             val idLong = song?.id?.toLongOrNull()
             if (idLong == null) flowOf<ImmutableList<Artist>>(persistentListOf())
             else musicRepository.getArtistsForSong(idLong).map { it.toImmutableList() }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), persistentListOf())
+
+    internal suspend fun loadYandexArtistAvatar(id: Long): String? = try {
+        yandexMusic.artistCover(id)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     private val _sheetState = MutableStateFlow(PlayerSheetState.COLLAPSED)
     val sheetState: StateFlow<PlayerSheetState> = _sheetState.asStateFlow()
@@ -622,10 +631,10 @@ class PlayerViewModel @Inject constructor(
     private var pendingDeleteSong: Song? = null
     private var pendingDeleteCallback: ((Boolean) -> Unit)? = null
 
-    private val _albumNavigationRequests = MutableSharedFlow<Long>(extraBufferCapacity = 1)
-    val albumNavigationRequests = _albumNavigationRequests.asSharedFlow()
-    private val _artistNavigationRequests = MutableSharedFlow<Long>(extraBufferCapacity = 1)
-    val artistNavigationRequests = _artistNavigationRequests.asSharedFlow()
+    private val _albumNavigationRequests = MutableSharedFlow<CatalogNavigationRequest>(extraBufferCapacity = 1)
+    internal val albumNavigationRequests = _albumNavigationRequests.asSharedFlow()
+    private val _artistNavigationRequests = MutableSharedFlow<CatalogNavigationRequest>(extraBufferCapacity = 1)
+    internal val artistNavigationRequests = _artistNavigationRequests.asSharedFlow()
     private val _searchNavDoubleTapEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val searchNavDoubleTapEvents = _searchNavDoubleTapEvents.asSharedFlow()
     
@@ -2274,7 +2283,10 @@ class PlayerViewModel @Inject constructor(
         return musicRepository.getSongsByIdsOnce(listOf(songId)).firstOrNull()?.albumId ?: albumId
     }
 
-    fun triggerAlbumNavigationFromPlayer(albumId: Long, songId: String? = null) {
+    internal data class CatalogNavigationRequest(val id: Long, val isYandex: Boolean)
+
+    fun triggerAlbumNavigationFromPlayer(song: Song) {
+        val albumId = song.albumId
         if (albumId == -1L) {
             Timber.tag("AlbumDebug").d("triggerAlbumNavigationFromPlayer ignored invalid albumId=$albumId")
             return
@@ -2288,13 +2300,11 @@ class PlayerViewModel @Inject constructor(
 
         albumNavigationJob?.cancel()
         albumNavigationJob = viewModelScope.launch {
-            val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
-            val indexedAlbumId = if (currentSong != null && isYandexTrack(currentSong.path) &&
-                currentSong.albumId == albumId && (songId == null || songId == currentSong.id)
-            ) albumId else resolveIndexedAlbumId(albumId, songId)
+            val isYandex = song.isYandexMusicSong()
+            val indexedAlbumId = if (isYandex) albumId else resolveIndexedAlbumId(albumId, song.id)
             if (indexedAlbumId == -1L) return@launch
             Timber.tag("AlbumDebug").d(
-                "triggerAlbumNavigationFromPlayer: albumId=$indexedAlbumId, songId=${currentSong?.id}, title=${currentSong?.title}"
+                "triggerAlbumNavigationFromPlayer: albumId=$indexedAlbumId, songId=${song.id}"
             )
             collapsePlayerSheet()
 
@@ -2303,12 +2313,12 @@ class PlayerViewModel @Inject constructor(
                 awaitPlayerCollapse()
             }
 
-            _albumNavigationRequests.emit(indexedAlbumId)
+            _albumNavigationRequests.emit(CatalogNavigationRequest(indexedAlbumId, isYandex))
         }
     }
 
-    fun triggerArtistNavigationFromPlayer(artistId: Long) {
-        if (artistId == 0L) {
+    fun triggerArtistNavigationFromPlayer(artistId: Long, song: Song) {
+        if (artistId == 0L && !song.isYandexMusicSong()) {
             Timber.tag("ArtistDebug").d("triggerArtistNavigationFromPlayer ignored invalid artistId=$artistId")
             return
         }
@@ -2321,23 +2331,18 @@ class PlayerViewModel @Inject constructor(
 
         artistNavigationJob?.cancel()
         artistNavigationJob = viewModelScope.launch {
-            var resolvedId = artistId
-            val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
-            
-            if (resolvedId == -1L && currentSong != null) {
-                val idFromName = musicRepository.getArtistIdByName(currentSong.artist)
-                if (idFromName != null) {
-                    resolvedId = idFromName
-                }
+            val isYandex = song.isYandexMusicSong()
+            val resolvedId = if (isYandex) {
+                song.artists.firstOrNull { it.id == artistId && it.id > 0L }?.id
+                    ?: song.artistId.takeIf { it > 0L }
+                    ?: song.artists.firstOrNull { it.id > 0L }?.id
+            } else {
+                artistId.takeUnless { it == -1L } ?: musicRepository.getArtistIdByName(song.artist)
             }
-
-            if (resolvedId == 0L || resolvedId == -1L) {
-                Timber.tag("ArtistDebug").d("triggerArtistNavigationFromPlayer: could not resolve artistId for name=${currentSong?.artist}")
-                return@launch
-            }
+            if (resolvedId == null || resolvedId == 0L || resolvedId == -1L) return@launch
 
             Timber.tag("ArtistDebug").d(
-                "triggerArtistNavigationFromPlayer: artistId=$resolvedId, songId=${currentSong?.id}, title=${currentSong?.title}"
+                "triggerArtistNavigationFromPlayer: artistId=$resolvedId, songId=${song.id}"
             )
             collapsePlayerSheet()
 
@@ -2346,7 +2351,7 @@ class PlayerViewModel @Inject constructor(
                 awaitPlayerCollapse()
             }
 
-            _artistNavigationRequests.emit(resolvedId)
+            _artistNavigationRequests.emit(CatalogNavigationRequest(resolvedId, isYandex))
         }
     }
 
@@ -2737,6 +2742,9 @@ class PlayerViewModel @Inject constructor(
         mediaControllerPlaybackListener?.let(playerCtrl::removeListener)
         mediaControllerPlaybackListener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                bufferingDebounceJob?.cancel()
+                clearPreparingSongIfMatching(playerCtrl.currentMediaItem?.mediaId)
+                playbackStateHolder.updateStablePlayerState { it.copy(isBuffering = false) }
                 viewModelScope.launch {
                     _toastEvents.emit(context.getString(R.string.player_error_skipping))
                 }
@@ -2849,10 +2857,15 @@ class PlayerViewModel @Inject constructor(
 
                 bufferingDebounceJob?.cancel()
                 if (playbackState == Player.STATE_BUFFERING) {
-                    bufferingDebounceJob = viewModelScope.launch {
-                        delay(500)
-                        playbackStateHolder.updateStablePlayerState { state ->
-                            state.copy(isBuffering = true)
+                    val song = playbackStateHolder.stablePlayerState.value.currentSong
+                    if (song != null && !isLocalPlaybackSong(song)) {
+                        playbackStateHolder.updateStablePlayerState { it.copy(isBuffering = true) }
+                    } else {
+                        bufferingDebounceJob = viewModelScope.launch {
+                            delay(500)
+                            if (playerCtrl.playbackState == Player.STATE_BUFFERING) {
+                                playbackStateHolder.updateStablePlayerState { it.copy(isBuffering = true) }
+                            }
                         }
                     }
                 } else {

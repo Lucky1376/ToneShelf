@@ -56,6 +56,7 @@ class Soulseek @Inject constructor(
     internal suspend fun download(match: SoulseekMatch, progress: (Long?) -> Unit) = withContext(Dispatchers.IO) {
         val account = account()
         require(account.username.isNotBlank())
+        downloadFolders.requireWritableFolder(org.toneshelf.data.offline.OnlineDownloadSource.SOULSEEK)
         val folder = Files.createTempDirectory(context.cacheDir.toPath(), "soulseek-")
         var saved: java.nio.file.Path? = null
         try {

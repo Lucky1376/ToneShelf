@@ -176,6 +176,7 @@ class JioSaavn @Inject constructor(
         setDownload(track.id, JioDownloadState.Downloading(null))
         scope.launch {
             try {
+                downloadFolders.requireWritableFolder(org.toneshelf.data.offline.OnlineDownloadSource.JIOSAAVN)
                 val (uri, bytes) = saveAudio(track, coverUri) { setDownload(track.id, JioDownloadState.Downloading(it)) }
                 downloadIndex.edit().putString(track.id, JSONObject()
                     .put("uri", uri.toString()).put("title", track.title).put("artist", track.artist).put("bytes", bytes)

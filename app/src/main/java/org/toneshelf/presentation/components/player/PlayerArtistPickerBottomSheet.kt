@@ -26,6 +26,9 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +59,7 @@ internal fun PlayerArtistPickerBottomSheet(
     song: Song,
     artists: ImmutableList<Artist>,
     sheetState: SheetState,
+    loadAvatar: (suspend (Long) -> String?)? = null,
     onDismiss: () -> Unit,
     onArtistClick: (Artist) -> Unit
 ) {
@@ -123,15 +127,21 @@ internal fun PlayerArtistPickerBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 shortcutItems.forEachIndexed { index, item ->
-                    PlayerArtistShortcutCard(
-                        artist = item.artist,
-                        isPrimary = item.isPrimary,
-                        shape = artistShortcutShape(
-                            index = index,
-                            count = shortcutItems.size
-                        ),
-                        onClick = { onArtistClick(item.artist) }
-                    )
+                    key(item.artist.id) {
+                        val imageUrl by produceState(item.artist.effectiveImageUrl, item.artist, loadAvatar) {
+                            value = item.artist.effectiveImageUrl ?: loadAvatar?.invoke(item.artist.id)
+                        }
+                        PlayerArtistShortcutCard(
+                            artist = item.artist,
+                            imageUrl = imageUrl,
+                            isPrimary = item.isPrimary,
+                            shape = artistShortcutShape(
+                                index = index,
+                                count = shortcutItems.size
+                            ),
+                            onClick = { onArtistClick(item.artist) }
+                        )
+                    }
                 }
             }
 
@@ -143,6 +153,7 @@ internal fun PlayerArtistPickerBottomSheet(
 @Composable
 private fun PlayerArtistShortcutCard(
     artist: Artist,
+    imageUrl: String?,
     isPrimary: Boolean,
     shape: RoundedCornerShape,
     onClick: () -> Unit
@@ -198,7 +209,7 @@ private fun PlayerArtistShortcutCard(
                 contentAlignment = Alignment.Center
             ) {
                 SmartImage(
-                    model = artist.effectiveImageUrl,
+                    model = imageUrl,
                     contentDescription = artist.name,
                     modifier = Modifier.fillMaxSize(),
                     placeholderResId = R.drawable.rounded_artist_24,

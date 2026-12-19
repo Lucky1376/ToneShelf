@@ -162,7 +162,11 @@ class CloudDownloadExports @Inject constructor(
         return null
     }
 
+    internal suspend fun isOnlineDownloadFolder(uri: Uri): Boolean =
+        OnlineDownloadFolders.isSelected(preferences.data.first(), uri)
+
     private suspend fun releaseFolder(uri: Uri) {
+        if (isOnlineDownloadFolder(uri)) return
         if (m3uPreferences.snapshot().treeUri == uri.toString()) return
         runCatching { resolver.releasePersistableUriPermission(uri, TREE_FLAGS) }
     }
