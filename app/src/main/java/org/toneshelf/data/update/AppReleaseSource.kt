@@ -96,6 +96,7 @@ class AppReleaseSource @Inject constructor(
                                     apkUrl = url,
                                     apkSizeBytes = asset.optLong("size", -1L).takeIf { it > 0 },
                                     pageUrl = "$PROJECT_URL/releases/tag/$tag",
+                                    notes = (release.opt("body") as? String).orEmpty().take(24_000).trim(),
                                 )
                             )
                         )

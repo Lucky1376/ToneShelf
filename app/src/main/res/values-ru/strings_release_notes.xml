@@ -1,0 +1,6 @@
+<resources>
+    <string name="release_notes_heading">Что нового</string>
+    <string name="release_notes_preview">Предпросмотр изменений · QA</string>
+    <string name="release_notes_more">Показать полностью</string>
+    <string name="release_notes_less">Свернуть</string>
+</resources>

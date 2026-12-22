@@ -130,6 +130,16 @@ fun UpdatesScreen(
                     onShowSwitch = { switchRelease = it.versionName },
                 )
             }
+            if (org.toneshelf.BuildConfig.APPLICATION_ID == "org.toneshelf.qa") {
+                item(key = "qa-notes") {
+                    val preview = stringResource(R.string.release_notes_sample)
+                    androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(20.dp)) {
+                            ReleaseNotes(preview, "https://github.com/Lucky1376/ToneShelf/releases", preview = true)
+                        }
+                    }
+                }
+            }
             item(key = "releases") {
                 OutlinedButton(
                     onClick = { context.openUrl("https://github.com/Lucky1376/ToneShelf/releases") },
@@ -249,6 +259,7 @@ private fun UpdateStatusCard(
                 UpdateStatus.Checking -> LoadingIndicator(modifier = Modifier.size(28.dp))
                 is UpdateStatus.UpToDate -> SecondaryAction(stringResource(R.string.updates_action_check_again), onCheck)
                 is UpdateStatus.Available -> {
+                    ReleaseNotes(status.release.notes, status.release.pageUrl)
                     if (status.requiresReinstall) {
                         PrimaryAction(stringResource(R.string.updates_action_switch)) { onShowSwitch(status.release) }
                     } else {

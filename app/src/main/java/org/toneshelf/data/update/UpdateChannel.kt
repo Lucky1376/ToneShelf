@@ -49,6 +49,7 @@ data class AppRelease(
     val apkUrl: String,
     val apkSizeBytes: Long?,
     val pageUrl: String,
+    val notes: String = "",
 )
 
 /** Whether [release] is newer than the running build, assuming both are on the same channel. */
