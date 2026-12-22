@@ -133,6 +133,7 @@ import org.toneshelf.presentation.components.DrawerDestination
 import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import org.toneshelf.presentation.components.MiniPlayerBottomSpacer
 import org.toneshelf.presentation.components.MiniPlayerHeight
+import org.toneshelf.data.vkmusic.VkMusic
 import org.toneshelf.data.yandexmusic.YandexMusic
 import org.toneshelf.presentation.components.PlayerInternalNavigationBar
 import org.toneshelf.presentation.components.PlayerNavigationRail
@@ -192,14 +193,11 @@ internal val MainNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
 )
 
-private val MusicServicesEntry = BottomNavItem(
-    R.string.music_services_nav, R.drawable.rounded_headphones_24, screen = Screen.YandexMusic,
+private val ServicesBack = BottomNavItem(
+    R.string.music_services_back, R.drawable.rounded_arrow_back_24, screen = Screen.MusicServicesBack,
 )
-private val MainNavigationWithServices = persistentListOf(*MainNavItems.toTypedArray(), MusicServicesEntry)
-private val MusicServiceNavItems = persistentListOf(
-    BottomNavItem(R.string.music_services_back, R.drawable.rounded_arrow_back_24, screen = Screen.MusicServicesBack),
-    BottomNavItem(R.string.yandex_music, R.drawable.rounded_music_note_24, screen = Screen.YandexMusic),
-)
+private val YandexTab = BottomNavItem(R.string.yandex_music, R.drawable.ic_yandex_music, screen = Screen.YandexMusic)
+private val VkTab = BottomNavItem(R.string.vk_music, R.drawable.ic_vk_music, screen = Screen.VkMusic)
 
 private data class DismissUndoBarSlice(
     val isVisible: Boolean = false,
@@ -224,6 +222,8 @@ class MainActivity : ComponentActivity() {
     lateinit var syncManager: SyncManager
     @Inject
     lateinit var yandexMusic: YandexMusic
+    @Inject
+    lateinit var vkMusic: VkMusic
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -709,15 +709,22 @@ class MainActivity : ComponentActivity() {
         val yandexProfile by yandexMusic.profile.collectAsStateWithLifecycle()
         val musicServicesReady by yandexMusic.ready.collectAsStateWithLifecycle()
         LaunchedEffect(yandexMusic) { yandexMusic.restore() }
-        LaunchedEffect(currentRoute, yandexProfile, musicServicesReady) {
-            if (musicServicesReady && yandexProfile == null && currentRoute == Screen.YandexMusic.route) {
-                navController.popBackStack()
-            }
+        val vkUser by vkMusic.uid.collectAsStateWithLifecycle()
+        LaunchedEffect(currentRoute, yandexProfile, musicServicesReady, vkUser) {
+            if ((musicServicesReady && yandexProfile == null && currentRoute == Screen.YandexMusic.route) ||
+                (vkUser == null && currentRoute == Screen.VkMusic.route)
+            ) navController.popBackStack()
         }
-        val navigationItems = when {
-            currentRoute == Screen.YandexMusic.route -> MusicServiceNavItems
-            yandexProfile != null -> MainNavigationWithServices
-            else -> MainNavItems
+        val navigationItems = remember(currentRoute, yandexProfile, vkUser) {
+            val services = listOfNotNull(YandexTab.takeIf { yandexProfile != null }, VkTab.takeIf { vkUser != null })
+            when {
+                services.isEmpty() -> MainNavItems
+                currentRoute == Screen.YandexMusic.route || currentRoute == Screen.VkMusic.route ->
+                    persistentListOf(ServicesBack, *services.toTypedArray())
+                else -> persistentListOf(*MainNavItems.toTypedArray(), BottomNavItem(
+                    R.string.music_services_nav, R.drawable.rounded_headphones_24, screen = services.first().screen,
+                ))
+            }
         }
         var isSearchBarActive by rememberSaveable { mutableStateOf(false) }
         val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass

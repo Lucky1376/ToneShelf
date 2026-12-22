@@ -1,5 +1,6 @@
 package org.toneshelf.presentation.components.subcomps
 
+import org.toneshelf.data.model.supportsTrackLikes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -600,7 +601,7 @@ fun LyricsMoreBottomSheet(
                     isFavoriteProvider = isFavoriteProvider,
                     onShuffleToggle = onShuffleToggle,
                     onRepeatToggle = onRepeatToggle,
-                    onFavoriteToggle = onFavoriteToggle
+                    onFavoriteToggle = onFavoriteToggle.takeIf { supportsTrackLikes(songKey) }
                 )
             }
 

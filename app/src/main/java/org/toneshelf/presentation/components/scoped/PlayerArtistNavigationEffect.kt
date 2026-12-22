@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavHostController
 import org.toneshelf.presentation.navigation.Screen
 import org.toneshelf.presentation.navigation.openYandexDetail
+import org.toneshelf.presentation.navigation.navigateSafely
 import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.flow.collectLatest
 
@@ -21,11 +22,13 @@ internal fun PlayerArtistNavigationEffect(
 ) {
     val latestSheetCollapsedTargetY by rememberUpdatedState(sheetCollapsedTargetY)
     LaunchedEffect(navController) {
-        playerViewModel.artistNavigationRequests.collectLatest { (artistId, isYandex) ->
+        playerViewModel.artistNavigationRequests.collectLatest { (artistId, isYandex, vkPath) ->
             sheetMotionController.snapCollapsed(latestSheetCollapsedTargetY)
             playerViewModel.collapsePlayerSheet()
 
-            if (isYandex) {
+            if (vkPath != null) {
+                navController.navigateSafely(Screen.VkMusic.createRoute(vkPath, artistId)) { launchSingleTop = false }
+            } else if (isYandex) {
                 navController.openYandexDetail(artistId = artistId)
             } else {
                 navController.navigateSafelyReplacing(

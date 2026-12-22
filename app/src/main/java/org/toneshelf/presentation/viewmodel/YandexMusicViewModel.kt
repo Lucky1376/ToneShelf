@@ -30,7 +30,7 @@ internal sealed interface YandexPage {
     data class Search(val query: String, val category: YandexCatalog) : YandexPage
     data class Detail(val release: YandexRelease) : YandexPage
     data class ArtistTracks(val artist: YandexRelease) : YandexPage
-    data class ArtistReleases(val artist: YandexRelease) : YandexPage
+    data class ArtistReleases(val artist: YandexRelease, val appearances: List<YandexRelease>) : YandexPage
 }
 
 internal data class YandexBrowseState(
@@ -41,6 +41,8 @@ internal data class YandexBrowseState(
     val release: YandexRelease? = null,
     val nextPage: Int? = null,
     val waveCursor: YandexWaveCursor? = null,
+    val artistLimit: Int = ARTIST_PREVIEW_SIZE,
+    val discographyTab: DiscographyTab = DiscographyTab.Albums,
     val busy: Boolean = false,
     val failedPage: Int? = null,
     val error: Int? = null,
@@ -68,9 +70,21 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
     }
 
     internal fun show(page: YandexPage) {
-        if (page == state.value.page && history.isEmpty()) return
+        if (page == state.value.page && history.isEmpty()) {
+            if (!state.value.busy && (page == YandexPage.Collection || page == YandexPage.Playlists)) load(0)
+            return
+        }
         history.clear()
         changePage(page)
+    }
+
+    internal fun selectTab(selected: DiscographyTab) {
+        current.value = current.value.copy(discographyTab = selected)
+    }
+
+    internal fun toggleArtistTracks() {
+        val page = current.value
+        current.value = page.copy(artistLimit = nextArtistLimit(page.artistLimit, page.tracks.size))
     }
 
     internal fun open(page: YandexPage, scrollIndex: Int, scrollOffset: Int) {
@@ -84,7 +98,8 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         loadJob?.cancel()
         requestId++
         current.value = previous.copy(canGoBack = history.isNotEmpty())
-        if (previous.tracks.isEmpty() && previous.releases.isEmpty() && previous.artist == null && previous.error == null) {
+        if (previous.page == YandexPage.Playlists ||
+            previous.tracks.isEmpty() && previous.releases.isEmpty() && previous.artist == null && previous.error == null) {
             load(0)
         }
     }
@@ -96,20 +111,29 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         load(next)
     }
 
-    fun retry() = load(state.value.failedPage ?: 0)
+    fun retry() = load(state.value.failedPage ?: 0, force = true)
+
+    fun refresh() = load(0, force = true)
 
     fun toggleLiked(song: Song) = perform {
         music.toggleLiked(song)
         if (state.value.page == YandexPage.Collection) load(0)
     }
 
-    fun createPlaylist(title: String) {
-        val name = title.trim()
-        if (name.isEmpty() || name.length > 150) return
-        perform {
-            music.createPlaylist(name)
-            if (state.value.page == YandexPage.Playlists) load(0)
-        }
+    internal suspend fun createPlaylist(title: String) {
+        require(title.trim().length in 1..150)
+        music.createPlaylist(title.trim())
+        if (state.value.page == YandexPage.Playlists) refresh()
+    }
+
+    internal suspend fun playlistChoices() = music.playlists()
+    internal suspend fun likedTracks(page: Int) = music.likes(page)
+
+    internal suspend fun addToPlaylist(kind: Long, song: Song): Boolean {
+        val added = music.addToPlaylist(kind, song)
+        val page = state.value.page as? YandexPage.Detail
+        if (page?.release?.catalog == YandexCatalog.PLAYLIST && page.release.id == kind) refresh()
+        return added
     }
 
     internal fun queueFor(tracks: List<YandexTrack>, chosen: Song, player: PlayerViewModel, title: String) {
@@ -140,18 +164,18 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         load(0)
     }
 
-    private fun load(number: Int) {
+    private fun load(number: Int, force: Boolean = false) {
         loadJob?.cancel()
         val previous = state.value
         val id = ++requestId
         current.value = previous.copy(busy = true, error = null, failedPage = null)
         loadJob = viewModelScope.launch {
             try {
-                val chunk = fetch(previous, number)
+                val chunk = fetch(previous, number, force)
                 if (requestId != id) return@launch
                 val tracks = if (number == 0) chunk.tracks else previous.tracks + chunk.tracks
                 val releases = if (number == 0) chunk.releases else previous.releases + chunk.releases
-                current.value = previous.copy(
+                current.value = current.value.copy(
                     tracks = tracks.distinctBy { it.track.id },
                     releases = releases.distinctBy { Triple(it.id, it.catalog, it.owner) },
                     artist = chunk.artist ?: previous.artist,
@@ -172,16 +196,16 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         }
     }
 
-    private suspend fun fetch(state: YandexBrowseState, number: Int): YandexBrowseChunk {
+    private suspend fun fetch(state: YandexBrowseState, number: Int, force: Boolean): YandexBrowseChunk {
         fun tracks(page: YandexTrackPage) =
             YandexBrowseChunk(tracks = page.tracks, nextPage = page.nextPage, release = page.release)
         fun releases(page: YandexReleasePage) = YandexBrowseChunk(releases = page.entries, nextPage = page.nextPage)
 
         return when (val page = state.page) {
-            YandexPage.Collection -> tracks(music.likes(number))
+            YandexPage.Collection -> tracks(music.likes(number, force))
             YandexPage.Playlists -> {
                 val uid = profile.value?.uid ?: return YandexBrowseChunk()
-                YandexBrowseChunk(releases = music.playlists().map {
+                YandexBrowseChunk(releases = music.playlists(force).map {
                     YandexRelease(it.kind, it.title, YandexCatalog.PLAYLIST, uid, it.cover, trackCount = it.trackCount)
                 })
             }

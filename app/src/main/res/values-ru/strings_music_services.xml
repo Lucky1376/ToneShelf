@@ -46,4 +46,25 @@
     <string name="yandex_music_single">Сингл</string>
     <string name="yandex_music_ep">EP</string>
     <string name="yandex_music_compilation">Сборник</string>
+    <string name="service_interval">Обновление медиатеки</string>
+    <string name="service_each_open">Всегда</string>
+    <string name="service_seconds">%1$d с</string>
+    <string name="service_disconnect_title">Отключить %1$s?</string>
+    <string name="service_disconnect_info">Чтобы снова открыть медиатеку, потребуется войти в аккаунт.</string>
+    <string name="service_collapse">Свернуть</string>
+    <string name="service_library">Медиатека</string>
+    <string name="service_listen">Слушать</string>
+    <string name="service_artist">Исполнитель</string>
+    <string name="service_connected">Подключено</string>
+    <string name="service_interval_label">Интервал обновления медиатеки %1$s</string>
+    <string name="service_releases">Релизы</string>
+    <string name="service_appearances">Участие</string>
+    <string name="service_playlist">Плейлист</string>
+    <string name="service_all">Все</string>
+    <string name="service_artists_short">Артисты</string>
+    <string name="service_private_playlist">Виден только вам</string>
+    <string name="service_track_added">Трек добавлен в «%1$s»</string>
+    <string name="service_track_duplicate">Трек уже есть в «%1$s»</string>
+    <string name="service_playlist_created">Плейлист «%1$s» создан</string>
+    <string name="service_from_likes">Из «Мне нравится»</string>
 </resources>

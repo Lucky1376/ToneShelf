@@ -75,6 +75,7 @@ data class PlayerInfo(
     val themeColors: WidgetThemeColors? = null,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
+    val canFavorite: Boolean = true,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -92,7 +93,7 @@ data class PlayerInfo(
         } else if (other.albumArtBitmapData != null) return false
         if (currentPositionMs != other.currentPositionMs) return false
         if (totalDurationMs != other.totalDurationMs) return false
-        if (isFavorite != other.isFavorite) return false
+        if (isFavorite != other.isFavorite || canFavorite != other.canFavorite) return false
         if (queue != other.queue) return false
         if (lyrics != other.lyrics) return false
         if (isLoadingLyrics != other.isLoadingLyrics) return false
@@ -112,6 +113,7 @@ data class PlayerInfo(
         result = 31 * result + currentPositionMs.hashCode()
         result = 31 * result + totalDurationMs.hashCode()
         result = 31 * result + isFavorite.hashCode()
+        result = 31 * result + canFavorite.hashCode()
         result = 31 * result + queue.hashCode()
         result = 31 * result + (lyrics?.hashCode() ?: 0)
         result = 31 * result + isLoadingLyrics.hashCode()

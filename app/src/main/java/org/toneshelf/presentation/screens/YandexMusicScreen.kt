@@ -2,54 +2,40 @@ package org.toneshelf.presentation.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +52,12 @@ import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import org.toneshelf.presentation.viewmodel.YandexMusicViewModel
 import org.toneshelf.presentation.viewmodel.YandexPage
+import org.toneshelf.presentation.viewmodel.ARTIST_PREVIEW_SIZE
+import org.toneshelf.presentation.viewmodel.isFullAlbum
+import org.toneshelf.presentation.viewmodel.DiscographyTab
+import org.toneshelf.presentation.viewmodel.discographyGroups
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.FilledTonalButton
 import java.text.NumberFormat
 
 @OptIn(UnstableApi::class)
@@ -113,7 +105,8 @@ internal fun YandexMusicScreen(
     }
     var selectedSong by remember { mutableStateOf<Song?>(null) }
     var createPlaylist by rememberSaveable { mutableStateOf(false) }
-    var playlistName by rememberSaveable { mutableStateOf("") }
+    var songToAdd by remember { mutableStateOf<Song?>(null) }
+    var chooseLikedSong by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val uriHandler = LocalUriHandler.current
     val plusAvailable = profile?.hasPlus == true
@@ -177,331 +170,257 @@ internal fun YandexMusicScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.music_services_back))
                 }
             }
-            Text(detailInfo?.title ?: screenName, style = MaterialTheme.typography.headlineSmall,
+            if (detail == null) Icon(painterResource(R.drawable.ic_yandex_music), null,
+                Modifier.padding(end = 8.dp).size(32.dp), tint = MaterialTheme.colorScheme.primary)
+            val showArtistName by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+            val heading = if (page is YandexPage.Detail && !showArtistName) {
+                stringResource(when (page.release.catalog) {
+                    YandexCatalog.ARTIST -> R.string.service_artist
+                    YandexCatalog.PLAYLIST -> R.string.service_playlist
+                    else -> R.string.song_field_album
+                })
+            } else detailInfo?.title ?: screenName
+            Text(heading, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (page == YandexPage.Collection || page == YandexPage.Playlists) {
+                FilledTonalIconButton(onClick = viewModel::refresh, enabled = !state.busy) {
+                    Icon(Icons.Rounded.Refresh, stringResource(R.string.vk_refresh))
+                }
+            }
         }
 
         if (detail == null) {
-            TextField(
-                value = searchText,
-                onValueChange = {
-                    searchText = it.take(200)
-                    searchPending = true
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                placeholder = { Text(stringResource(R.string.yandex_music_search)) },
-                singleLine = true,
-                shape = RoundedCornerShape(percent = 50),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = if (searchText.isNotEmpty()) {
-                    {
-                        IconButton(onClick = {
-                            searchText = ""
-                            submitSearch()
-                        }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.cd_clear_search_query))
-                        }
-                    }
-                } else null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
-                    submitSearch()
-                    focus.clearFocus()
-                }),
-            )
-            YandexFilterRow {
-                FilterChip(page == YandexPage.Collection, { showPage(YandexPage.Collection) },
-                    label = { Text(stringResource(R.string.yandex_music_likes)) })
-                FilterChip(page == YandexPage.Playlists, { showPage(YandexPage.Playlists) },
-                    label = { Text(stringResource(R.string.yandex_music_playlists)) })
-                FilterChip(page == YandexPage.Wave, { showPage(YandexPage.Wave) },
-                    label = { Text(waveName) })
-            }
-        }
-
-        if (detail == null && searchText.isNotBlank()) {
-            YandexFilterRow {
-                YandexCatalog.entries.forEach { category ->
-                    FilterChip(search?.category == category, {
-                        submitSearch(category)
-                    }, label = { Text(stringResource(category.labelResource())) })
+            ServiceSearch(searchText, R.string.yandex_music_search, {
+                searchText = it
+                searchPending = true
+            }, { submitSearch() }) { searching ->
+                if (!searching) {
+                    ServiceChoices(listOf(
+                        ServiceChoice(YandexPage.Collection, R.string.yandex_music_likes, Icons.Rounded.Favorite),
+                        ServiceChoice(YandexPage.Playlists, R.string.yandex_music_playlists, Icons.AutoMirrored.Rounded.LibraryBooks),
+                        ServiceChoice(YandexPage.Wave, R.string.yandex_music_wave, Icons.Rounded.GraphicEq),
+                    ), page, onSelect = ::showPage)
+                } else {
+                    ServiceChoices(listOf(
+                        ServiceChoice(YandexCatalog.TRACK, R.string.yandex_music_tracks, Icons.Rounded.MusicNote),
+                        ServiceChoice(YandexCatalog.ALBUM, R.string.yandex_music_albums, Icons.Rounded.Album),
+                        ServiceChoice(YandexCatalog.ARTIST, R.string.service_artists_short, Icons.Rounded.Person),
+                        ServiceChoice(YandexCatalog.PLAYLIST, R.string.yandex_music_playlists, Icons.AutoMirrored.Rounded.LibraryBooks),
+                    ), search?.category ?: searchCategory, onSelect = ::submitSearch)
                 }
             }
         }
 
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        key(page) {
-            val animatePage = state.canGoBack || returning
-            val appearance = remember { Animatable(if (animatePage) 0f else 1f) }
-            val slide = with(LocalDensity.current) { (if (returning) -20.dp else 20.dp).toPx() }
-            LaunchedEffect(appearance) {
-                if (animatePage) appearance.animateTo(1f, tween(240, easing = LinearOutSlowInEasing))
+        val empty = state.tracks.isEmpty() && state.releases.isEmpty() && state.artist == null &&
+            (page !is YandexPage.ArtistReleases || page.appearances.isEmpty())
+        ServiceResults(page, listState, listBottomPadding, loading = state.busy && empty && detail == null,
+            refreshing = state.busy, returning = returning) {
+            if (page == YandexPage.Playlists) item {
+                YandexPlaylistButton(R.string.yandex_music_new_playlist) { createPlaylist = true }
             }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    alpha = 0.75f + appearance.value * 0.25f
-                    translationX = (1f - appearance.value) * slide
-                },
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    top = 6.dp,
-                    end = 16.dp,
-                    bottom = listBottomPadding,
-                ),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (page == YandexPage.Playlists) {
-                    item {
-                        TextButton(onClick = { createPlaylist = true }) {
-                            Text(stringResource(R.string.yandex_music_new_playlist))
-                        }
-                    }
-                }
 
-                val artist = state.artist
-                if (detailInfo != null) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val album = detailInfo.catalog == YandexCatalog.ALBUM
-                            YandexArtwork(detailInfo.cover ?: detail?.cover, Modifier.size(if (album) 156.dp else 112.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                detailInfo.attribution?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-                                val facts = listOfNotNull(
-                                    detailInfo.year?.toString(),
-                                    detailInfo.edition?.let { stringResource(it.labelResource()) },
-                                ).joinToString(" · ")
-                                if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodyMedium)
-                                artist?.listeners?.let {
-                                    Text(stringResource(R.string.yandex_music_listeners, NumberFormat.getInstance().format(it)))
-                                }
-                                artist?.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            }
-                        }
-                    }
-                }
-
-                if (state.tracks.isNotEmpty()) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = plusAvailable, onClick = {
-                                viewModel.queueFor(state.tracks, state.tracks.first().track, player, queueName)
-                            }) { Text(stringResource(R.string.yandex_music_play)) }
-                            if (page != YandexPage.Wave) {
-                                TextButton(enabled = plusAvailable, onClick = {
-                                    val tracks = state.tracks.shuffled()
-                                    viewModel.queueFor(tracks, tracks.first().track, player, queueName)
-                                }) { Text(stringResource(R.string.yandex_music_shuffle)) }
-                            }
-                        }
-                        if (!plusAvailable) Text(stringResource(R.string.yandex_music_plus_required))
-                    }
-                }
-
-                if (artist != null) {
-                    item {
-                        ArtistSectionHeader(R.string.yandex_music_top_tracks) {
-                            openPage(YandexPage.ArtistTracks(artist.artist))
-                        }
-                    }
-                }
-                items(state.tracks, key = { "track-" + it.track.id }) { item ->
-                    val liked = yandexTrackId(item.track.path)?.substringBefore(':') in likedIds.orEmpty()
-                    LibraryPlaybackAwareSongItem(
-                        song = item.track.copy(isFavorite = liked),
-                        playerViewModel = player,
-                        onSwipeToQueue = if (plusAvailable) ({ player.addSongToQueue(item.track) }) else null,
-                        onMoreOptionsClick = { selectedSong = item.track },
-                        onClick = {
-                            if (plusAvailable) viewModel.queueFor(state.tracks, item.track, player, queueName)
-                            else selectedSong = item.track
+            val artist = state.artist
+            val tracks = state.tracks
+            val visible = if (artist != null) tracks.take(state.artistLimit) else tracks
+            if (artist != null) {
+                item("artist") {
+                    ServiceArtistHeader(
+                        name = artist.artist.title,
+                        cover = artist.artist.cover ?: detail?.cover,
+                        subtitle = artist.listeners?.let {
+                            stringResource(R.string.yandex_music_listeners, NumberFormat.getInstance().format(it))
+                        },
+                        canPlay = tracks.isNotEmpty() && plusAvailable,
+                        onPlay = { viewModel.queueFor(tracks, tracks.first().track, player, queueName) },
+                        onShuffle = {
+                            val shuffled = tracks.shuffled()
+                            viewModel.queueFor(shuffled, shuffled.first().track, player, queueName)
+                        },
+                        onAlbums = if (artist.releases.isEmpty() && artist.latest.isEmpty() && artist.appearances.isEmpty()) null else {
+                            { openPage(YandexPage.ArtistReleases(artist.artist, artist.appearances)) }
                         },
                     )
+                    if (!plusAvailable) Text(stringResource(R.string.yandex_music_plus_required))
                 }
-
-                if (state.releases.isNotEmpty()) {
-                    releaseRows("results", state.releases, state.releases.first().catalog == YandexCatalog.ALBUM) {
-                        openPage(YandexPage.Detail(it))
-                    }
-                }
-
-                if (artist != null) {
-                    artistSection("recent", R.string.yandex_music_latest_releases, artist.latest, true) {
-                        openPage(YandexPage.Detail(it))
-                    }
-                    if (artist.releases.isNotEmpty()) {
-                        item {
-                            ArtistSectionHeader(R.string.yandex_music_albums) {
-                                openPage(YandexPage.ArtistReleases(artist.artist))
-                            }
-                        }
-                        releaseRows("artist-albums", artist.releases, true) { openPage(YandexPage.Detail(it)) }
-                    }
-                    artistSection("appearances", R.string.yandex_music_feat, artist.appearances, true) {
-                        openPage(YandexPage.Detail(it))
-                    }
-                    artistSection("similar", R.string.yandex_music_similar_artists, artist.similar) {
-                        openPage(YandexPage.Detail(it))
-                    }
-                    artistSection("artist-playlists", R.string.yandex_music_playlists, artist.playlists) {
-                        openPage(YandexPage.Detail(it))
-                    }
-                    for ((title, links) in listOf(R.string.yandex_music_links to artist.links, R.string.yandex_music_videos to artist.videos)) {
-                        if (links.isNotEmpty()) {
-                            item { Text(stringResource(title), style = MaterialTheme.typography.titleMedium) }
-                            items(links, key = { title.toString() + "-" + it.url }) { link ->
-                                TextButton(onClick = { runCatching { uriHandler.openUri(link.url) } }) { Text(link.title) }
-                            }
+            } else {
+                val album = detailInfo?.takeIf { it.catalog != YandexCatalog.ARTIST }
+                if (album != null || tracks.isNotEmpty()) item("playback") {
+                    val actions: @Composable () -> Unit = {
+                        if (tracks.isNotEmpty()) {
+                            ServicePlaybackActions(
+                                onPlay = { viewModel.queueFor(tracks, tracks.first().track, player, queueName) },
+                                onShuffle = if (page == YandexPage.Wave) null else ({
+                                    val shuffled = tracks.shuffled()
+                                    viewModel.queueFor(shuffled, shuffled.first().track, player, queueName)
+                                }),
+                                enabled = plusAvailable,
+                            )
+                            if (!plusAvailable) Text(stringResource(R.string.yandex_music_plus_required))
                         }
                     }
+                    if (album != null) ServiceAlbumHeader(
+                        title = album.title, artist = album.attribution ?: detail?.attribution,
+                        cover = album.cover ?: detail?.cover, year = album.year ?: detail?.year,
+                        count = album.trackCount?.toInt()?.takeIf { it > 0 } ?: tracks.size,
+                        edition = album.edition?.takeIf { it != YandexEdition.ALBUM }?.let { stringResource(it.labelResource()) },
+                        actions = actions,
+                    ) else actions()
                 }
+            }
 
-                state.error?.let { error ->
-                    item {
-                        Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.yandex_music_retry)) }
+            if (detail?.catalog == YandexCatalog.PLAYLIST && profile != null && detail.owner == profile?.uid) {
+                item { YandexPlaylistButton(R.string.presentation_batch_b_add_songs) { chooseLikedSong = true } }
+            }
+            if (artist != null) {
+                item("track-title") {
+                    ServiceSectionTitle(R.string.yandex_music_top_tracks) {
+                        openPage(YandexPage.ArtistTracks(artist.artist))
                     }
                 }
+            } else if (visible.isNotEmpty()) {
+                item { ServiceSectionTitle(if (page == YandexPage.Collection) R.string.service_library else R.string.yandex_music_tracks) }
+            }
+            items(visible, key = { "track-" + it.track.id }) { item ->
+                val liked = yandexTrackId(item.track.path)?.substringBefore(':') in likedIds.orEmpty()
+                LibraryPlaybackAwareSongItem(
+                    song = item.track.copy(isFavorite = liked),
+                    playerViewModel = player,
+                    onSwipeToQueue = if (plusAvailable) ({ player.addSongToQueue(item.track) }) else null,
+                    onMoreOptionsClick = { selectedSong = item.track },
+                    onClick = {
+                        if (plusAvailable) viewModel.queueFor(state.tracks, item.track, player, queueName)
+                        else selectedSong = item.track
+                    },
+                )
+            }
 
-                if (!state.busy && state.error == null && state.tracks.isEmpty() && state.releases.isEmpty() && artist == null) {
-                    item { Text(stringResource(R.string.yandex_music_empty), Modifier.padding(vertical = 18.dp)) }
+            if (page is YandexPage.ArtistReleases) {
+                yandexDiscography(state.releases, page.appearances, state.discographyTab, viewModel::selectTab) {
+                    openPage(YandexPage.Detail(it))
                 }
+            } else if (state.releases.isNotEmpty()) {
+                yandexGallery("results", state.releases.first().catalog.labelResource(), state.releases) {
+                    openPage(YandexPage.Detail(it))
+                }
+            }
 
-                if (state.nextPage != null || state.waveCursor != null) {
-                    item {
-                        TextButton(enabled = !state.busy, onClick = viewModel::more) {
+            if (artist != null) {
+                if (tracks.size == ARTIST_PREVIEW_SIZE) {
+                    // The brief profile can stop at ten even when the full catalog has more.
+                    item("all-artist-tracks") {
+                        FilledTonalButton(
+                            onClick = { openPage(YandexPage.ArtistTracks(artist.artist)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(stringResource(R.string.yandex_music_load_more))
+                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                        }
+                    }
+                } else {
+                    artistMore(visible.size, tracks.size, viewModel::toggleArtistTracks)
+                }
+                yandexDiscography((artist.releases + artist.latest).distinctBy { it.id },
+                    artist.appearances, state.discographyTab, viewModel::selectTab) {
+                    openPage(YandexPage.Detail(it))
+                }
+                yandexGallery("similar", R.string.yandex_music_similar_artists, artist.similar) {
+                    openPage(YandexPage.Detail(it))
+                }
+                yandexGallery("artist-playlists", R.string.yandex_music_playlists, artist.playlists) {
+                    openPage(YandexPage.Detail(it))
+                }
+                artist.description?.let { bio ->
+                    item { ServiceSectionTitle(R.string.service_artist) }
+                    item { Text(bio, style = MaterialTheme.typography.bodyMedium) }
+                }
+                for ((title, links) in listOf(R.string.yandex_music_links to artist.links, R.string.yandex_music_videos to artist.videos)) {
+                    if (links.isNotEmpty()) {
+                        item { Text(stringResource(title), style = MaterialTheme.typography.titleMedium) }
+                        items(links, key = { title.toString() + "-" + it.url }) { link ->
+                            TextButton(onClick = { runCatching { uriHandler.openUri(link.url) } }) { Text(link.title) }
                         }
                     }
                 }
             }
+
+            serviceFooter(state.error, state.busy, empty, state.nextPage != null || state.waveCursor != null,
+                search?.query, viewModel::retry, viewModel::more)
         }
     }
 
     selectedSong?.let { song ->
         val artists = state.tracks.firstOrNull { it.track.id == song.id }?.artists.orEmpty()
         val liked = yandexTrackId(song.path)?.substringBefore(':') in likedIds.orEmpty()
-        ModalBottomSheet(onDismissRequest = { selectedSong = null }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                Text(song.title, style = MaterialTheme.typography.titleLarge)
-                if (!plusAvailable) Text(stringResource(R.string.yandex_music_plus_required))
-                TextButton(enabled = plusAvailable, onClick = {
-                    selectedSong = null
-                    player.addSongNextToQueue(song)
-                }) { Text(stringResource(R.string.yandex_music_play_next)) }
-                TextButton(enabled = plusAvailable, onClick = {
-                    selectedSong = null
-                    player.addSongToQueue(song)
-                }) { Text(stringResource(R.string.yandex_music_queue)) }
-                TextButton(onClick = {
-                    selectedSong = null
+        val artistLabel = stringResource(R.string.song_field_artist)
+        val playlistLabel = stringResource(R.string.cd_add_to_playlist)
+        val likeLabel = stringResource(if (liked) R.string.yandex_music_unlike else R.string.yandex_music_like)
+        ServiceTrackSheet(
+            song = song,
+            player = player,
+            service = stringResource(R.string.yandex_music),
+            queueRestriction = if (plusAvailable) null else stringResource(R.string.yandex_music_plus_required),
+            actions = buildList {
+                add(ServiceTrackAction(likeLabel, if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder) {
                     viewModel.toggleLiked(song)
-                }) { Text(stringResource(if (liked) R.string.yandex_music_unlike else R.string.yandex_music_like)) }
+                })
+                add(ServiceTrackAction(playlistLabel, Icons.AutoMirrored.Rounded.PlaylistAdd) {
+                    songToAdd = song
+                })
                 artists.forEach { artist ->
-                    TextButton(onClick = {
-                        selectedSong = null
+                    add(ServiceTrackAction(artist.title, Icons.Rounded.Person, artistLabel) {
                         openPage(YandexPage.Detail(artist))
-                    }) { Text(artist.title) }
-                }
-                Spacer(Modifier.height(20.dp))
-            }
-        }
-    }
-
-    if (createPlaylist) {
-        AlertDialog(
-            onDismissRequest = { createPlaylist = false },
-            title = { Text(stringResource(R.string.yandex_music_new_playlist)) },
-            text = {
-                OutlinedTextField(
-                    value = playlistName, onValueChange = { playlistName = it.take(150) },
-                    label = { Text(stringResource(R.string.yandex_music_playlist_name)) }, singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = playlistName.isNotBlank(), onClick = {
-                    viewModel.createPlaylist(playlistName)
-                    playlistName = ""
-                    createPlaylist = false
-                }) { Text(stringResource(R.string.yandex_music_create)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { createPlaylist = false }) {
-                    Text(stringResource(R.string.yandex_music_cancel))
+                    })
                 }
             },
+            onDismiss = { selectedSong = null },
         )
     }
-}
 
-@Composable
-private fun YandexFilterRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
-}
-
-@Composable
-private fun ArtistSectionHeader(title: Int, onExpand: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        TextButton(onClick = onExpand) { Text(stringResource(R.string.yandex_music_show_all)) }
-    }
-}
-
-private fun LazyListScope.artistSection(
-    key: String, title: Int, entries: List<YandexRelease>, grid: Boolean = false,
-    onOpen: (YandexRelease) -> Unit,
-) {
-    if (entries.isEmpty()) return
-    item("$key-heading") {
-        Text(stringResource(title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 4.dp))
-    }
-    releaseRows(key, entries, grid, onOpen)
-}
-
-private fun LazyListScope.releaseRows(
-    prefix: String, entries: List<YandexRelease>, showGrid: Boolean, onOpen: (YandexRelease) -> Unit,
-) {
-    val unique = entries.distinctBy { Triple(it.id, it.catalog, it.owner) }
-    if (showGrid) {
-        items(unique.chunked(2), key = { row -> prefix + row.joinToString(":") { it.id.toString() } }) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { item ->
-                    Card(onClick = { onOpen(item) }, modifier = Modifier.weight(1f)) {
-                        YandexArtwork(item.cover, Modifier.fillMaxWidth().aspectRatio(1f))
-                        Text(item.title, Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp),
-                            style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(item.attribution.orEmpty(), Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    } else {
-        items(unique, key = { listOf(prefix, it.catalog, it.owner, it.id).joinToString("-") }) { entry ->
-            ListItem(
-                modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { onOpen(entry) },
-                headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = entry.attribution?.let { title -> { Text(title, maxLines = 1) } },
-                leadingContent = { YandexArtwork(entry.cover, Modifier.size(52.dp)) },
-            )
+    if (createPlaylist || songToAdd != null || chooseLikedSong) {
+        YandexPlaylistSheet(viewModel, songToAdd, detail?.takeIf { chooseLikedSong }) {
+            createPlaylist = false
+            songToAdd = null
+            chooseLikedSong = false
         }
     }
 }
 
+private fun LazyListScope.yandexDiscography(
+    entries: List<YandexRelease>, appearances: List<YandexRelease>, selected: DiscographyTab,
+    onSelect: (DiscographyTab) -> Unit, onOpen: (YandexRelease) -> Unit,
+) {
+    val guestIds = appearances.mapTo(hashSetOf()) { it.id }
+    val (albums, singles) = entries.filterNot { it.id in guestIds }.partition { isFullAlbum(it.trackCount) }
+    discography(discographyGroups(albums, singles, appearances), selected, onSelect) { release, modifier ->
+        YandexReleaseCard(release, modifier, onOpen)
+    }
+}
+
+private fun LazyListScope.yandexGallery(
+    section: String, title: Int, entries: List<YandexRelease>, onOpen: (YandexRelease) -> Unit,
+) {
+    releaseGallery(section, title, entries, key = { "${it.catalog}-${it.owner}-${it.id}" }) { release, modifier ->
+        YandexReleaseCard(release, modifier, onOpen)
+    }
+}
+
 @Composable
-private fun YandexArtwork(url: String?, modifier: Modifier) {
+private fun YandexReleaseCard(release: YandexRelease, modifier: Modifier, onOpen: (YandexRelease) -> Unit) {
+    val count = release.trackCount?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+    val facts = listOfNotNull(
+        release.year?.toString(),
+        release.edition?.takeIf { it != YandexEdition.ALBUM }?.let { stringResource(it.labelResource()) },
+        count?.let { pluralStringResource(R.plurals.song_count, it, it) },
+    ).joinToString(" · ")
+    ServiceReleaseCard(
+        release.title, facts.ifEmpty { release.attribution.orEmpty() }, release.cover, modifier,
+        artist = release.catalog == YandexCatalog.ARTIST,
+    ) { onOpen(release) }
+}
+
+@Composable
+internal fun MusicServiceArtwork(url: String?, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         if (url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

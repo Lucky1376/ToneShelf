@@ -1,5 +1,6 @@
 package org.toneshelf.presentation.viewmodel
 
+import org.toneshelf.data.model.supportsTrackLikes
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.net.Uri
@@ -22,6 +23,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import android.content.Context
 import org.toneshelf.data.yandexmusic.YandexMusic
+import org.toneshelf.data.vkmusic.VkMusic
+import org.toneshelf.data.vkmusic.song
+import org.toneshelf.data.vkmusic.vkTrackKey
+import org.toneshelf.data.vkmusic.VkArtist
+import org.toneshelf.data.vkmusic.localId
 import org.toneshelf.data.yandexmusic.YandexWaveCursor
 import org.toneshelf.data.yandexmusic.isYandexTrack
 import org.toneshelf.data.yandexmusic.isYandexMusicSong
@@ -289,6 +295,7 @@ class PlayerViewModel @Inject constructor(
 
     private val dualPlayerEngine: DualPlayerEngine,
     private val yandexMusic: YandexMusic,
+    private val vkMusic: VkMusic,
     private val appShortcutManager: AppShortcutManager,
     private val listeningStatsTracker: ListeningStatsTracker,
     private val dailyMixStateHolder: DailyMixStateHolder,
@@ -423,8 +430,19 @@ class PlayerViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), persistentListOf())
 
-    internal suspend fun loadYandexArtistAvatar(id: Long): String? = try {
-        yandexMusic.artistCover(id)
+    // Restored Media3 items carry the canonical URI and display text but no artist IDs.
+    internal fun artistSource(song: Song): Song {
+        val path = song.contentUriString.takeIf { it.startsWith("toneshelf-vk://track/") } ?: song.path
+        if (!path.startsWith("toneshelf-vk://track/") || song.artists.isNotEmpty()) return song
+        val uid = vkMusic.uid.value ?: return song
+        if (vkTrackKey(path, uid) == null) return song
+        vkMusic.track(path)?.let { return it.song(uid) }
+        // Older queue snapshots can have only the display credit. Keep navigation inside VK.
+        return song.copy(path = path, artistId = VkArtist(song.artist).localId())
+    }
+
+    internal suspend fun loadArtistAvatar(song: Song, id: Long): String? = try {
+        if (song.isYandexMusicSong()) yandexMusic.artistCover(id) else vkMusic.artistCover(song.path, id)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -2283,7 +2301,7 @@ class PlayerViewModel @Inject constructor(
         return musicRepository.getSongsByIdsOnce(listOf(songId)).firstOrNull()?.albumId ?: albumId
     }
 
-    internal data class CatalogNavigationRequest(val id: Long, val isYandex: Boolean)
+    internal data class CatalogNavigationRequest(val id: Long, val isYandex: Boolean, val vkPath: String? = null)
 
     fun triggerAlbumNavigationFromPlayer(song: Song) {
         val albumId = song.albumId
@@ -2301,7 +2319,8 @@ class PlayerViewModel @Inject constructor(
         albumNavigationJob?.cancel()
         albumNavigationJob = viewModelScope.launch {
             val isYandex = song.isYandexMusicSong()
-            val indexedAlbumId = if (isYandex) albumId else resolveIndexedAlbumId(albumId, song.id)
+            val vkPath = song.path.takeIf { it.startsWith("toneshelf-vk://track/") }
+            val indexedAlbumId = if (isYandex || vkPath != null) albumId else resolveIndexedAlbumId(albumId, song.id)
             if (indexedAlbumId == -1L) return@launch
             Timber.tag("AlbumDebug").d(
                 "triggerAlbumNavigationFromPlayer: albumId=$indexedAlbumId, songId=${song.id}"
@@ -2313,7 +2332,7 @@ class PlayerViewModel @Inject constructor(
                 awaitPlayerCollapse()
             }
 
-            _albumNavigationRequests.emit(CatalogNavigationRequest(indexedAlbumId, isYandex))
+            _albumNavigationRequests.emit(CatalogNavigationRequest(indexedAlbumId, isYandex, vkPath))
         }
     }
 
@@ -2332,7 +2351,8 @@ class PlayerViewModel @Inject constructor(
         artistNavigationJob?.cancel()
         artistNavigationJob = viewModelScope.launch {
             val isYandex = song.isYandexMusicSong()
-            val resolvedId = if (isYandex) {
+            val vkPath = song.path.takeIf { it.startsWith("toneshelf-vk://track/") }
+            val resolvedId = if (isYandex || vkPath != null) {
                 song.artists.firstOrNull { it.id == artistId && it.id > 0L }?.id
                     ?: song.artistId.takeIf { it > 0L }
                     ?: song.artists.firstOrNull { it.id > 0L }?.id
@@ -2351,7 +2371,7 @@ class PlayerViewModel @Inject constructor(
                 awaitPlayerCollapse()
             }
 
-            _artistNavigationRequests.emit(CatalogNavigationRequest(resolvedId, isYandex))
+            _artistNavigationRequests.emit(CatalogNavigationRequest(resolvedId, isYandex, vkPath))
         }
     }
 
@@ -3372,6 +3392,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavoriteSpecificSong(song: Song, removing: Boolean = false) {
+        if (!supportsTrackLikes(song.id)) return
         viewModelScope.launch {
             if (isYandexTrack(song.path)) {
                 try {

@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -165,8 +169,15 @@ private fun PlayerInternalNavigationItemsRow(
             val labelLambda: (@Composable () -> Unit)? = if (compactMode) {
                 null
             } else {
-                remember(label) {
-                    { Text(label) }
+                val serviceTab = item.screen == Screen.YandexMusic || item.screen == Screen.VkMusic
+                remember(label, serviceTab) {
+                    {
+                        Text(
+                            label, textAlign = TextAlign.Center, maxLines = if (serviceTab) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = if (serviceTab) TextAutoSize.StepBased(10.sp, 13.sp) else null,
+                        )
+                    }
                 }
             }
             val onClickLambda: () -> Unit = remember(item.screen.route, navController, scope) {

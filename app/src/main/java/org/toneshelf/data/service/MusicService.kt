@@ -1,5 +1,6 @@
 package org.toneshelf.data.service
 
+import org.toneshelf.data.model.supportsTrackLikes
 import android.app.BackgroundServiceStartNotAllowedException
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.PendingIntent
@@ -60,6 +61,7 @@ import org.toneshelf.data.service.player.MappingPlayer
 import org.toneshelf.data.service.player.PreviousButtonPlayer
 import org.toneshelf.data.service.player.TransitionController
 import org.toneshelf.data.service.player.selectCanonicalCloudPlaybackUri
+import org.toneshelf.data.vkmusic.VkMusic
 import org.toneshelf.ui.glancewidget.ControlWidget4x2
 import org.toneshelf.ui.glancewidget.PixelPlayerGlanceWidget
 import org.toneshelf.ui.glancewidget.PlayerActions
@@ -184,6 +186,8 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var engine: DualPlayerEngine
     @Inject
+    lateinit var vkMusic: VkMusic
+    @Inject
     lateinit var controller: TransitionController
     @Inject
     lateinit var musicRepository: MusicRepository
@@ -210,6 +214,11 @@ class MusicService : MediaSessionService() {
     lateinit var appScope: CoroutineScope
 
     private var userPlaybackSpeed = 1f
+
+    // VK stream URL prefetch: keep the ±2 queue neighbours resolved so a track
+    // switch plays instantly instead of waiting for an al_audio round trip.
+    private var vkPrefetchTargets: List<String> = emptyList()
+    private var vkPrefetchJob: Job? = null
 
     // ReplayGain volume-normalization state + logic, extracted to a standalone
     // component. Lazily built so the Hilt-injected engine/replayGainManager and the
@@ -874,7 +883,7 @@ class MusicService : MediaSessionService() {
                 }
                 PlayerActions.FAVORITE -> {
                     val songId = player.currentMediaItem?.mediaId
-                    if (!songId.isNullOrBlank()) {
+                    if (!songId.isNullOrBlank() && supportsTrackLikes(songId)) {
                         serviceScope.launch {
                             val updatedFavorite = musicRepository.toggleFavoriteStatus(songId)
                             favoriteSongIds = if (updatedFavorite) {
@@ -1158,6 +1167,9 @@ class MusicService : MediaSessionService() {
             if (nextIndex != androidx.media3.common.C.INDEX_UNSET) {
                 runCatching { replayGainProcessor.prefetch(player.getMediaItemAt(nextIndex)) }
             }
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                prefetchVkNeighbors()
+            }
         }
 
         override fun onPositionDiscontinuity(
@@ -1199,6 +1211,7 @@ class MusicService : MediaSessionService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             unsupportedFormatWarnedMediaId = null
+            prefetchVkNeighbors()
             AdvancedPerformanceDiagnostics.recordEventIfEnabled(
                 type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
                 name = "media_item_transition",
@@ -1269,6 +1282,17 @@ class MusicService : MediaSessionService() {
                     "message" to (error.message ?: error.javaClass.simpleName)
                 )
             }
+            if (player.currentMediaItem?.mediaId?.startsWith("vk:") == true) {
+                val requested = player.playWhenReady
+                player.pause()
+                consecutivePlaybackErrors = 0
+                if (requested) {
+                    val message = if (error.cause is org.toneshelf.data.vkmusic.VkStreamUnavailable)
+                        R.string.vk_stream_unavailable else R.string.vk_playback_failed
+                    Toast.makeText(this@MusicService, message, Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
             if (player.hasNextMediaItem() && consecutivePlaybackErrors < maxConsecutivePlaybackErrors) {
                 consecutivePlaybackErrors++
                 player.seekToNextMediaItem()
@@ -1276,6 +1300,36 @@ class MusicService : MediaSessionService() {
             } else {
                 consecutivePlaybackErrors = 0
             }
+        }
+    }
+
+    /**
+     * Resolves the ±2 queue neighbours' VK stream URLs in the background, mirroring
+     * the Windows client's prefetchVkTracks. Cheap when nothing changed (target list
+     * is compared), and each URL is resolved only once per TTL inside [VkMusic].
+     */
+    private fun prefetchVkNeighbors() {
+        val player = mediaSession?.player ?: engine.masterPlayer
+        val count = player.mediaItemCount
+        val current = player.currentMediaItemIndex
+        val paths = buildList {
+            if (count > 0 && current != androidx.media3.common.C.INDEX_UNSET) {
+                for (offset in -2..2) {
+                    if (offset == 0) continue
+                    val index = current + offset
+                    if (index in 0 until count) {
+                        player.getMediaItemAt(index).localConfiguration?.uri?.let { add(it.toString()) }
+                    }
+                }
+            }
+        }
+        if (paths == vkPrefetchTargets) return
+        vkPrefetchTargets = paths
+        vkPrefetchJob?.cancel()
+        val user = vkMusic.uid.value ?: return
+        if (paths.isEmpty()) return
+        vkPrefetchJob = serviceScope.launch {
+            runCatching { vkMusic.prefetch(user, paths) }
         }
     }
 
@@ -1688,7 +1742,7 @@ class MusicService : MediaSessionService() {
         if (old.isPlaying != new.isPlaying) return true
         if (old.albumArtUri != new.albumArtUri) return true
         if ((old.albumArtBitmapData == null) != (new.albumArtBitmapData == null)) return true
-        if (old.isFavorite != new.isFavorite) return true
+        if (old.isFavorite != new.isFavorite || old.canFavorite != new.canFavorite) return true
         if (old.queue != new.queue) return true
         if (old.themeColors != new.themeColors) return true
         if (old.isShuffleEnabled != new.isShuffleEnabled) return true
@@ -1881,6 +1935,7 @@ class MusicService : MediaSessionService() {
             currentPositionMs = currentPosition,
             totalDurationMs = totalDuration,
             isFavorite = isFavorite,
+            canFavorite = supportsTrackLikes(mediaId),
             queue = queueItems,
             themeColors = widgetColors,
             isShuffleEnabled = shuffleEnabled,
@@ -2376,6 +2431,9 @@ class MusicService : MediaSessionService() {
         val songId = session.player.currentMediaItem?.mediaId
             ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN))
 
+        if (!supportsTrackLikes(songId)) {
+            return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+        }
         val isCurrentlyFavorite = favoriteSongIds.contains(songId)
         if (isCurrentlyFavorite == targetFavoriteState) {
             refreshMediaSessionUi(session)
@@ -2557,7 +2615,7 @@ class MusicService : MediaSessionService() {
             .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
 
-        return listOf(likeButton, closeButton, shuffleButton, repeatButton)
+        return listOfNotNull(likeButton.takeIf { supportsTrackLikes(songId) }, closeButton, shuffleButton, repeatButton)
     }
 
     /**

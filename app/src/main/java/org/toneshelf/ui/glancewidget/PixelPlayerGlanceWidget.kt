@@ -222,7 +222,7 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         backgroundColor = actualBackgroundColor,
                         bgCornerRadius = 28.dp,
                         isPlaying = isPlaying,
-                        isFavorite = isFavorite,
+                        isFavorite = isFavorite.takeIf { playerInfo.canFavorite },
                         textColor = onBackgroundColor,
                         context = context
                     )
@@ -818,7 +818,7 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         backgroundColor: ColorProvider,
         bgCornerRadius: Dp,
         isPlaying: Boolean,
-        isFavorite: Boolean,
+        isFavorite: Boolean?,
         textColor: ColorProvider,
         context: Context
     ) {
@@ -843,7 +843,7 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         Text(text = artist, style = TextStyle(fontSize = 13.sp, color = textColor), maxLines = 1)
                     }
                     Spacer(GlanceModifier.width(4.dp))
-                    Image(
+                    if (isFavorite != null) Image(
                         provider = ImageProvider(if (isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24),
                         contentDescription = context.getString(R.string.cd_favorite),
                         modifier = GlanceModifier

@@ -1,0 +1,22 @@
+<resources>
+    <string name="vk_login">Sign in to VK</string>
+    <string name="vk_music">VK Music</string>
+    <string name="vk_connect_info">Sign in on VK to listen to your music, playlists and recommendations.</string>
+    <string name="vk_confirm">Finish sign-in</string>
+    <string name="vk_webview_required">Update Android System WebView to sign in to VK in a separate profile.</string>
+    <string name="vk_access">Sign in to VK and confirm that music is available for this account.</string>
+    <string name="vk_error">Couldn’t load VK Music. Check your connection and try again.</string>
+    <string name="vk_library">My music</string>
+    <string name="vk_recommendations">For you</string>
+    <string name="vk_search">Search VK Music</string>
+    <string name="vk_own">In my music</string>
+    <string name="vk_saved">Audio saved</string>
+    <string name="vk_save_error">No downloadable audio file is available for this track.</string>
+    <string name="vk_open">Open in VK</string>
+    <string name="vk_album">Open album</string>
+    <string name="vk_refresh">Refresh</string>
+    <string name="vk_desktop_site">Desktop site</string>
+    <string name="vk_mobile_site">Mobile site</string>
+    <string name="vk_stream_unavailable">VK did not provide an audio stream for this track</string>
+    <string name="vk_playback_failed">Couldn’t play the VK track. Try again.</string>
+</resources>

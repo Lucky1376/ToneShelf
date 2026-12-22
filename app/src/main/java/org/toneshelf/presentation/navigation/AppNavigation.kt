@@ -49,6 +49,7 @@ import org.toneshelf.presentation.screens.ExperimentalSettingsScreen
 import org.toneshelf.presentation.screens.AiSettingsPage
 import org.toneshelf.presentation.screens.OnlineSettingsPage
 import org.toneshelf.presentation.screens.MusicServicesSettingsScreen
+import org.toneshelf.presentation.screens.VkMusicScreen
 import org.toneshelf.presentation.screens.YandexMusicScreen
 import org.toneshelf.presentation.screens.LyricsSettingsScreen
 import org.toneshelf.presentation.screens.GenreDetailScreen
@@ -263,6 +264,26 @@ fun AppNavigation(
                         entry.arguments?.getLong("artistId") ?: 0L,
                         entry.arguments?.getLong("albumId") ?: 0L,
                         onBackFromDetail = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable(
+                Screen.VkMusic.route,
+                arguments = listOf(
+                    navArgument("track") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("artistId") { type = NavType.LongType; defaultValue = 0L },
+                ),
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) { entry ->
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    VkMusicScreen(
+                        hiltViewModel(), playerViewModel,
+                        entry.arguments?.getString("track").orEmpty(),
+                        entry.arguments?.getLong("artistId") ?: 0L,
+                        onBack = { navController.popBackStack() },
                     )
                 }
             }

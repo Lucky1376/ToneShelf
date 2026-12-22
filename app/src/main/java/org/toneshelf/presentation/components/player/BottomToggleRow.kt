@@ -24,7 +24,7 @@ fun BottomToggleRow(
     isFavoriteProvider: () -> Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
-    onFavoriteToggle: () -> Unit,
+    onFavoriteToggle: (() -> Unit)?,
     activeColorMain: Color = MaterialTheme.colorScheme.primary,
     activeColorSecondary: Color = MaterialTheme.colorScheme.secondary,
     activeColorTertiary: Color = MaterialTheme.colorScheme.tertiary,
@@ -105,7 +105,7 @@ fun BottomToggleRow(
                 iconId = repeatIcon,
                 contentDesc = stringResource(R.string.cd_repeat)
             )
-            ToggleSegmentButton(
+            if (onFavoriteToggle != null) ToggleSegmentButton(
                 modifier = commonModifier,
                 active = isFavorite,
                 activeColor = activeColorTertiary,

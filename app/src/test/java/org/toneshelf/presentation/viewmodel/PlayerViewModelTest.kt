@@ -20,6 +20,10 @@ import org.toneshelf.data.preferences.ThemePreferencesRepository
 import org.toneshelf.data.preferences.UserPreferencesRepository
 import org.toneshelf.data.repository.MusicRepository
 import org.toneshelf.data.yandexmusic.YandexMusic
+import org.toneshelf.data.vkmusic.VkMusic
+import org.toneshelf.data.vkmusic.VkArtist
+import org.toneshelf.data.vkmusic.VkTrack
+import org.toneshelf.data.vkmusic.localId
 import io.mockk.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -74,6 +78,7 @@ import androidx.core.content.ContextCompat
 class PlayerViewModelTest {
 
     private lateinit var playerViewModel: PlayerViewModel
+    private lateinit var vkMusic: VkMusic
     private val mockMusicRepository: MusicRepository = mockk()
     private val mockUserPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true)
     private val mockThemePreferencesRepository: ThemePreferencesRepository = mockk(relaxed = true)
@@ -231,6 +236,7 @@ class PlayerViewModelTest {
         }
         every { mockMediaControllerFactory.create(any(), any(), any()) } returns mockFuture
         
+        vkMusic = mockk()
         val mockYandexMusic = mockk<YandexMusic>()
         every { mockYandexMusic.likedIds } returns MutableStateFlow<Set<String>?>(null)
         playerViewModel = PlayerViewModel(
@@ -242,6 +248,7 @@ class PlayerViewModelTest {
             mockSyncManager,
             mockDualPlayerEngine,
             mockYandexMusic,
+            vkMusic,
             mockAppShortcutManager,
             mockListeningStatsTracker,
             mockDailyMixStateHolder,
@@ -266,6 +273,21 @@ class PlayerViewModelTest {
             mockMediaControllerFactory,
             testDispatchers
         )
+    }
+
+    @Test
+    fun restoredVkArtistUsesOnlyMatchingAccountAndRetainsMultipleCredits() {
+        val path = "toneshelf-vk://track/42/5_6"
+        val restored = Song.emptySong().copy(contentUriString = path, artist = "Sample", path = "")
+        every { vkMusic.uid } returns MutableStateFlow<Long?>(42L)
+        every { vkMusic.track(path) } returns null
+        assertEquals(path, playerViewModel.artistSource(restored).path)
+        assertEquals(VkArtist("Sample").localId(), playerViewModel.artistSource(restored).artistId)
+        every { vkMusic.track(path) } returns VkTrack("5_6", 5, 6, "Title", "A, B", 12000,
+            credits = listOf(VkArtist("A", id = "11"), VkArtist("B", id = "12")))
+        assertEquals(listOf(11L, 12L), playerViewModel.artistSource(restored).artists.map { it.id })
+        every { vkMusic.uid } returns MutableStateFlow<Long?>(43L)
+        assertEquals(restored, playerViewModel.artistSource(restored))
     }
 
     @AfterEach
@@ -421,12 +443,29 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `VK album and artist navigation preserve the track and its account`() = runTest {
+        val path = "toneshelf-vk://track/123/-42_5"
+        val song = Song.emptySong().copy(id = "vk:123:-42_5", path = path, albumId = 12L, artistId = 91L)
+        playerViewModel.albumNavigationRequests.test {
+            playerViewModel.triggerAlbumNavigationFromPlayer(song)
+            advanceUntilIdle()
+            assertEquals(PlayerViewModel.CatalogNavigationRequest(12L, false, path), awaitItem())
+        }
+        playerViewModel.artistNavigationRequests.test {
+            playerViewModel.triggerArtistNavigationFromPlayer(91L, song)
+            advanceUntilIdle()
+            assertEquals(PlayerViewModel.CatalogNavigationRequest(91L, false, path), awaitItem())
+        }
+        coVerify(exactly = 0) { mockMusicRepository.getSongsByIdsOnce(listOf(song.id)) }
+    }
+
+    @Test
     fun `album navigation from player accepts synthetic negative album ids`() = runTest {
         playerViewModel.albumNavigationRequests.test {
-            playerViewModel.triggerAlbumNavigationFromPlayer(-42L)
+            playerViewModel.triggerAlbumNavigationFromPlayer(Song.emptySong().copy(albumId = -42L))
             advanceUntilIdle()
 
-            assertEquals(-42L, awaitItem())
+            assertEquals(PlayerViewModel.CatalogNavigationRequest(-42L, false), awaitItem())
             cancelAndConsumeRemainingEvents()
         }
     }
@@ -434,7 +473,7 @@ class PlayerViewModelTest {
     @Test
     fun `album navigation from player still ignores sentinel album id`() = runTest {
         playerViewModel.albumNavigationRequests.test {
-            playerViewModel.triggerAlbumNavigationFromPlayer(-1L)
+            playerViewModel.triggerAlbumNavigationFromPlayer(Song.emptySong().copy(albumId = -1L))
             advanceUntilIdle()
 
             expectNoEvents()
@@ -448,10 +487,10 @@ class PlayerViewModelTest {
             listOf(queuedSong.copy(albumId = 202L))
 
         playerViewModel.albumNavigationRequests.test {
-            playerViewModel.triggerAlbumNavigationFromPlayer(queuedSong.albumId, queuedSong.id)
+            playerViewModel.triggerAlbumNavigationFromPlayer(queuedSong)
             advanceUntilIdle()
 
-            assertEquals(202L, awaitItem())
+            assertEquals(PlayerViewModel.CatalogNavigationRequest(202L, false), awaitItem())
         }
     }
 
@@ -1120,9 +1159,13 @@ class PlayerViewModelTest {
             advanceUntilIdle()
 
             stablePlayerStateFlow.value = StablePlayerState(currentSong = queue[0])
-            runCurrent()
+            // Pass the artwork debounce before skipping so the extraction is actually in flight.
+            advanceUntilIdle()
+            coVerify(exactly = 1) {
+                mockThemeStateHolder.extractAndGenerateColorScheme(any(), artworkOf(0), false)
+            }
             stablePlayerStateFlow.value = StablePlayerState(currentSong = queue[1])
-            runCurrent()
+            advanceUntilIdle()
 
             assertTrue(skippedExtractionCancelled)
             coVerify(exactly = 1) {

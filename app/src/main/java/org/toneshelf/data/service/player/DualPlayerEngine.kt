@@ -2,6 +2,8 @@ package org.toneshelf.data.service.player
 
 import android.app.ActivityManager
 import android.content.Context
+import org.toneshelf.data.vkmusic.VkMusic
+import org.toneshelf.data.vkmusic.VkMediaSourceFactory
 import org.toneshelf.data.yandexmusic.YandexMusic
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -270,6 +272,7 @@ class DualPlayerEngine @Inject constructor(
     private val cloudOfflineRepository: CloudOfflineRepository,
     private val jioSaavnStream: org.toneshelf.data.jiosaavn.JioSaavnStream,
     private val yandexMusic: YandexMusic,
+    private val vkMusic: VkMusic,
     private val equalizerManager: EqualizerManager
 ) {
     private companion object {
@@ -282,7 +285,7 @@ class DualPlayerEngine @Inject constructor(
         private const val POST_TRANSITION_OFFLOAD_GUARD_MS = 2_000L
         private const val MAX_AUXILIARY_TIMELINE_ITEMS = QueueWindowPolicy.MAX_AUXILIARY_TIMELINE_ITEMS
         private val LOCAL_MEDIA_SCHEMES = setOf("content", "file", "android.resource")
-        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin", "jiosaavn", "toneshelf-yandex")
+        private val REMOTE_MEDIA_SCHEMES = setOf("http", "https", "navidrome", "jellyfin", "jiosaavn", "toneshelf-yandex", "toneshelf-vk")
         private val CLOUD_PROXY_SCHEMES = setOf("navidrome", "jellyfin")
     }
 
@@ -1287,7 +1290,7 @@ class DualPlayerEngine @Inject constructor(
         val loadControl = buildAdaptiveLoadControl()
 
         return ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory, extractorsFactory))
+            .setMediaSourceFactory(VkMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory, extractorsFactory), vkMusic))
             .setLoadControl(loadControl)
             .build().apply {
             if (!outputMode.usesUnmodifiedMedia3AudioSink) {

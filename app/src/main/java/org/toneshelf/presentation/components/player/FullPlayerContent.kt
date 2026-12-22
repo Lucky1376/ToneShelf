@@ -1,5 +1,6 @@
 package org.toneshelf.presentation.components.player
 
+import org.toneshelf.data.model.supportsTrackLikes
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import android.annotation.SuppressLint
@@ -305,8 +306,12 @@ fun FullPlayerContent(
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
-    val currentSongArtists = if (song.isYandexMusicSong()) {
-        remember(song.artists) { song.artists.map { Artist(it.id, it.name, 0, imageUrl = it.imageUrl) }.toImmutableList() }
+    val artistSource = playerViewModel.artistSource(song)
+    val onlineArtists = artistSource.isYandexMusicSong() || artistSource.path.startsWith("toneshelf-vk://track/")
+    val currentSongArtists = if (onlineArtists) {
+        remember(artistSource.artists) {
+            artistSource.artists.map { Artist(it.id, it.name, 0, imageUrl = it.imageUrl) }.toImmutableList()
+        }
     } else fullPlayerSlice.currentSongArtists
     val lyricsSyncOffset = fullPlayerSlice.lyricsSyncOffset
     val albumArtQuality = fullPlayerSlice.albumArtQuality
@@ -501,11 +506,11 @@ fun FullPlayerContent(
     }
 
     val onSongMetadataArtistClick = {
-        val resolvedArtistId = currentSongArtists.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: song.artistId
+        val resolvedArtistId = currentSongArtists.firstOrNull { it.id != 0L && it.id != -1L }?.id ?: artistSource.artistId
         if (currentSongArtists.size > 1) {
             showArtistPicker = true
         } else {
-            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId, song)
+            playerViewModel.triggerArtistNavigationFromPlayer(resolvedArtistId, artistSource)
         }
     }
 
@@ -663,7 +668,7 @@ fun FullPlayerContent(
             shuffleTransitionInProgress = shuffleTransitionInProgress,
             repeatModeProvider = repeatModeProvider,
             isFavoriteProvider = isFavoriteProvider,
-            showFavorite = jioTrack == null,
+            showFavorite = jioTrack == null && supportsTrackLikes(song.id),
             collapsible = showLyricsCapsule && !useTwoPaneLayout,
             onShuffleToggle = onShuffleToggle,
             onRepeatToggle = onRepeatToggle,
@@ -1123,13 +1128,15 @@ fun FullPlayerContent(
     val artistPickerSheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     if (showArtistPicker && currentSongArtists.isNotEmpty()) {
         PlayerArtistPickerBottomSheet(
-            song = song,
+            song = artistSource,
             artists = currentSongArtists,
             sheetState = artistPickerSheetState,
-            loadAvatar = if (song.isYandexMusicSong()) playerViewModel::loadYandexArtistAvatar else null,
+            loadAvatar = if (onlineArtists) {
+                { id -> playerViewModel.loadArtistAvatar(artistSource, id) }
+            } else null,
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
-                playerViewModel.triggerArtistNavigationFromPlayer(artist.id, song)
+                playerViewModel.triggerArtistNavigationFromPlayer(artist.id, artistSource)
                 showArtistPicker = false
             }
         )

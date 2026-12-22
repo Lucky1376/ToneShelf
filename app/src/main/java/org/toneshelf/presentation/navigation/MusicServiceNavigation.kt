@@ -12,11 +12,19 @@ internal fun NavHostController.openYandexDetail(artistId: Long = 0L, albumId: Lo
 
 internal fun NavHostController.handleMusicServiceTab(screen: Screen): Boolean = when (screen) {
     Screen.MusicServicesBack -> {
-        if (currentDestination?.route == Screen.YandexMusic.route) popBackStack()
+        while (currentDestination?.route in setOf(Screen.YandexMusic.route, Screen.VkMusic.route)) {
+            if (!popBackStack()) break
+        }
         true
     }
-    Screen.YandexMusic -> {
-        navigateSafely(Screen.YandexMusic.createRoute()) { launchSingleTop = true }
+    Screen.YandexMusic, Screen.VkMusic -> {
+        val route = if (screen == Screen.VkMusic) Screen.VkMusic.createRoute() else Screen.YandexMusic.createRoute()
+        navigateSafely(route) {
+            if (currentDestination?.route in setOf(Screen.YandexMusic.route, Screen.VkMusic.route)) {
+                popUpTo(currentDestination!!.id) { inclusive = true }
+            }
+            launchSingleTop = true
+        }
         true
     }
     else -> false

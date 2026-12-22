@@ -1,0 +1,22 @@
+<resources>
+    <string name="vk_login">Войти в VK</string>
+    <string name="vk_music">VK Музыка</string>
+    <string name="vk_connect_info">Войдите в VK, чтобы слушать свою музыку, плейлисты и рекомендации.</string>
+    <string name="vk_confirm">Завершить вход</string>
+    <string name="vk_webview_required">Обновите Android System WebView, чтобы войти в VK в отдельном профиле.</string>
+    <string name="vk_access">Войдите в VK и убедитесь, что для аккаунта доступна музыка.</string>
+    <string name="vk_error">Не удалось загрузить музыку из VK. Проверьте подключение и повторите попытку.</string>
+    <string name="vk_library">Моя музыка</string>
+    <string name="vk_recommendations">Для вас</string>
+    <string name="vk_search">Поиск в VK Музыке</string>
+    <string name="vk_own">В моей музыке</string>
+    <string name="vk_saved">Трек сохранён</string>
+    <string name="vk_save_error">Для этого трека нет доступного файла для скачивания.</string>
+    <string name="vk_open">Открыть в VK</string>
+    <string name="vk_album">Открыть альбом</string>
+    <string name="vk_refresh">Обновить</string>
+    <string name="vk_desktop_site">Версия для ПК</string>
+    <string name="vk_mobile_site">Мобильная версия</string>
+    <string name="vk_stream_unavailable">VK не предоставил аудиопоток для этого трека</string>
+    <string name="vk_playback_failed">Не удалось воспроизвести трек из VK. Попробуйте ещё раз.</string>
+</resources>

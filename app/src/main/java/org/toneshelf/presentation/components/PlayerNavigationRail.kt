@@ -155,6 +155,7 @@ fun PlayerNavigationRail(
                     label = {
                         Text(
                             text = label,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium

@@ -2,6 +2,7 @@
 
 package org.toneshelf.presentation.components
 
+import org.toneshelf.data.model.supportsTrackLikes
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -469,7 +470,7 @@ fun SongInfoBottomSheet(
                                                     )
                                                 }
 
-                                                FilledIconButton(
+                                                if (supportsTrackLikes(song.id)) FilledIconButton(
                                                     modifier = Modifier
                                                         .weight(0.25f)
                                                         .fillMaxHeight(),

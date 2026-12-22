@@ -14,16 +14,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
+import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +59,9 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class MusicServicesSettingsViewModel @Inject constructor(
     private val yandexMusic: YandexMusic,
+    val vk: org.toneshelf.data.vkmusic.VkMusic,
 ) : ViewModel() {
+    internal val refresh = yandexMusic.refresh
     val profile = yandexMusic.profile
     val ready = yandexMusic.ready
     private val mutableBusy = MutableStateFlow(false)
@@ -114,41 +119,36 @@ internal fun MusicServicesSettingsScreen(viewModel: MusicServicesSettingsViewMod
     val error by viewModel.error.collectAsStateWithLifecycle()
     var signIn by remember { mutableStateOf<YandexAuthorization.Attempt?>(null) }
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(stringResource(R.string.music_services)) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
+    Scaffold { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(top = 12.dp, bottom = LocalBottomOverlayHeight.current + 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalIconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.music_services_back))
                 }
-            },
-        )
-    }) { insets ->
-        Column(
-            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.yandex_music), style = MaterialTheme.typography.titleLarge)
-                    val account = profile
-                    if (!ready || busy) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    } else if (account == null) {
-                        Text(stringResource(R.string.yandex_music_connect_description))
-                        Button(onClick = { signIn = YandexAuthorization.begin() }) {
-                            Text(stringResource(R.string.yandex_music_connect))
-                        }
-                    } else {
-                        Text(stringResource(R.string.yandex_music_connected, account.name.ifBlank { account.uid.toString() }))
-                        if (!account.hasPlus) Text(stringResource(R.string.yandex_music_plus_required))
-                        TextButton(onClick = viewModel::disconnect) {
-                            Text(stringResource(R.string.yandex_music_disconnect))
-                        }
-                    }
-                    error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-                }
+                Text(stringResource(R.string.music_services), Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                    autoSize = TextAutoSize.StepBased(18.sp, 24.sp), maxLines = 2)
+                ServiceHeaderArt()
             }
+            val account = profile
+            MusicAccountCard(
+                name = stringResource(R.string.yandex_music),
+                logo = R.drawable.ic_yandex_music,
+                account = account?.let { it.name.ifBlank { it.uid.toString() } },
+                description = stringResource(R.string.yandex_music_connect_description),
+                connectText = stringResource(R.string.yandex_music_connect),
+                onConnect = { signIn = YandexAuthorization.begin() },
+                onDisconnect = viewModel::disconnect,
+                refresh = viewModel.refresh,
+                busy = !ready || busy,
+                message = error ?: R.string.yandex_music_plus_required.takeIf { account?.hasPlus == false },
+            )
+            VkMusicSettings(viewModel.vk)
         }
     }
     signIn?.let { attempt ->

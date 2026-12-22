@@ -17,6 +17,10 @@ sealed class Screen(val route: String) {
         fun createRoute(artistId: Long = 0, albumId: Long = 0) =
             "music_service_yandex?artistId=$artistId&albumId=$albumId"
     }
+    object VkMusic : Screen("music_service_vk?track={track}&artistId={artistId}") {
+        fun createRoute(track: String = "", artistId: Long = 0) =
+            "music_service_vk?track=${Uri.encode(track)}&artistId=$artistId"
+    }
     object MusicServicesBack : Screen("music_services_back")
     object Accounts : Screen("settings_accounts?highlightKey={highlightKey}") {
         fun createRoute(highlightKey: String? = null) =

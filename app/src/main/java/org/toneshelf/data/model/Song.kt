@@ -92,3 +92,5 @@ data class Song(
         }
     }
 }
+
+internal fun supportsTrackLikes(mediaId: String?): Boolean = mediaId?.startsWith("vk:") != true

@@ -128,7 +128,7 @@ internal fun PlayerArtistPickerBottomSheet(
             ) {
                 shortcutItems.forEachIndexed { index, item ->
                     key(item.artist.id) {
-                        val imageUrl by produceState(item.artist.effectiveImageUrl, item.artist, loadAvatar) {
+                        val imageUrl by produceState(item.artist.effectiveImageUrl, item.artist, song.id) {
                             value = item.artist.effectiveImageUrl ?: loadAvatar?.invoke(item.artist.id)
                         }
                         PlayerArtistShortcutCard(
