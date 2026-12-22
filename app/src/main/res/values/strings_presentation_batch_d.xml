@@ -52,7 +52,10 @@
     <string name="presentation_batch_d_action_update">Update</string>
     <string name="presentation_batch_d_eq_bass_boost">Bass Boost</string>
     <string name="presentation_batch_d_eq_virtualizer">Virtualizer</string>
-    <string name="presentation_batch_d_eq_loudness">Loudness</string>
+    <string name="presentation_batch_d_eq_loudness">Volume boost</string>
+    <string name="eq_gain_db">+%1$.1f dB</string>
+    <string name="eq_bluetooth_volume">Bluetooth volume workaround</string>
+    <string name="eq_bluetooth_volume_hint">Enable if your headphones stay at full volume at every step. The player will apply extra attenuation as you lower system volume.</string>
     <string name="presentation_batch_d_eq_effect_not_supported">Not supported</string>
     <string name="presentation_batch_d_eq_effect_not_supported_device">Not supported on this device</string>
     <string name="presentation_batch_d_eq_volume">Volume</string>

@@ -26,7 +26,27 @@ import kotlin.math.roundToLong
 class EqualizerAudioSink(
     sink: AudioSink,
     private val settings: StateFlow<AudioEffectsSettings>,
+    private val outputGain: () -> Float = { 1f },
 ) : ForwardingAudioSink(sink) {
+
+    // Keep the route gain separate from ReplayGain, focus ducking and each player's fade.
+    private var playerVolume = 1f
+    private var lastGain = 1f
+
+    override fun setVolume(volume: Float) {
+        playerVolume = volume
+        lastGain = outputGain()
+        super.setVolume(volume * lastGain)
+    }
+
+    private fun syncGain() {
+        if (outputGain() != lastGain) setVolume(playerVolume)
+    }
+
+    override fun play() {
+        syncGain()
+        super.play()
+    }
 
     private val dsp = EqualizerDsp()
     private var encoding = C.ENCODING_INVALID // ENCODING_INVALID: pass input through
@@ -49,6 +69,7 @@ class EqualizerAudioSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        syncGain()
         val forwarded = if (buffer === pendingInput) pendingForwarded!! else prepare(buffer)
         pendingInput = buffer
         pendingForwarded = forwarded

@@ -76,9 +76,9 @@ class EqualizerManager @Inject constructor(
 
     fun setLoudnessEnhancerEnabled(enabled: Boolean) = _settings.update { it.copy(loudnessEnabled = enabled) }
 
-    /** Loudness gain in millibels, 0..1000 (0..10 dB). */
+    val bluetoothVolumeFix = preferences.bluetoothVolumeFix
     fun setLoudnessEnhancerStrength(strength: Int) =
-        _settings.update { it.copy(loudnessGainMb = strength.coerceIn(0, 1000)) }
+        _settings.update { it.copy(loudnessGainMb = strength.coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)) }
 
     /** Presets saved by older versions can have fewer bands; missing ones are flat. */
     private fun List<Int>.toBands(): List<Int> = List(EqualizerDsp.BAND_COUNT) { getOrElse(it) { 0 } }

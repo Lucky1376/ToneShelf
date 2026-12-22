@@ -3,6 +3,7 @@ package org.toneshelf.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.toneshelf.data.equalizer.EqualizerManager
+import org.toneshelf.data.equalizer.EqualizerDsp
 import org.toneshelf.data.equalizer.EqualizerPreset
 import org.toneshelf.data.preferences.EqualizerPreferencesRepository
 import org.toneshelf.data.preferences.UserPreferencesRepository
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
@@ -79,6 +81,13 @@ class EqualizerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
 
+    val bluetoothVolumeFix = equalizerPreferencesRepository.bluetoothVolumeFix
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+
+    fun setBluetoothVolumeFix(enabled: Boolean) {
+        appScope.launch { equalizerPreferencesRepository.setBluetoothVolumeFix(enabled) }
+    }
+
     private val _systemVolume = MutableStateFlow(0f)
     val systemVolume: StateFlow<Float> = _systemVolume.asStateFlow()
 
@@ -92,7 +101,14 @@ class EqualizerViewModel @Inject constructor(
     init {
         initializeEqualizer()
         observeEqualizerState()
-        loadSystemVolume()
+        viewModelScope.launch {
+            _systemVolume.subscriptionCount.collectLatest { count ->
+                while (count > 0) {
+                    loadSystemVolume()
+                    delay(300)
+                }
+            }
+        }
     }
     
     private fun loadSystemVolume() {
@@ -110,8 +126,9 @@ class EqualizerViewModel @Inject constructor(
             try {
                 val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
                 val target = (percent * max).roundToInt().coerceIn(0, max)
+                if (target == audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)) return@launch
                 audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0)
-                _systemVolume.value = percent
+                loadSystemVolume()
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Failed to set system volume")
             }
@@ -353,7 +370,7 @@ class EqualizerViewModel @Inject constructor(
     }
 
     fun setLoudnessEnhancerStrength(strength: Int) {
-        val clampedStrength = strength.coerceIn(0, 1000)
+        val clampedStrength = strength.coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)
         equalizerManager.setLoudnessEnhancerStrength(clampedStrength)
         _uiState.update { current ->
             current.copy(loudnessEnhancerStrength = clampedStrength.toFloat())
@@ -422,7 +439,7 @@ class EqualizerViewModel @Inject constructor(
                 equalizerPreferencesRepository.setVirtualizerEnabled(latest.virtualizerEnabled)
                 equalizerPreferencesRepository.setVirtualizerStrength(latest.virtualizerStrength.toInt().coerceIn(0, 1000))
                 equalizerPreferencesRepository.setLoudnessEnhancerEnabled(latest.loudnessEnhancerEnabled)
-                equalizerPreferencesRepository.setLoudnessEnhancerStrength(latest.loudnessEnhancerStrength.toInt().coerceIn(0, 1000))
+                equalizerPreferencesRepository.setLoudnessEnhancerStrength(latest.loudnessEnhancerStrength.toInt())
             }.onFailure { error ->
                 Timber.tag(TAG).w(error, "Failed to flush equalizer state during onCleared")
             }

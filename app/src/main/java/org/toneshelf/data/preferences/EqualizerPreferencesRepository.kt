@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import org.toneshelf.data.equalizer.EqualizerDsp
 import org.toneshelf.data.equalizer.EqualizerPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,7 @@ class EqualizerPreferencesRepository @Inject constructor(
         val VIRTUALIZER_ENABLED = booleanPreferencesKey("virtualizer_enabled")
         val LOUDNESS_ENHANCER_ENABLED = booleanPreferencesKey("loudness_enhancer_enabled")
         val LOUDNESS_ENHANCER_STRENGTH = intPreferencesKey("loudness_enhancer_strength")
+        val BLUETOOTH_VOLUME_FIX = booleanPreferencesKey("bluetooth_volume_fix")
         val BASS_BOOST_DISMISSED = booleanPreferencesKey("bass_boost_dismissed")
         val VIRTUALIZER_DISMISSED = booleanPreferencesKey("virtualizer_dismissed")
         val LOUDNESS_DISMISSED = booleanPreferencesKey("loudness_dismissed")
@@ -99,8 +101,14 @@ class EqualizerPreferencesRepository @Inject constructor(
         preferences[Keys.LOUDNESS_ENHANCER_ENABLED] ?: false
     }
 
+    val bluetoothVolumeFix = dataStore.data.map { it[Keys.BLUETOOTH_VOLUME_FIX] ?: false }
+
+    suspend fun setBluetoothVolumeFix(enabled: Boolean) {
+        dataStore.edit { it[Keys.BLUETOOTH_VOLUME_FIX] = enabled }
+    }
+
     val loudnessEnhancerStrengthFlow: Flow<Int> = dataStore.data.map { preferences ->
-        (preferences[Keys.LOUDNESS_ENHANCER_STRENGTH] ?: 0).coerceIn(0, 1000)
+        (preferences[Keys.LOUDNESS_ENHANCER_STRENGTH] ?: 0).coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)
     }
 
     val bassBoostDismissedFlow: Flow<Boolean> = dataStore.data.map { preferences ->
@@ -193,7 +201,7 @@ class EqualizerPreferencesRepository @Inject constructor(
 
     suspend fun setLoudnessEnhancerStrength(strength: Int) =
         dataStore.edit { preferences ->
-            preferences[Keys.LOUDNESS_ENHANCER_STRENGTH] = strength.coerceIn(0, 1000)
+            preferences[Keys.LOUDNESS_ENHANCER_STRENGTH] = strength.coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)
         }
 
     suspend fun setBassBoostDismissed(dismissed: Boolean) =

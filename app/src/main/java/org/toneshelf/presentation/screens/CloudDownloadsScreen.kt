@@ -1,7 +1,16 @@
 package org.toneshelf.presentation.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import org.toneshelf.presentation.components.ConnectedChoiceRow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.ui.graphics.graphicsLayer
 import android.text.format.Formatter
@@ -18,12 +27,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -75,7 +81,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -407,21 +412,43 @@ private fun NavidromeDownloadSettings(
         else stringResource(R.string.toneshelf_navidrome_download_parallel, shown)
     val colors = MaterialTheme.colorScheme
 
+    val haptics = LocalHapticFeedback.current
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val dragged by interactions.collectIsDraggedAsState()
+    val position by animateFloatAsState(
+        shown.toFloat(),
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "Queue position",
+    )
+    val slider = rememberSyncedSliderState(
+        value = position.coerceIn(1f, maxParallel.toFloat()),
+        steps = maxParallel - 2,
+        valueRange = 1f..maxParallel.toFloat(),
+    )
+    // Keep tick marks and discrete accessibility actions while allowing spring frames between steps.
+    androidx.compose.runtime.SideEffect { slider.shouldAutoSnap = false }
+    val thumbScale by animateFloatAsState(
+        if (pressed || dragged) 1.24f else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "Queue thumb",
+    )
+
     ToneShelfSettingsCard(queueLabel) {
         Column {
-            Text(
-                text = mode,
-                color = colors.primary,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
+            AnimatedContent(mode, label = "Queue size") { label ->
+                Text(label, color = colors.primary, style = MaterialTheme.typography.titleSmall)
+            }
             Slider(
-                state = rememberSyncedSliderState(
-                    value = shown.toFloat(),
-                    steps = maxParallel - 2,
-                    valueRange = 1f..maxParallel.toFloat(),
-                ),
-                onValueChange = { draft = it.roundToInt() },
+                state = slider,
+                interactionSource = interactions,
+                onValueChange = { position ->
+                    val next = position.roundToInt()
+                    if (next != (draft ?: parallelism)) {
+                        draft = next
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                },
                 onValueChangeFinished = {
                     draft?.takeIf { it != parallelism }?.let(onParallelismChange)
                     draft = null
@@ -430,28 +457,10 @@ private fun NavidromeDownloadSettings(
                     contentDescription = queueLabel
                     stateDescription = mode
                 },
-                colors = SliderDefaults.colors(
-                    activeTrackColor = colors.primary,
-                    inactiveTrackColor = colors.surfaceContainerHighest,
-                ),
                 thumb = {
-                    Box(
-                        Modifier.size(width = 12.dp, height = 28.dp)
-                            .background(colors.primary, CircleShape)
-                    )
-                },
-                track = { state ->
-                    SliderDefaults.Track(
-                        sliderState = state,
-                        modifier = Modifier.height(12.dp),
-                        colors = SliderDefaults.colors(
-                            activeTrackColor = colors.primary,
-                            inactiveTrackColor = colors.surfaceContainerHighest,
-                        ),
-                        thumbTrackGapSize = 3.dp,
-                        trackInsideCornerSize = 6.dp,
-                        drawTick = { _, _ -> },
-                        drawStopIndicator = null,
+                    SliderDefaults.Thumb(
+                        interactionSource = interactions,
+                        modifier = Modifier.graphicsLayer { scaleY = thumbScale },
                     )
                 },
             )
@@ -469,42 +478,16 @@ private fun NavidromeDownloadSettings(
             text = stringResource(R.string.toneshelf_navidrome_download_quality),
             style = MaterialTheme.typography.titleSmall,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            NavidromeDownloadQuality.entries.forEachIndexed { index, option ->
-                val selected = option == quality
-                val shape = RoundedCornerShape(
-                    topStart = if (index == 0) 18.dp else 6.dp,
-                    topEnd = if (index == NavidromeDownloadQuality.entries.lastIndex) 18.dp else 6.dp,
-                    bottomEnd = if (index == NavidromeDownloadQuality.entries.lastIndex) 18.dp else 6.dp,
-                    bottomStart = if (index == 0) 18.dp else 6.dp,
-                )
-                Surface(
-                    modifier = Modifier.weight(1f)
-                        .selectable(selected, role = Role.RadioButton, onClick = { onQualityChange(option) }),
-                    shape = shape,
-                    color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
-                    contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                ) {
-                    Box(
-                        modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 3.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (option == NavidromeDownloadQuality.ORIGINAL) {
-                                stringResource(R.string.toneshelf_navidrome_download_original)
-                            } else {
-                                stringResource(R.string.toneshelf_navidrome_download_mp3, option.bitrateKbps)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            textAlign = TextAlign.Center,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    }
-                }
-            }
+        ConnectedChoiceRow(NavidromeDownloadQuality.entries, quality, onQualityChange) { option ->
+            Text(
+                text = if (option == NavidromeDownloadQuality.ORIGINAL) {
+                    stringResource(R.string.toneshelf_navidrome_download_original)
+                } else {
+                    stringResource(R.string.toneshelf_navidrome_download_mp3, option.bitrateKbps)
+                },
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
         Text(
             text = stringResource(R.string.toneshelf_navidrome_download_quality_hint),

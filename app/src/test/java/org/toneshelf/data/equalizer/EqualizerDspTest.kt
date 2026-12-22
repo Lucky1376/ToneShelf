@@ -42,6 +42,14 @@ class EqualizerDspTest {
     }
 
     @Test
+    fun boost_keepsExistingGainAndExtendsQuietTracksWithAnUpperBound() {
+        for ((mb, gain) in listOf(1000 to 10.0, 1800 to 18.0, 9999 to 18.0)) {
+            val settings = AudioEffectsSettings(loudnessEnabled = true, loudnessGainMb = mb)
+            assertThat(steadyGainDb(settings, 440.0)).isWithin(0.01).of(gain)
+        }
+    }
+
+    @Test
     fun everythingMaxedOnFullScaleInput_neverExceedsFullScale() {
         val dsp = dsp(
             AudioEffectsSettings(
@@ -52,7 +60,7 @@ class EqualizerDspTest {
                 virtualizerEnabled = true,
                 virtualizerStrength = 1000,
                 loudnessEnabled = true,
-                loudnessGainMb = 1000,
+                loudnessGainMb = EqualizerDsp.MAX_LOUDNESS_MB,
             )
         )
         val frames = rate
