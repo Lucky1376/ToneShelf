@@ -1,10 +1,12 @@
 package org.toneshelf.utils
 
 import java.io.File
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -93,7 +95,14 @@ class FolderArtistArtUtilsTest {
     fun `rejects portrait symlinks escaping the inspected directory`() {
         val album = directory("Music/Artist/Album")
         val outside = root.resolve("private.jpg").toFile().apply { writeText("image") }
-        Files.createSymbolicLink(album.parentFile!!.resolve("artist.jpg").toPath(), outside.toPath())
+        val link = album.parentFile!!.resolve("artist.jpg").toPath()
+        try {
+            Files.createSymbolicLink(link, outside.toPath())
+        } catch (e: FileSystemException) {
+            // Windows can deny the symlink privilege even in a writable temporary directory.
+            if (File.separatorChar != '\\' || !Files.isWritable(link.parent) || Files.exists(link)) throw e
+            assumeTrue(false, "Cannot create a test symlink on Windows: ${e.reason}")
+        }
 
         assertNull(findImage(album, artistName = "Artist"))
     }

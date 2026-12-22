@@ -55,6 +55,8 @@ class MusicRepositoryImplTest {
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        every { mockUserPreferencesRepository.artistImageSourceFlow } returns flowOf(ArtistImageSource.DEEZER)
+        every { mockUserPreferencesRepository.artistLocalImageFallbackFlow } returns flowOf(true)
         every { mockArtistImageRepository.folderArtworkRevision } returns MutableStateFlow(0L)
         coEvery { mockArtistImageRepository.getFolderArtistImageUrl(any(), any()) } returns null
         coEvery { mockUserPreferencesRepository.allowedDirectoriesFlow } returns flowOf(emptySet())
@@ -121,7 +123,9 @@ class MusicRepositoryImplTest {
     }
 
     @Test
-    fun `artist lists prefer folder art and restore remote art after invalidation`() = runTest(testDispatcher) {
+    fun `artist lists use folder art until the selected remote source has a matching image`() = runTest(testDispatcher) {
+        val source = MutableStateFlow(ArtistImageSource.WIKIMEDIA)
+        every { mockUserPreferencesRepository.artistImageSourceFlow } returns source
         val revision = MutableStateFlow(0L)
         every { mockArtistImageRepository.folderArtworkRevision } returns revision
         every { mockMusicDao.getArtistsWithSongCountsFiltered(any(), any(), any()) } returns flowOf(
@@ -134,6 +138,8 @@ class MusicRepositoryImplTest {
             assertEquals("/Music/Artist/artist.jpg", awaitItem().single().effectiveImageUrl)
             coEvery { mockArtistImageRepository.getFolderArtistImageUrl(101L, "Artist") } returns null
             revision.value++
+            assertEquals(null, awaitItem().single().effectiveImageUrl)
+            source.value = ArtistImageSource.DEEZER
             assertEquals("https://example.com/remote.jpg", awaitItem().single().effectiveImageUrl)
             cancelAndIgnoreRemainingEvents()
         }
@@ -151,7 +157,7 @@ class MusicRepositoryImplTest {
 
     @Test
     fun `artist detail and song artists resolve folder images`() = runTest(testDispatcher) {
-        val entity = ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg")
+        val entity = ArtistEntity(101L, "Artist", 1, imageUrl = null)
         every { mockMusicDao.getArtistById(101L) } returns flowOf(entity)
         every { mockMusicDao.getArtistsForSong(5L) } returns flowOf(listOf(entity))
         coEvery { mockArtistImageRepository.getFolderArtistImageUrl(101L, "Artist") } returns "/Music/Artist/band.png"
