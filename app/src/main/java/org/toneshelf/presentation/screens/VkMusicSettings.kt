@@ -21,13 +21,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.io.IOException
 import org.toneshelf.R
 import org.toneshelf.data.vkmusic.VK_PROFILE
 import org.toneshelf.data.vkmusic.VkMusic
 import org.toneshelf.data.vkmusic.allowsVkLogin
 
 private const val VK_LOGIN = "https://vk.ru/login"
+
+internal suspend fun confirmVkSignIn(connect: suspend () -> Unit): Boolean {
+    // VK can finish navigating before the account is available to the music service.
+    repeat(2) { attempt ->
+        try {
+            connect()
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            if (attempt == 0) delay(1_000)
+        } catch (_: Exception) {
+            return false
+        }
+    }
+    return false
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,25 +69,23 @@ internal fun VkMusicSettings(vk: VkMusic) {
     Dialog(onDismissRequest = { signingIn = false }, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
     )) {
-        val scope = rememberCoroutineScope()
-        var busy by remember { mutableStateOf(false) }
+        var manual by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         var browser by remember { mutableStateOf<WebView?>(null) }
         var desktop by remember { mutableStateOf(false) }
-        fun finishSignIn(automatic: Boolean = false) {
-            if (busy || !signingIn) return
-            busy = true
-            failed = false
-            scope.launch {
-                try {
-                    vk.connect()
+        var requestId by remember(desktop) { mutableIntStateOf(0) }
+
+        LaunchedEffect(desktop) {
+            // Serialize checks and keep the latest navigation or button tap during a slow request.
+            snapshotFlow { requestId }.collect { id ->
+                if (id == 0 || !signingIn) return@collect
+                if (!manual) delay(450)
+                if (id != requestId) return@collect
+                if (confirmVkSignIn(vk::connect)) {
                     signingIn = false
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    failed = !automatic
-                } finally {
-                    busy = false
+                } else if (manual && id == requestId) {
+                    manual = false
+                    failed = true
                 }
             }
         }
@@ -115,13 +131,16 @@ internal fun VkMusicSettings(vk: VkMusic) {
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
                                 webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView, url: String) {
+                                    private fun checkAccount(view: WebView, url: String) {
+                                        if (view !== browser) return
                                         val uri = android.net.Uri.parse(url)
-                                        if (view === browser && allowsVkLogin(uri) &&
-                                            uri.host in setOf("vk.ru", "m.vk.ru", "vk.com", "m.vk.com") &&
-                                            uri.pathSegments.firstOrNull() in setOf("feed", "audio", "im", "friends", "profile")
-                                        ) finishSignIn(automatic = true)
+                                        if (allowsVkLogin(uri) && url != VK_LOGIN) requestId++
                                     }
+
+                                    override fun onPageFinished(view: WebView, url: String) = checkAccount(view, url)
+
+                                    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) =
+                                        checkAccount(view, url)
 
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                                         request.isForMainFrame && !allowsVkLogin(request.url)
@@ -135,7 +154,7 @@ internal fun VkMusicSettings(vk: VkMusic) {
                 }
                 if (failed) Text(stringResource(R.string.vk_access), Modifier.padding(horizontal = 16.dp),
                     color = MaterialTheme.colorScheme.error)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (manual) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -146,7 +165,7 @@ internal fun VkMusicSettings(vk: VkMusic) {
                             failed = false
                             desktop = !desktop
                         },
-                        enabled = !busy,
+                        enabled = !manual,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(if (desktop) R.string.vk_mobile_site else R.string.vk_desktop_site))
@@ -154,8 +173,12 @@ internal fun VkMusicSettings(vk: VkMusic) {
                     Button(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                        enabled = !busy,
-                        onClick = { finishSignIn() },
+                        enabled = !manual,
+                        onClick = {
+                            failed = false
+                            manual = true
+                            requestId++
+                        },
                     ) { Text(stringResource(R.string.vk_confirm)) }
                 }
             }
