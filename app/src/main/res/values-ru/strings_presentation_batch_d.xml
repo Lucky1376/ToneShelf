@@ -30,8 +30,6 @@
     <string name="presentation_batch_d_eq_frequency_response">Частотная характеристика</string>
     <string name="presentation_batch_d_eq_loudness">Усиление</string>
     <string name="eq_gain_db">+%1$.1f дБ</string>
-    <string name="eq_bluetooth_volume">Громкость по Bluetooth</string>
-    <string name="eq_bluetooth_volume_hint">Дополнительно снижает громкость в плеере, если наушники не реагируют на системный ползунок.</string>
     <string name="presentation_batch_d_eq_page_n">Страница %1$d</string>
     <string name="presentation_batch_d_eq_presets_cd">Пресеты</string>
     <string name="presentation_batch_d_eq_unit_hz">Гц</string>

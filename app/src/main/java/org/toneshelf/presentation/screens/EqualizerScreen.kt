@@ -106,15 +106,7 @@ import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import org.toneshelf.presentation.viewmodel.sharedPlayerViewModel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material3.Switch
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import org.toneshelf.data.equalizer.EqualizerDsp
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -138,7 +130,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import org.toneshelf.presentation.components.WavyArcSlider
-import org.toneshelf.presentation.components.ExpressiveSettingsSlider
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.Edit
@@ -153,7 +144,6 @@ import org.toneshelf.presentation.components.RenamePresetDialog
 import org.toneshelf.presentation.components.rememberSyncedSliderState
 import org.toneshelf.data.preferences.UserPreferencesRepository.EqualizerViewMode
 import androidx.compose.material.icons.rounded.ViewQuilt
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
@@ -369,16 +359,6 @@ fun EqualizerScreen(
                     onDismissVirtualizer = { equalizerViewModel.setVirtualizerDismissed(true) },
                     onDismissLoudness = { equalizerViewModel.setLoudnessDismissed(true) }
                 )
-            }
-            
-            item(key = "volume_control") {
-                val volume by equalizerViewModel.systemVolume.collectAsStateWithLifecycle()
-                VolumeControlCard(
-                    volume = volume,
-                    onVolumeChange = { equalizerViewModel.setSystemVolume(it) }
-                )
-                val fix by equalizerViewModel.bluetoothVolumeFix.collectAsStateWithLifecycle()
-                BluetoothVolumeCard(fix, equalizerViewModel::setBluetoothVolumeFix)
             }
         }
         
@@ -1475,85 +1455,6 @@ private fun IndividualEffectRow(
                 )
             }
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun BluetoothVolumeCard(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-    val haptics = LocalHapticFeedback.current
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.965f else 1f, motion.fastSpatialSpec(), label = "Bluetooth press",
-    )
-    val container by animateColorAsState(
-        if (checked) colors.secondaryContainer else colors.surfaceContainerLow,
-        motion.defaultEffectsSpec(), label = "Bluetooth background",
-    )
-    val radius by animateDpAsState(
-        if (checked) 16.dp else 24.dp, motion.defaultSpatialSpec(), label = "Bluetooth corner",
-    )
-    val content by animateColorAsState(
-        if (checked) colors.onSecondaryContainer else colors.onSurface,
-        motion.defaultEffectsSpec(), label = "Bluetooth foreground",
-    )
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(radius)).background(container)
-            .toggleable(
-                value = checked, role = Role.Switch, interactionSource = interactions,
-                indication = androidx.compose.foundation.LocalIndication.current,
-                onValueChange = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    onCheckedChange(it)
-                },
-            ).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Rounded.Bluetooth, null, tint = content)
-            Text(stringResource(R.string.eq_bluetooth_volume), Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium, color = content)
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                interactionSource = interactions,
-                thumbContent = {
-                    AnimatedContent(checked, label = "Bluetooth thumb") { enabled ->
-                        Icon(if (enabled) Icons.Rounded.Check else Icons.Rounded.Close,
-                            null, Modifier.size(SwitchDefaults.IconSize))
-                    }
-                },
-            )
-        }
-        Text(stringResource(R.string.eq_bluetooth_volume_hint),
-            style = MaterialTheme.typography.bodyMedium, color = content)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
-@Composable
-private fun VolumeControlCard(volume: Float, onVolumeChange: (Float) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(24.dp),
-    ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExpressiveSettingsSlider(
-                title = stringResource(R.string.presentation_batch_d_eq_volume),
-                icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                value = volume,
-                format = { stringResource(R.string.ui_format_percent_d, (it * 100).roundToInt()) },
-                onDrag = onVolumeChange,
-                onCommit = {},
-            )
-        }
     }
 }
 

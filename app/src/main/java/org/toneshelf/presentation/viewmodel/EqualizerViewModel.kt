@@ -10,12 +10,9 @@ import org.toneshelf.data.preferences.UserPreferencesRepository
 import org.toneshelf.di.AppScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -67,7 +63,6 @@ class EqualizerViewModel @Inject constructor(
     private val equalizerManager: EqualizerManager,
     private val equalizerPreferencesRepository: EqualizerPreferencesRepository,
     @param:AppScope private val appScope: CoroutineScope,
-    @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context
 ) : ViewModel() {
     
     companion object {
@@ -76,20 +71,8 @@ class EqualizerViewModel @Inject constructor(
         private val json = Json { ignoreUnknownKeys = true }
     }
 
-    private val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
-
-    val bluetoothVolumeFix = equalizerPreferencesRepository.bluetoothVolumeFix
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
-
-    fun setBluetoothVolumeFix(enabled: Boolean) {
-        appScope.launch { equalizerPreferencesRepository.setBluetoothVolumeFix(enabled) }
-    }
-
-    private val _systemVolume = MutableStateFlow(0f)
-    val systemVolume: StateFlow<Float> = _systemVolume.asStateFlow()
 
     private var persistBandLevelsJob: Job? = null
     private var persistBassBoostJob: Job? = null
@@ -101,40 +84,8 @@ class EqualizerViewModel @Inject constructor(
     init {
         initializeEqualizer()
         observeEqualizerState()
-        viewModelScope.launch {
-            _systemVolume.subscriptionCount.collectLatest { count ->
-                while (count > 0) {
-                    loadSystemVolume()
-                    delay(300)
-                }
-            }
-        }
-    }
-    
-    private fun loadSystemVolume() {
-        try {
-            val current = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            _systemVolume.value = if (max > 0) current.toFloat() / max.toFloat() else 0.5f
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to load system volume")
-        }
     }
 
-    fun setSystemVolume(percent: Float) {
-        viewModelScope.launch {
-            try {
-                val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                val target = (percent * max).roundToInt().coerceIn(0, max)
-                if (target == audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)) return@launch
-                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0)
-                loadSystemVolume()
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Failed to set system volume")
-            }
-        }
-    }
-    
     private fun initializeEqualizer() {
         // The service normally restored already; this covers opening the screen before playback.
         viewModelScope.launch { equalizerManager.restoreFromPreferences() }

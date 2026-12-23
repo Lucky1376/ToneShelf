@@ -32,7 +32,6 @@ class EqualizerPreferencesRepository @Inject constructor(
         val VIRTUALIZER_ENABLED = booleanPreferencesKey("virtualizer_enabled")
         val LOUDNESS_ENHANCER_ENABLED = booleanPreferencesKey("loudness_enhancer_enabled")
         val LOUDNESS_ENHANCER_STRENGTH = intPreferencesKey("loudness_enhancer_strength")
-        val BLUETOOTH_VOLUME_FIX = booleanPreferencesKey("bluetooth_volume_fix")
         val BASS_BOOST_DISMISSED = booleanPreferencesKey("bass_boost_dismissed")
         val VIRTUALIZER_DISMISSED = booleanPreferencesKey("virtualizer_dismissed")
         val LOUDNESS_DISMISSED = booleanPreferencesKey("loudness_dismissed")
@@ -99,12 +98,6 @@ class EqualizerPreferencesRepository @Inject constructor(
 
     val loudnessEnhancerEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[Keys.LOUDNESS_ENHANCER_ENABLED] ?: false
-    }
-
-    val bluetoothVolumeFix = dataStore.data.map { it[Keys.BLUETOOTH_VOLUME_FIX] ?: false }
-
-    suspend fun setBluetoothVolumeFix(enabled: Boolean) {
-        dataStore.edit { it[Keys.BLUETOOTH_VOLUME_FIX] = enabled }
     }
 
     val loudnessEnhancerStrengthFlow: Flow<Int> = dataStore.data.map { preferences ->

@@ -43,7 +43,7 @@ class EqualizerDspTest {
 
     @Test
     fun boost_keepsExistingGainAndExtendsQuietTracksWithAnUpperBound() {
-        for ((mb, gain) in listOf(1000 to 10.0, 1800 to 18.0, 9999 to 18.0)) {
+        for ((mb, gain) in listOf(1000 to 10.0, 1800 to 18.0, 2600 to 26.0, 9999 to 26.0)) {
             val settings = AudioEffectsSettings(loudnessEnabled = true, loudnessGainMb = mb)
             assertThat(steadyGainDb(settings, 440.0)).isWithin(0.01).of(gain)
         }
@@ -125,7 +125,8 @@ class EqualizerDspTest {
     /** Output/input level of a mono sine once the glide has settled, in dB. */
     private fun steadyGainDb(settings: AudioEffectsSettings, hz: Double): Double {
         val dsp = dsp(settings, channels = 1)
-        val input = sine(hz, seconds = 1.0, amplitude = 0.1)
+        // Keep the test signal below the limiter even at +26 dB.
+        val input = sine(hz, seconds = 1.0, amplitude = 0.03)
         val output = input.copyOf()
         dsp.process(output, input.size)
         val settled = input.size / 2 until input.size

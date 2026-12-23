@@ -7,8 +7,6 @@ import androidx.media3.exoplayer.audio.AudioSink
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verifyOrder
-import org.toneshelf.data.service.player.bluetoothStepGain
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Test
 import java.nio.ByteBuffer
@@ -20,30 +18,6 @@ class EqualizerAudioSinkTest {
     private val delegate = mockk<AudioSink>(relaxed = true)
     private val settings = MutableStateFlow(AudioEffectsSettings())
     private val sink = EqualizerAudioSink(delegate, settings)
-
-    @Test
-    fun bluetoothGain_tracksEveryStepWithoutOverwritingFades() {
-        val steps = (0..15).map { bluetoothStepGain(it, 15) }
-        assertThat(steps).isInStrictOrder()
-        assertThat(steps.first()).isEqualTo(0f)
-        assertThat(steps.last()).isEqualTo(1f)
-        var gain = 1f
-        val output = EqualizerAudioSink(delegate, settings) { gain }
-        acceptEveryBuffer()
-        output.setVolume(0.5f)
-        gain = steps[1]
-        output.handleBuffer(pcm16(100, 100), 0, 1)
-        gain = 0f
-        output.play()
-        gain = 1f
-        output.handleBuffer(pcm16(200, 200), 1, 1)
-        verifyOrder {
-            delegate.setVolume(0.5f)
-            delegate.setVolume(0.5f * steps[1])
-            delegate.setVolume(0f)
-            delegate.setVolume(0.5f)
-        }
-    }
 
     @Test
     fun neutralSettings_forwardTheDecoderBufferItself() {

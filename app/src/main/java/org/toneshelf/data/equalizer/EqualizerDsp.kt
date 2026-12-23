@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 
 /**
  * What the software effect chain should do. Units match the UI and stored preferences:
- * band levels in dB (-15..15), strengths 0..1000, loudness gain in millibels (0..1800).
+ * band levels in dB (-15..15), strengths 0..1000, loudness gain in millibels (0..2600).
  */
 data class AudioEffectsSettings(
     val equalizerEnabled: Boolean = false,
@@ -48,7 +48,7 @@ class EqualizerDsp {
     companion object {
         const val BAND_COUNT = 10
         const val MAX_BAND_DB = 15
-        const val MAX_LOUDNESS_MB = 1800
+        const val MAX_LOUDNESS_MB = 2600
         const val MAX_BASS_BOOST_DB = 12.0
         private val BAND_CENTER_HZ =
             doubleArrayOf(31.0, 62.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0)

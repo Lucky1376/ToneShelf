@@ -56,7 +56,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -190,12 +189,6 @@ internal fun shouldEnableAudioOffloadForMode(
         !bluetoothAudioOutputActive
 }
 
-internal fun bluetoothStepGain(step: Int, max: Int): Float {
-    if (max <= 0) return 0f
-    val fraction = step.coerceIn(0, max).toFloat() / max
-    return fraction * fraction
-}
-
 internal fun isBluetoothAudioDeviceType(deviceType: Int): Boolean {
     return deviceType == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
         deviceType == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -315,7 +308,6 @@ class DualPlayerEngine @Inject constructor(
             bluetoothAudioOutputActive
         )
     private var audioEffectsOffloadJob: Job? = null
-    @Volatile private var bluetoothGain = 1f
     private val transitionRunTracker = TransitionRunTracker()
     private var transitionJob: Job? = null
     private var bufferingFallbackJob: Job? = null
@@ -764,21 +756,6 @@ class DualPlayerEngine @Inject constructor(
 
         audioEffectsOffloadJob?.cancel()
         audioEffectsOffloadJob = scope.launch {
-            launch {
-                equalizerManager.bluetoothVolumeFix.distinctUntilChanged().collectLatest { enabled ->
-                    if (!enabled) {
-                        bluetoothGain = 1f
-                        return@collectLatest
-                    }
-                    while (true) {
-                        val preferred = preferredAudioDevice
-                        bluetoothGain = withContext(Dispatchers.IO) {
-                            bluetoothOutputGain(preferred)
-                        }
-                        delay(if (playerA.playWhenReady) 100L else 500L)
-                    }
-                }
-            }
             // Load persisted offload-broken marker off the main thread so construction never stalls.
             val knownBroken = withContext(Dispatchers.IO) { isAudioOffloadKnownBrokenOnThisBuild() }
             if (knownBroken && audioOffloadEnabled) {
@@ -1178,7 +1155,7 @@ class DualPlayerEngine @Inject constructor(
                         .build()
                 }
                 // Effects pass PCM through untouched while off, so DIRECT stays unmodified then.
-                return EqualizerAudioSink(sink, equalizerManager.settings) { bluetoothGain }
+                return EqualizerAudioSink(sink, equalizerManager.settings)
             }
 
             override fun buildVideoRenderers(
@@ -1384,26 +1361,6 @@ class DualPlayerEngine @Inject constructor(
             runCatching { audioManager.unregisterAudioDeviceCallback(callback) }
         }
         bluetoothOffloadDeviceCallback = null
-    }
-
-    @Suppress("DEPRECATION")
-    private fun bluetoothOutputGain(preferred: android.media.AudioDeviceInfo?): Float {
-        return try {
-            val bluetooth = when {
-                preferred != null -> isBluetoothAudioDeviceType(preferred.type)
-                Build.VERSION.SDK_INT >= 33 -> audioManager.getAudioDevicesForAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-                ).any { isBluetoothAudioDeviceType(it.type) }
-                else -> audioManager.isBluetoothA2dpOn
-            }
-            if (!bluetooth) return 1f
-            val step = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            bluetoothStepGain(step, max)
-        } catch (_: RuntimeException) {
-            bluetoothGain
-        }
     }
 
     private fun refreshBluetoothAudioOutputState() {

@@ -76,7 +76,6 @@ class EqualizerManager @Inject constructor(
 
     fun setLoudnessEnhancerEnabled(enabled: Boolean) = _settings.update { it.copy(loudnessEnabled = enabled) }
 
-    val bluetoothVolumeFix = preferences.bluetoothVolumeFix
     fun setLoudnessEnhancerStrength(strength: Int) =
         _settings.update { it.copy(loudnessGainMb = strength.coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)) }
 
