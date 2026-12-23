@@ -825,7 +825,31 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private val loadingServiceQueue = MutableStateFlow(false)
+    internal val serviceQueueLoading = loadingServiceQueue.asStateFlow()
+
+    internal fun shuffleServiceQueue(queueName: String, errorMessage: Int, load: suspend () -> List<Song>) {
+        cancelPendingFullQueuePlayback()
+        val token = fullQueuePlaybackToken
+        loadingServiceQueue.value = true
+        fullQueuePlaybackJob = viewModelScope.launch {
+            try {
+                val songs = withContext(dispatchers.io) { load().distinctBy { it.id } }
+                throwIfFullQueuePlaybackRequestIsStale(token)
+                fullQueuePlaybackJob = null
+                playSongsShuffled(songs, queueName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (token == fullQueuePlaybackToken) sendToast(context.getString(errorMessage))
+            } finally {
+                if (token == fullQueuePlaybackToken) loadingServiceQueue.value = false
+            }
+        }
+    }
+
     private fun cancelPendingFullQueuePlayback() {
+        loadingServiceQueue.value = false
         fullQueuePlaybackToken += 1L
         fullQueuePlaybackJob?.cancel()
         fullQueuePlaybackJob = null
@@ -838,6 +862,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun beginDirectPlaybackRequest(): Long {
+        yandexWaveJob?.cancel()
         directPlaybackToken += 1L
         directPlaybackJob?.cancel()
         directPlaybackJob = null
@@ -2994,7 +3019,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
-        yandexWaveJob?.cancel()
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -3045,7 +3069,7 @@ class PlayerViewModel @Inject constructor(
         songsToPlay: List<Song>, 
         queueName: String = "None", 
         playlistId: String? = null,
-        startAtZero: Boolean = false
+        startAtZero: Boolean = true
     ) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()

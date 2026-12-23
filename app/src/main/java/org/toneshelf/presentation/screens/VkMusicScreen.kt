@@ -54,6 +54,7 @@ internal fun VkMusicScreen(
     val uid by viewModel.vk.uid.collectAsStateWithLifecycle()
     val user = viewModel.user?.takeIf { it == uid } ?: return
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val preparingQueue by player.serviceQueueLoading.collectAsStateWithLifecycle()
     val page = state.page
     val data = state.data
     val detail = page is VkPage.Release || page is VkPage.Artist
@@ -158,7 +159,7 @@ internal fun VkMusicScreen(
         val (albums, singles) = if (page is VkPage.Artist) records.partition { isFullAlbum(it.count.toLong()) }
             else records to emptyList()
         val empty = artists.isEmpty() && releases.isEmpty() && visibleTracks.isEmpty()
-        ServiceResults(page, list, bottom, loading = state.busy && !detail && empty, refreshing = state.busy) {
+        ServiceResults(page, list, bottom, loading = state.busy && !detail && empty, refreshing = state.busy || preparingQueue) {
             if (page is VkPage.Artist) {
                 val profile = data.profile ?: page.artist
                 val albumIndex = 1 + (if (tracks.isEmpty()) 0 else visibleTracks.size + 1) +
@@ -170,7 +171,7 @@ internal fun VkMusicScreen(
                         subtitle = null,
                         canPlay = tracks.isNotEmpty(),
                         onPlay = { player.playSongs(tracks, tracks.first(), title) },
-                        onShuffle = { player.playSongsShuffled(tracks, title) },
+                        onShuffle = { viewModel.shuffle(player, title) },
                         albumsLabel = if (albums.isEmpty()) R.string.service_releases else R.string.yandex_music_albums,
                         onAlbums = if (releases.isEmpty()) null else {
                             { scope.launch { list.animateScrollToItem(albumIndex) } }
@@ -182,7 +183,7 @@ internal fun VkMusicScreen(
                     val actions: @Composable () -> Unit = {
                         if (visibleTracks.isNotEmpty()) ServicePlaybackActions(
                             onPlay = { player.playSongs(tracks, tracks.first(), title) },
-                            onShuffle = { player.playSongsShuffled(tracks, title) },
+                            onShuffle = { viewModel.shuffle(player, title) },
                         )
                     }
                     if (page is VkPage.Release) {

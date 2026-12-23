@@ -136,6 +136,20 @@ class YandexMusicViewModel @Inject constructor(private val music: YandexMusic) :
         return added
     }
 
+    internal fun shuffle(player: PlayerViewModel, title: String) {
+        val snapshot = state.value
+        val page = snapshot.page
+        val artist = snapshot.artist?.artist ?: (page as? YandexPage.ArtistTracks)?.artist
+        player.shuffleServiceQueue(title, R.string.yandex_music_request_failed) {
+            val tracks = when {
+                page == YandexPage.Collection && snapshot.nextPage != null -> music.allLikedTracks()
+                artist != null -> music.allArtistTracks(artist.id)
+                else -> snapshot.tracks
+            }
+            tracks.map(YandexTrack::track)
+        }
+    }
+
     internal fun queueFor(tracks: List<YandexTrack>, chosen: Song, player: PlayerViewModel, title: String) {
         val queue = tracks.map(YandexTrack::track)
         if (queue.none { it.id == chosen.id }) return

@@ -6,11 +6,27 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
+import org.toneshelf.presentation.viewmodel.collectVkTracks
 import org.toneshelf.presentation.viewmodel.searchVkLibrary
 import org.toneshelf.data.model.PlayerInfo
 import org.toneshelf.data.model.supportsTrackLikes
 
 class VkArtistPresentationTest {
+    @Test
+    fun shuffleIncludesUnseenPagesOnceAndStopsAtRepeatedCursor() = runBlocking {
+        val first = VkTrack("a", 1, 1, "First", "Artist", 100)
+        val last = first.copy(key = "b", id = 2, title = "Last")
+        val cursors = mutableListOf<String>()
+        val songs = collectVkTracks(VkSearchPage(listOf(first), "next")) { cursor ->
+            cursors.add(cursor)
+            check(cursors.size <= 2)
+            if (cursor == "next") VkSearchPage(cursor = "last")
+            else VkSearchPage(listOf(first, last), "next")
+        }
+        assertThat(cursors).containsExactly("next", "last").inOrder()
+        assertThat(songs).containsExactly(first, last).inOrder()
+    }
+
     @Test
     fun savedTracksCanHaveAnotherOwnerAndAppearAfterUnmatchedPages() = runBlocking {
         val wanted = VkTrack("foreign", -44, 71, "Аквариум", "Sqwore", 100, album = "Ещё")

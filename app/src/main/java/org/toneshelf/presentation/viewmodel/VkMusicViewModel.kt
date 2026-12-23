@@ -81,6 +81,35 @@ class VkMusicViewModel @Inject constructor(internal val vk: VkMusic) : ViewModel
         if (previous.busy && previous.page is VkPage.Artist) show(previous.page, resume = true)
     }
 
+    internal fun shuffle(player: PlayerViewModel, title: String) {
+        val uid = user ?: return
+        val snapshot = current.value
+        val artistLoad = loading?.takeIf { snapshot.page is VkPage.Artist && snapshot.busy }
+        player.shuffleServiceQueue(title, R.string.vk_error) {
+            val page = snapshot.page
+            suspend fun library(cursor: String?) = vk.browsePages.load("$uid/library/$cursor", vk.refresh.seconds) {
+                vk.library(uid, cursor)
+            }
+            val items = when {
+                artistLoad != null -> {
+                    artistLoad.join()
+                    val ready = current.value
+                    if (artistLoad.isCancelled || ready.page != page) throw CancellationException("Artist changed")
+                    check(ready.error == null)
+                    ready.data.items
+                }
+                page == VkPage.Library -> collectVkTracks(snapshot.data, ::library)
+                page is VkPage.Search && page.own -> collectVkTracks(snapshot.data) {
+                    searchVkLibrary(page.text, it, ::library)
+                }
+                else -> snapshot.data.items
+            }
+            if (vk.uid.value != uid) throw VkSignInRequired()
+            vk.rememberTracks(uid, items)
+            items.map { it.song(uid) }
+        }
+    }
+
     internal fun show(page: VkPage, more: Boolean = false, force: Boolean = false, resume: Boolean = false) {
         val uid = user ?: return
         loading?.cancel()
@@ -140,6 +169,20 @@ class VkMusicViewModel @Inject constructor(internal val vk: VkMusic) : ViewModel
             }
         }
     }
+}
+
+internal suspend fun collectVkTracks(first: VkSearchPage, load: suspend (String) -> VkSearchPage): List<VkTrack> {
+    val tracks = linkedMapOf<String, VkTrack>()
+    val visited = mutableSetOf<String>()
+    var page = first
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        page.items.forEach { tracks.putIfAbsent(it.key, it) }
+        val cursor = page.cursor ?: break
+        if (!visited.add(cursor)) break
+        page = load(cursor)
+    }
+    return tracks.values.toList()
 }
 
 // A saved song may belong to another account. Only the library establishes membership.

@@ -20,6 +20,9 @@ import org.toneshelf.data.preferences.ThemePreferencesRepository
 import org.toneshelf.data.preferences.UserPreferencesRepository
 import org.toneshelf.data.repository.MusicRepository
 import org.toneshelf.data.yandexmusic.YandexMusic
+import org.toneshelf.data.yandexmusic.YandexProfile
+import org.toneshelf.data.yandexmusic.YandexTrack
+import org.toneshelf.data.yandexmusic.YandexTrackPage
 import org.toneshelf.data.vkmusic.VkMusic
 import org.toneshelf.data.vkmusic.VkArtist
 import org.toneshelf.data.vkmusic.VkTrack
@@ -53,6 +56,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -615,6 +619,48 @@ class PlayerViewModelTest {
 
             mockkStatic(android.net.Uri::class)
             every { android.net.Uri.parse(any()) } returns mockk(relaxed = true)
+        }
+
+        @Test
+        fun `shuffle liked songs starts at zero and includes tracks beyond the displayed page`() = runTest {
+            val songs = listOf(song1, song2, song3)
+            val tracks = songs.map { YandexTrack(it, null, emptyList()) }
+            val music = mockk<YandexMusic>()
+            every { music.profile } returns MutableStateFlow<YandexProfile?>(YandexProfile(1L, "Test", true))
+            every { music.likedIds } returns MutableStateFlow<Set<String>?>(null)
+            coEvery { music.restore() } returns Unit
+            coEvery { music.likes(0, false) } returns YandexTrackPage(tracks.take(1), nextPage = 1)
+            coEvery { music.allLikedTracks() } returns tracks + tracks.last()
+            val browser = YandexMusicViewModel(music)
+            stubShuffledPlayback(songs)
+            advanceUntilIdle()
+            assertEquals(1, browser.state.value.tracks.size)
+
+            browser.shuffle(playerViewModel, "Yandex")
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { mockQueueStateHolder.prepareShuffledQueueSuspending(songs, true, null) }
+            assertEquals(1, browser.state.value.tracks.size)
+            assertFalse(playerViewModel.serviceQueueLoading.value)
+        }
+
+        @Test
+        fun `a newer shuffle supersedes an unfinished library load`() = runTest {
+            val songs = listOf(song1, song2, song3)
+            stubShuffledPlayback(songs)
+            playerViewModel.shuffleServiceQueue("VK", R.string.vk_error) {
+                kotlinx.coroutines.delay(1000)
+                listOf(song3)
+            }
+            runCurrent()
+            assertTrue(playerViewModel.serviceQueueLoading.value)
+
+            playerViewModel.shuffleServiceQueue("Yandex", R.string.yandex_music_request_failed) { songs }
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { mockQueueStateHolder.prepareShuffledQueueSuspending(any(), any(), any()) }
+            coVerify { mockQueueStateHolder.prepareShuffledQueueSuspending(songs, true, null) }
+            assertFalse(playerViewModel.serviceQueueLoading.value)
         }
 
         @Test

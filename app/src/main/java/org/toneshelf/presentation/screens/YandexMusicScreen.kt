@@ -71,6 +71,7 @@ internal fun YandexMusicScreen(
     onBackFromDetail: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val preparingQueue by player.serviceQueueLoading.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val page = state.page
@@ -214,13 +215,14 @@ internal fun YandexMusicScreen(
         val empty = state.tracks.isEmpty() && state.releases.isEmpty() && state.artist == null &&
             (page !is YandexPage.ArtistReleases || page.appearances.isEmpty())
         ServiceResults(page, listState, listBottomPadding, loading = state.busy && empty && detail == null,
-            refreshing = state.busy, returning = returning) {
+            refreshing = state.busy || preparingQueue, returning = returning) {
             if (page == YandexPage.Playlists) item {
                 YandexPlaylistButton(R.string.yandex_music_new_playlist) { createPlaylist = true }
             }
 
             val artist = state.artist
             val tracks = state.tracks
+            val shuffle = { viewModel.shuffle(player, queueName) }
             val visible = if (artist != null) tracks.take(state.artistLimit) else tracks
             if (artist != null) {
                 item("artist") {
@@ -232,10 +234,7 @@ internal fun YandexMusicScreen(
                         },
                         canPlay = tracks.isNotEmpty() && plusAvailable,
                         onPlay = { viewModel.queueFor(tracks, tracks.first().track, player, queueName) },
-                        onShuffle = {
-                            val shuffled = tracks.shuffled()
-                            viewModel.queueFor(shuffled, shuffled.first().track, player, queueName)
-                        },
+                        onShuffle = shuffle,
                         onAlbums = if (artist.releases.isEmpty() && artist.latest.isEmpty() && artist.appearances.isEmpty()) null else {
                             { openPage(YandexPage.ArtistReleases(artist.artist, artist.appearances)) }
                         },
@@ -249,10 +248,7 @@ internal fun YandexMusicScreen(
                         if (tracks.isNotEmpty()) {
                             ServicePlaybackActions(
                                 onPlay = { viewModel.queueFor(tracks, tracks.first().track, player, queueName) },
-                                onShuffle = if (page == YandexPage.Wave) null else ({
-                                    val shuffled = tracks.shuffled()
-                                    viewModel.queueFor(shuffled, shuffled.first().track, player, queueName)
-                                }),
+                                onShuffle = if (page == YandexPage.Wave) null else shuffle,
                                 enabled = plusAvailable,
                             )
                             if (!plusAvailable) Text(stringResource(R.string.yandex_music_plus_required))
