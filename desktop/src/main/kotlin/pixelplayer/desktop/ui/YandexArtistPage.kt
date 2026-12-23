@@ -1,19 +1,13 @@
 package pixelplayer.desktop.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,11 +17,11 @@ import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.online.YandexArtist
+import pixelplayer.desktop.online.YandexTrack
 import pixelplayer.desktop.online.YandexArtistLink
 import pixelplayer.desktop.online.YandexEdition
 import pixelplayer.desktop.online.YandexMusicException
 import pixelplayer.desktop.online.YandexRelease
-import pixelplayer.desktop.online.YandexTrack
 
 internal enum class ArtistSection(val label: String) {
     OVERVIEW("Обзор"), TRACKS("Треки"), RELEASES("Дискография"), SIMILAR("Похожие артисты"), ABOUT("Об исполнителе"),
@@ -40,7 +34,8 @@ internal class YandexArtistMemory {
     val releases = mutableStateOf<List<YandexRelease>>(emptyList())
     val nextTrackPage = mutableStateOf<Int?>(0)
     val nextReleasePage = mutableStateOf<Int?>(0)
-    val listState = LazyListState()
+    val gridState = LazyGridState()
+    val disc = mutableIntStateOf(-1)
 }
 
 @Composable
@@ -123,15 +118,34 @@ internal fun YandexArtistPage(
     }
 
     val details = artist
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
-            Text(tr("Яндекс Музыка"), style = MaterialTheme.typography.titleMedium)
+    val current = details?.artist ?: entry
+    val cover = rememberYandexCover(current.copy(cover = current.cover ?: entry.cover), model, ArtworkSize.CARD)
+    val motion = LocalPixelMotion.current
+    val sections = ArtistSection.entries.filter { option ->
+        when (option) {
+            ArtistSection.SIMILAR -> !details?.similar.isNullOrEmpty()
+            ArtistSection.ABOUT -> details != null && (details.description != null || details.links.isNotEmpty())
+            else -> true
         }
-
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = memory.listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("hero") {
-                YandexArtistHeader(details?.artist ?: entry, details, model) {
+    }
+    val groups = remember(details, releases) {
+        artistGroups(releases + details?.latest.orEmpty() + details?.releases.orEmpty(), details?.appearances.orEmpty())
+    }
+    val selected = memory.disc.value.takeIf { it in groups.indices } ?: groups.indexOfFirst { it.isNotEmpty() }.coerceAtLeast(0)
+    val visible = when (section) {
+        ArtistSection.OVERVIEW -> details?.popular?.take(10).orEmpty()
+        ArtistSection.TRACKS -> tracks
+        else -> emptyList()
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ServiceBack(MusicBrand.YANDEX, tr("Артист"), back)
+        LazyVerticalGrid(GridCells.Adaptive(158.dp),
+            Modifier.weight(1f).fillMaxWidth().then(searchArrival(section, motion)), state = memory.gridState,
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            item("hero", span = { GridItemSpan(maxLineSpan) }) {
+                ServiceHero(MusicBrand.YANDEX, current.title, details?.listeners?.let {
+                    tr("Слушателей за месяц: {0}", java.text.NumberFormat.getIntegerInstance(pixelplayer.desktop.i18n.currentLocale).format(it))
+                } ?: tr("Артист"), cover, artist = true) {
                     key(entry.id, playbackSelection) {
                         YandexPlaybackActions(model, canPlay) {
                             if (nextTrackPage == null) tracks else account.allArtistTracks(entry.id)
@@ -139,162 +153,125 @@ internal fun YandexArtistPage(
                     }
                 }
             }
-            if (busy) item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (busy) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             error?.let { problem ->
-                item("profile-error") {
-                    Text(problem, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { request++ }) { Text(tr("Повторить")) }
+                item(span = { GridItemSpan(maxLineSpan) }) { ServiceNotice(problem) { request++ } }
+            }
+            item("sections", span = { GridItemSpan(maxLineSpan) }) {
+                ConnectedChoices(sections.map { Choice(tr(it.label)) }, sections.indexOf(section)) { section = sections[it] }
+            }
+            if (section == ArtistSection.OVERVIEW && visible.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                ServiceHeading(tr("Популярные треки"))
+            }
+            items(visible.size, key = { "track-" + visible[it].track.path }, span = { GridItemSpan(maxLineSpan) }) { index ->
+                val item = visible[index]
+                val isCurrent = state.current?.path == item.track.path
+                val context = if (section == ArtistSection.OVERVIEW) details?.popular.orEmpty() else visible
+                Box(if (motion) Modifier.animateItem() else Modifier) {
+                    YandexTrackRow(item, model, index + 1, isCurrent, state.audio.playing, canPlay, !likeBusy,
+                        model.isYandexLiked(item.track.path, likedIds), open,
+                        play = {
+                            playbackSelection++
+                            if (isCurrent) model.togglePlayback() else model.playYandexTrack(item, context)
+                        },
+                        like = { scope.launch { model.toggleYandexFavorite(item.track) } },
+                    )
                 }
             }
-            item("sections") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ArtistSection.entries.filter { option ->
-                        when (option) {
-                            ArtistSection.SIMILAR -> !details?.similar.isNullOrEmpty()
-                            ArtistSection.ABOUT -> details != null &&
-                                (details.description != null || details.links.isNotEmpty())
-                            else -> true
-                        }
-                    }.forEach { option ->
-                        Pill(tr(option.label), section == option, compact = true) { section = option }
+            if (section == ArtistSection.OVERVIEW && visible.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                ServiceMore { section = ArtistSection.TRACKS }
+            }
+            if (section == ArtistSection.RELEASES || section == ArtistSection.OVERVIEW && groups.any { it.isNotEmpty() }) {
+                item("editions", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (section == ArtistSection.OVERVIEW) ServiceHeading(tr("Дискография"))
+                        val labels = listOf("Альбомы", "Релизы", "Участие")
+                        ConnectedChoices(groups.mapIndexed { i, group -> Choice(tr(labels[i]), count = group.size) },
+                            selected) { memory.disc.value = it }
                     }
                 }
-            }
-            val visibleTracks = when (section) {
-                ArtistSection.OVERVIEW -> details?.popular?.take(6).orEmpty()
-                ArtistSection.TRACKS -> tracks
-                else -> emptyList()
+                val entries = groups[selected]
+                if (entries.isEmpty() && !busy && !loadingPage && pageError == null && error == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { ServiceNotice(tr("Ничего не найдено")) }
+                }
+                catalogTiles("release", entries, model, motion, open)
+                if (section == ArtistSection.OVERVIEW && nextReleasePage != null) item(span = { GridItemSpan(maxLineSpan) }) {
+                    ServiceMore { section = ArtistSection.RELEASES }
+                }
             }
             when (section) {
                 ArtistSection.OVERVIEW -> {
-                    releaseShelf("latest", "Свежие релизы", details?.latest.orEmpty(), model, open)
-                    if (visibleTracks.isNotEmpty()) item("popular-title") { ArtistHeading(tr("Популярные треки")) }
-                }
-                ArtistSection.RELEASES -> {
-                    val catalog = releases.ifEmpty { details?.releases.orEmpty() }
-                    for (edition in YandexEdition.entries) {
-                        val group = catalog.filter { it.edition == edition }
-                        if (group.isEmpty()) continue
-                        item("edition-$edition") { ArtistHeading(tr(edition.label)) }
-                        items(group, key = { "release-" + it.id }) { release ->
-                            YandexCatalogRow(release, model) { open(release) }
-                        }
+                    if (!details?.playlists.isNullOrEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { ServiceHeading(tr("Плейлисты")) }
+                        catalogTiles("playlist", details.playlists, model, motion, open)
                     }
-                    releaseShelf("appearances", "На других релизах", details?.appearances.orEmpty(), model, open)
+                    linkRows("videos", "Видео", details?.videos.orEmpty())
                 }
-                ArtistSection.SIMILAR -> {
-                    items(details?.similar.orEmpty(), key = { "similar-" + it.id }) { similar ->
-                        YandexCatalogRow(similar, model) { open(similar) }
-                    }
-                }
+                ArtistSection.SIMILAR -> catalogTiles("similar", details?.similar.orEmpty(), model, motion, open)
                 ArtistSection.ABOUT -> {
                     details?.description?.let { description ->
-                        item("description") {
-                            Text(description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = LargeCorner) {
+                                Text(description, Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
+                            }
                         }
                     }
                     linkRows("links", "Ссылки", details?.links.orEmpty())
                 }
-                ArtistSection.TRACKS -> Unit
-            }
-            items(visibleTracks, key = { "track-" + it.track.path }) { item ->
-                val isCurrent = state.current?.path == item.track.path
-                val context = if (section == ArtistSection.OVERVIEW) details?.popular.orEmpty() else visibleTracks
-                YandexTrackRow(item, model, isCurrent, canPlay, !likeBusy, model.isYandexLiked(item.track.path, likedIds),
-                    play = {
-                        playbackSelection++
-                        if (isCurrent) model.togglePlayback() else model.playYandexTrack(item, context)
-                    },
-                    queue = { model.enqueueYandexTrack(item) },
-                    like = { scope.launch { model.toggleYandexFavorite(item.track) } },
-                )
-            }
-            if (section == ArtistSection.OVERVIEW) {
-                releaseShelf("albums", "Дискография", details?.releases.orEmpty(), model, open)
-                if (!details?.releases.isNullOrEmpty()) item("full-discography") {
-                    FilledTonalButton(onClick = { section = ArtistSection.RELEASES }) { Text(tr("Вся дискография")) }
+                ArtistSection.TRACKS -> if (tracks.isEmpty() && !loadingPage && pageError == null && nextTrackPage == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { ServiceNotice(tr("Ничего не найдено")) }
                 }
-                releaseShelf("playlists", "Плейлисты", details?.playlists.orEmpty(), model, open)
-                releaseShelf("similar", "Похожие артисты", details?.similar.orEmpty(), model, open)
-                linkRows("videos", "Видео", details?.videos.orEmpty())
+                else -> Unit
             }
-            if (loadingPage) item("page-progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            pageError?.let { problem -> item("page-error") { Text(problem, color = MaterialTheme.colorScheme.error) } }
+            if (loadingPage) item(span = { GridItemSpan(maxLineSpan) }) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             val hasMore = (section == ArtistSection.TRACKS && nextTrackPage != null) ||
-                (section == ArtistSection.RELEASES && nextReleasePage != null)
-            if (hasMore && !loadingPage) item("more") {
-                val selected = section
-                TextButton(onClick = { scope.launch { loadPage(selected) } }) {
-                    Text(tr(if (pageError == null) "Показать ещё" else "Повторить"))
-                }
+                (section == ArtistSection.RELEASES && selected != 2 && nextReleasePage != null)
+            if (hasMore && !loadingPage) item(span = { GridItemSpan(maxLineSpan) }) {
+                val load: () -> Unit = { scope.launch { loadPage(section) } }
+                val problem = pageError
+                if (problem == null) ServiceMore(onClick = load) else ServiceNotice(problem, retry = load)
             }
         }
     }
 }
 
-@Composable
-private fun YandexArtistHeader(
-    entry: YandexRelease,
-    details: YandexArtist?,
-    model: PlayerModel,
-    playback: @Composable () -> Unit,
+internal fun artistGroups(releases: List<YandexRelease>, appearances: List<YandexRelease>): List<List<YandexRelease>> {
+    val guests = appearances.distinctBy { it.id }
+    val exclude = guests.mapTo(mutableSetOf()) { it.id }
+    val (short, albums) = releases.distinctBy { it.id }.filterNot { it.id in exclude }.partition {
+        it.trackCount?.let { count -> count in 1L..2L } ?: (it.edition == YandexEdition.SINGLE)
+    }
+    return listOf(albums, short, guests).take(if (guests.isEmpty()) 2 else 3)
+}
+
+private fun LazyGridScope.catalogTiles(
+    key: String, releases: List<YandexRelease>, model: PlayerModel, motion: Boolean, open: (YandexRelease) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surfaceContainer, shape = LargeCorner, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            YandexCatalogArtwork(entry, model, Modifier.size(112.dp), roundArtist = false, size = ArtworkSize.CARD)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-                details?.listeners?.let {
-                    Text(tr("Слушателей за месяц: {0}", it), style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant)
-                }
-                playback()
-            }
+    items(releases, key = { key + it.id + "-" + it.owner }) { release ->
+        Box(if (motion) Modifier.animateItem() else Modifier) {
+            YandexTile(release, model, artistPage = true) { open(release) }
         }
     }
 }
 
-private fun LazyListScope.releaseShelf(
-    key: String, title: String, releases: List<YandexRelease>, model: PlayerModel,
-    open: (YandexRelease) -> Unit,
-) {
-    if (releases.isEmpty()) return
-    item("$key-heading") { ArtistHeading(tr(title)) }
-    item("$key-cards") {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            releases.take(12).forEach { release ->
-                Column(Modifier.width(134.dp).clip(SoftCorner).background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .clickable { open(release) }.padding(9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    YandexCatalogArtwork(release, model, Modifier.fillMaxWidth().aspectRatio(1f), size = ArtworkSize.CARD)
-                    Text(release.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleSmall)
-                    release.year?.let {
-                        Text(it.toString(), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun LazyListScope.linkRows(key: String, title: String, links: List<YandexArtistLink>) {
+private fun LazyGridScope.linkRows(key: String, title: String, links: List<YandexArtistLink>) {
     if (links.isEmpty()) return
-    item("$key-heading") { ArtistHeading(tr(title)) }
-    items(links, key = { key + it.url }) { link ->
+    item("$key-heading", span = { GridItemSpan(maxLineSpan) }) { ServiceHeading(tr(title)) }
+    items(links, key = { key + it.url }, span = { GridItemSpan(minOf(2, maxLineSpan)) }) { link ->
         val browser = LocalUriHandler.current
-        OutlinedButton(onClick = { runCatching { browser.openUri(link.url) } }) {
-            Text(link.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(7.dp))
-            PixelIcon(Glyph.Forward, null, Modifier.size(17.dp))
+        val host = remember(link.url) { java.net.URI.create(link.url).host.removePrefix("www.") }
+        Surface(onClick = { runCatching { browser.openUri(link.url) } }, color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = LargeCorner) {
+            Row(Modifier.padding(13.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    PixelIcon(Glyph.Forward, null, Modifier.padding(10.dp).size(20.dp).rotate(-45f))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(link.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun ArtistHeading(title: String) {
-    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
 }

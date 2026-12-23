@@ -112,7 +112,10 @@ internal class YandexMusic(
     private val secret: CredentialStore = credentialStore(appDirectory.resolve("yandex-music-token.dat")),
     private val request: (URI, String?, String?) -> String = yandexHttp(),
 ) {
-    private class Session(val token: String, val profile: YandexProfile)
+    private class Session(val token: String, val profile: YandexProfile) {
+        val likes = CatalogCache<Int, YandexTrackPage>()
+        val playlists = CatalogCache<Unit, List<YandexPlaylist>>()
+    }
 
     @Volatile private var session: Session? = null
     private val mutableProfile = MutableStateFlow<YandexProfile?>(null)
@@ -260,11 +263,32 @@ internal class YandexMusic(
         return YandexTrackPage(items.mapNotNull(::parseTrack), nextYandexPage(result, page, items.size, 50))
     }
 
-    suspend fun createPlaylist(title: String) = runInterruptible(Dispatchers.IO) {
-        val connected = authenticated()
-        fetch("/users/" + connected.profile.uid + "/playlists/create", connected.token,
-            "title=" + encode(title.trim()) + "&visibility=private")
-        Unit
+    suspend fun createPlaylist(title: String) {
+        val user = authenticated()
+        runInterruptible(Dispatchers.IO) {
+            fetch("/users/" + user.profile.uid + "/playlists/create", user.token,
+                "title=" + encode(title.trim()) + "&visibility=private")
+        }
+        user.playlists.clear()
+    }
+
+    suspend fun addToPlaylist(kind: Long, item: YandexTrack): Boolean {
+        val user = authenticated()
+        return insertTrack(kind, item, user).also { user.playlists.clear() }
+    }
+
+    private suspend fun insertTrack(kind: Long, item: YandexTrack, connected: Session): Boolean = runInterruptible(Dispatchers.IO) {
+        val path = "/users/" + connected.profile.uid + "/playlists/$kind"
+        val id = yandexTrackId(item.track.path)?.substringBefore(':')?.toLongOrNull()
+            ?: throw YandexMusicException(YandexFailure.REQUEST)
+        val current = fetch(path, connected.token)
+        val form = playlistInsertForm(current, kind, id, item.album?.id ?: 0L) ?: return@runInterruptible false
+        if (session !== connected) throw YandexMusicException(YandexFailure.TOKEN)
+        val changed = fetch("$path/change", connected.token, form)
+        if (!changed.containsTrack(id) && !fetch(path, connected.token).containsTrack(id)) {
+            throw YandexMusicException(YandexFailure.REQUEST)
+        }
+        true
     }
 
     suspend fun refreshLikedIds() = likesLock.withLock {
@@ -272,7 +296,12 @@ internal class YandexMusic(
         Unit
     }
 
-    suspend fun toggleLiked(track: Track): Boolean = likesLock.withLock {
+    suspend fun toggleLiked(track: Track): Boolean {
+        val user = authenticated()
+        return updateLiked(track).also { user.likes.clear() }
+    }
+
+    private suspend fun updateLiked(track: Track): Boolean = likesLock.withLock {
         runInterruptible(Dispatchers.IO) {
             val id = yandexTrackId(track.path) ?: throw YandexMusicException(YandexFailure.REQUEST)
             val connected = authenticated()
@@ -288,6 +317,12 @@ internal class YandexMusic(
             liked
         }
     }
+
+    suspend fun libraryLikes(page: Int = 0, seconds: Int): YandexTrackPage =
+        authenticated().likes.load(page, seconds) { likes(page) }
+
+    suspend fun libraryPlaylists(seconds: Int): List<YandexPlaylist> =
+        authenticated().playlists.load(Unit, seconds) { playlists() }
 
     suspend fun likes(page: Int = 0): YandexTrackPage = likesLock.withLock {
         runInterruptible(Dispatchers.IO) {
@@ -479,6 +514,20 @@ private fun YandexTrack.searchMatchPriority(query: String): Int {
             artists.any { it.title.contains(query, ignoreCase = true) } -> 3
         else -> 4
     }
+}
+
+private fun JsonElement.containsTrack(id: Long) = field("tracks").array().any {
+    (it.field("id") ?: it.field("track").field("id")).str()?.substringBefore(':')?.toLongOrNull() == id
+}
+
+internal fun playlistInsertForm(playlist: JsonElement, kind: Long, track: Long, album: Long): String? {
+    if (playlist.containsTrack(track)) return null
+    val revision = playlist.field("revision").number()
+    val count = playlist.field("trackCount").number() ?: playlist.field("tracks").array().size.toLong()
+    if (revision == null || revision < 0 || count < 0 || kind <= 0 || track <= 0 || album <= 0 ||
+        playlist.field("kind").number() != kind) throw YandexMusicException(YandexFailure.REQUEST)
+    val diff = """[{"op":"insert","at":$count,"tracks":[{"id":$track,"album_id":$album}]}]"""
+    return "kind=$kind&revision=$revision&diff=" + encode(diff)
 }
 
 private fun parseTrack(item: JsonElement?): YandexTrack? {

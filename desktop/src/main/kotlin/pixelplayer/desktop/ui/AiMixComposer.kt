@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -340,8 +341,11 @@ private fun MixRequestPage(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable(enabled = !working, onClick = onRefine)
-                .padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+            val refine = remember { MutableInteractionSource() }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(colors.surfaceContainerHigh)
+                .tonalStateLayer(refine)
+                .clickable(enabled = !working, interactionSource = refine, indication = null, role = Role.Button, onClick = onRefine)
+                .padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(remember { MixPolygonShape(MaterialShapes.Cookie4Sided) })
                     .background(colors.tertiaryContainer), contentAlignment = Alignment.Center) {

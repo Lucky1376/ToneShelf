@@ -471,6 +471,7 @@ ToneShelf пока не записывает теги в файлы {0}.	ToneShe
 Источник фотографий	Photo source	照片来源
 Открыть источник фото	Open photo source	打开照片来源
 Вращать диск в тексте	Spin the disc in lyrics	在歌词中旋转唱片
+Вращает круглую обложку во время воспроизведения.	Spins the circular cover during playback.	播放时旋转圆形封面。
 Найти синхронизированный текст	Find synced lyrics	搜索同步歌词
 Сторона плеера	Player side	播放器位置
 Строки дальше от текущей размываются сильнее.	Lines farther from the current line are blurred more.	离当前行越远，歌词越模糊。
@@ -1081,3 +1082,29 @@ VK вернул другую медиатеку. Повтори вход в ну
 Рекомендации	Recommendations	推荐
 Загружаем рекомендации VK…	Loading VK recommendations…	正在加载 VK 推荐…
 В VK пока нет подборки «Для вас».	VK has no For You playlist yet.	VK 暂无为你推荐的歌单。
+VK Музыка	VK Music	VK 音乐
+В моей музыке	In my music	我的音乐中
+Введите хотя бы два символа	Type at least two characters	请至少输入两个字符
+Всегда	Always	始终
+Для вас	For you	为你推荐
+Добавить в плейлист	Add to playlist	添加到歌单
+Добавить трек	Add track	添加歌曲
+Здесь появятся ваши плейлисты	Your playlists will appear here	你的歌单会显示在这里
+Моя музыка	My music	我的音乐
+Не подключено	Not connected	未连接
+Обновить медиатеку	Refresh library	刷新音乐库
+Обновление медиатеки	Library refresh	音乐库刷新
+Отключить {0}?	Disconnect {0}?	断开与 {0} 的连接？
+Плейлист	Playlist	歌单
+Плейлист будет виден только вам.	Only you can see this playlist.	仅你可见此歌单。
+Подключено	Connected	已连接
+Поиск в VK Музыке	Search VK Music	在 VK 音乐中搜索
+Слушать	Play	播放
+Сначала создайте плейлист	Create a playlist first	请先创建歌单
+Трек добавлен	Track added	已添加歌曲
+Трек уже в плейлисте	Already in this playlist	歌曲已在歌单中
+Удалить Chromium?	Remove Chromium?	删除 Chromium？
+Участие	Featured on	参与作品
+Чтобы слушать музыку в ToneShelf, потребуется снова войти в аккаунт.	Sign in again to listen in ToneShelf.	需要重新登录才能在 ToneShelf 中听歌。
+Яндекс Плюс	Yandex Plus	Yandex Plus
+Загрузки из VK Музыки	VK Music downloads	VK 音乐下载

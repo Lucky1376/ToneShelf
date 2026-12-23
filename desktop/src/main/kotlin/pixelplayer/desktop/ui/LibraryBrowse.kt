@@ -1,5 +1,15 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import pixelplayer.desktop.i18n.tr
 
 import androidx.compose.foundation.Canvas
@@ -110,17 +120,26 @@ internal fun BrowseTile(
     image: @Composable (Modifier) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        modifier.clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainer)
-            .clickable(role = Role.Button, onClickLabel = title, onClick = open)
-            .padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        image(Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(title, Modifier.padding(start = 4.dp, top = 2.dp), style = MaterialTheme.typography.titleSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, Modifier.padding(start = 4.dp, bottom = 2.dp), style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val motion = LocalPixelMotion.current
+    val color by animateColorAsState(if (hovered || focused) colors.secondaryContainer else colors.surfaceContainer,
+        spatialMotion(motion), label = "Cover background")
+    val inset by animateDpAsState(if (hovered || focused) 4.dp else 8.dp, spatialMotion(motion), label = "Cover inset")
+    val shape = RoundedCornerShape(24.dp)
+    Column(modifier.fillMaxWidth().pressMotion(interaction, .97f).clip(shape).background(color)
+        .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
+            onClickLabel = title, onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(inset)) {
+            image(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp - inset)))
+        }
+        Column(Modifier.padding(start = 13.dp, end = 13.dp, bottom = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, if (motion && (hovered || focused)) Modifier.basicMarquee() else Modifier, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
     }
 }
 

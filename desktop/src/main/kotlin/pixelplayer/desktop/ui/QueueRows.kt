@@ -225,7 +225,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                     horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 ) {
                     Row(
-                        Modifier.weight(1f).fillMaxHeight().pointerHoverIcon(PointerIcon.Hand)
+                        Modifier.weight(1f).fillMaxHeight().pressMotion(playInteraction, .975f).pointerHoverIcon(PointerIcon.Hand)
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = null,

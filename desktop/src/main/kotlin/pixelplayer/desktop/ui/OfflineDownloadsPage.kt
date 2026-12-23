@@ -75,7 +75,7 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Surface(
-                onClick = openManager, modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().interactiveCard(LargeCorner, tr("Управление загрузками"), openManager),
                 shape = LargeCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
             ) {
                 Row(
@@ -303,29 +303,14 @@ internal fun OfflineDownloadsPage(
                 TextButton(onClick = { clearAll = true }) { Text(tr("Очистить загрузки сервера"), color = colors.error) }
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            DownloadView.entries.forEachIndexed { index, option ->
-                SegmentedButton(selected = view == option, onClick = {
-                    if (view != option) {
-                        view = option
-                        list.requestScrollToItem(0)
-                    }
-                },
-                    shape = SegmentedButtonDefaults.itemShape(index, DownloadView.entries.size),
-                    icon = { PixelIcon(option.icon, null, Modifier.size(16.dp)) },
-                ) { Text(option.title, maxLines = 1) }
-            }
+        ConnectedChoices(DownloadView.entries.map { Choice(it.title, it.icon) }, view.ordinal) {
+            view = DownloadView.entries[it]
+            list.requestScrollToItem(0)
         }
         if (view != DownloadView.Queue) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query, onValueChange = updateQuery, singleLine = true,
-                    placeholder = { Text(tr("Поиск по скачанному"), maxLines = 1) },
-                    leadingIcon = { PixelIcon(Glyph.Search, null) },
-                    trailingIcon = if (query.isBlank()) null else ({ ToolIcon(Glyph.Close, tr("Очистить поиск")) { updateQuery("") } }),
-                    modifier = Modifier.weight(1f), shape = CircleShape,
-                )
+                MusicSearchField(query, updateQuery, tr("Поиск по скачанному"), Modifier.weight(1f))
                 if (view == DownloadView.Tracks) Box {
                     FilledTonalButton(onClick = { sortMenu = true }) { Text(sort.title, maxLines = 1) }
                     PlayerMenu(sortMenu, { sortMenu = false }) {
@@ -346,7 +331,7 @@ internal fun OfflineDownloadsPage(
                 Text(tr("Повторить неудавшиеся"))
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().then(searchArrival(view, LocalPixelMotion.current)), state = list,
             verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (view == DownloadView.Queue) items(serviceTransfers, key = { "service:${it.service}" }) { entry ->
                 Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
@@ -395,7 +380,7 @@ internal fun OfflineDownloadsPage(
             }
             if (view == DownloadView.Playlists) items(playlists, key = { "playlist:${it.id}" }) { playlist ->
                 Surface(
-                    Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = { openPlaylist(playlist.id) }),
+                    Modifier.fillMaxWidth().interactiveCard(SoftCorner, playlist.name) { openPlaylist(playlist.id) },
                     shape = SoftCorner, color = colors.surfaceContainerLow,
                 ) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -410,10 +395,10 @@ internal fun OfflineDownloadsPage(
             if (view == DownloadView.Tracks) items(files, key = { it.file.track.path }) { row ->
                 val file = row.file
                 val track = file.track
-                Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
+                Surface(Modifier.trackOutline(state.current?.path == track.path, SoftCorner), shape = SoftCorner, color = colors.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, tracks) },
+                        Row(Modifier.weight(1f).interactiveCard(SoftCorner, track.displayTitle()) { model.play(track, tracks) },
                             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(rememberArtwork(model, track), Modifier.size(36.dp), track = track)
                             Column(Modifier.weight(1f)) {

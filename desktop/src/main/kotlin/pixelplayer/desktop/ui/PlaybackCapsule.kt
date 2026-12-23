@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
 import pixelplayer.desktop.online.isJioSaavnStream
 
 import androidx.compose.animation.AnimatedContent
@@ -133,7 +134,8 @@ internal fun PlaybackCapsule(
                 }
             }
             val canEdit = remember(track?.path, state.serverTracks) {
-                track != null && !isJioSaavnStream(track.path) && state.serverTracks.none { it.path == track.path }
+                track != null && !isJioSaavnStream(track.path) && !model.isVkTrack(track.path) &&
+                    !pixelplayer.desktop.online.isYandexTrack(track.path) && state.serverTracks.none { it.path == track.path }
             }
             if (track != null && canEdit) {
                 ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(36.dp), tint = tint) { editTrack(track) }
@@ -150,8 +152,11 @@ internal fun PlaybackCapsule(
 @Composable
 private fun CapsuleToggle(glyph: Glyph, label: String, selected: Boolean, enabled: Boolean = true, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.clip(CircleShape).then(if (selected) Modifier.background(colors.primary) else Modifier)) {
+    val motion = LocalPixelMotion.current
+    val fill by animateColorAsState(colors.primary.copy(alpha = if (selected) 1f else 0f), spatialMotion(motion), label = "Panel")
+    val tint by animateColorAsState(if (selected) colors.onPrimary else LocalContentColor.current, spatialMotion(motion), label = "Panel icon")
+    Box(Modifier.clip(CircleShape).background(fill)) {
         ToolIcon(glyph, label, Modifier.size(36.dp),
-            tint = if (selected) colors.onPrimary else LocalContentColor.current, enabled = enabled, onClick = action)
+            tint = tint, enabled = enabled, onClick = action)
     }
 }

@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.currentLocale
 
@@ -60,11 +61,10 @@ internal fun ListeningInsightsPage(
     ) {
         item("stats-title") {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(tr("Статистика"), style = MaterialTheme.typography.displaySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((days, label) in listOf(1 to tr("Сегодня"), 7 to tr("Неделя"), 30 to tr("Месяц"), 90 to tr("90 дней"), 0 to tr("Всё время"))) {
-                        Pill(label, period == days, compact = true) { model.reloadStats(days) }
-                    }
+                ScreenTitle(tr("Статистика"), Glyph.Stats)
+                val periods = listOf(1 to tr("Сегодня"), 7 to tr("Неделя"), 30 to tr("Месяц"), 90 to tr("90 дней"), 0 to tr("Всё время"))
+                ConnectedChoices(periods.map { Choice(it.second) }, periods.indexOfFirst { it.first == period }) {
+                    model.reloadStats(periods[it].first)
                 }
             }
         }
@@ -90,11 +90,8 @@ internal fun ListeningInsightsPage(
             item("stats-top") {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text(tr("Чаще всего"), style = MaterialTheme.typography.headlineSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(tr("Треки"), tr("Исполнители"), tr("Альбомы")).forEachIndexed { index, title ->
-                            Pill(title, category == index, compact = true) { category = index }
-                        }
-                    }
+                    ConnectedChoices(listOf(Choice(tr("Треки"), Glyph.Music), Choice(tr("Исполнители"), Glyph.Headphones),
+                        Choice(tr("Альбомы"), Glyph.Library)), category) { category = it }
                 }
             }
             when (category) {
@@ -102,7 +99,7 @@ internal fun ListeningInsightsPage(
                     itemsIndexed(state.stats.take(visibleTracks), key = { _, entry -> entry.path }) { index, entry ->
                         val track = entry.track
                         InsightRow(index, track.displayTitle(), track.displayArtist(), entry.listenedMs,
-                            rememberArtwork(model, track), track) {
+                            rememberArtwork(model, track), track, current = track.path == state.current?.path) {
                             model.play(track, state.stats.map(TrackStats::track))
                         }
                     }
@@ -211,6 +208,8 @@ private fun ListeningChart(period: Int, entries: List<ListeningDay>) {
             }
         }
     }
+    if (units.isEmpty()) return
+    val motion = LocalPixelMotion.current
     var selected by remember(period) { mutableIntStateOf(-1) }
     val effective = selected.takeIf { it in units.indices } ?: (units.indices.maxByOrNull { units[it].second } ?: 0)
     val maximum = units.maxOf { it.second }.coerceAtLeast(1)
@@ -219,14 +218,15 @@ private fun ListeningChart(period: Int, entries: List<ListeningDay>) {
         horizontalArrangement = Arrangement.spacedBy(if (period > 12) 3.dp else 8.dp)) {
         units.forEachIndexed { index, (span, time) ->
             val label = span.first().format(chartDate) + if (span.size > 1) " – " + span.last().format(chartDate) else ""
-            val fraction by animateFloatAsState((time.toFloat() / maximum).coerceIn(0f, 1f), label = "Listening bar")
+            val fraction by animateFloatAsState((time.toFloat() / maximum).coerceIn(0f, 1f), spatialMotion(motion), label = "Listening bar")
+            val fill by animateColorAsState(if (index == effective) colors.primary else colors.primary.copy(alpha = .61f),
+                spatialMotion(motion), label = "Selected period")
             Box(
                 Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = label) { selected = index },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(fraction).clip(CircleShape)
-                    .background(if (index == effective) colors.primary else colors.primary.copy(alpha = .61f)))
+                Box(Modifier.fillMaxWidth().fillMaxHeight(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(fill))
             }
         }
     }
@@ -239,11 +239,12 @@ private fun ListeningChart(period: Int, entries: List<ListeningDay>) {
 @Composable
 private fun InsightRow(
     index: Int, title: String, subtitle: String, time: Long, artwork: CoverData?, track: Track?,
-    portrait: Boolean = false, onClick: () -> Unit,
+    portrait: Boolean = false, current: Boolean? = null, onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = SoftCorner,
+        modifier = Modifier.fillMaxWidth().then(if (current != null) Modifier.trackOutline(current, SoftCorner) else Modifier)
+            .interactiveCard(SoftCorner, title, onClick), shape = SoftCorner,
         color = if (index == 0) colors.primaryContainer else colors.surfaceContainerLow,
         contentColor = if (index == 0) colors.onPrimaryContainer else colors.onSurface,
     ) {

@@ -69,6 +69,7 @@ internal data class VkPlaylist(
     val edition: String = "",
     val officialAlbum: Boolean = false,
     val artists: List<VkArtist> = emptyList(),
+    val year: Long? = null,
 )
 
 internal data class VkLibraryPage(val items: List<VkTrack>, val cursor: String?)
@@ -96,23 +97,23 @@ internal class VkApiException(val code: Int, message: String) : IOException(mess
  * with track URLs fetched through reload_audio and decoded by [VkUrlUnmask].
  */
 internal class VkAudioClient(private val account: VkMusicAccount) {
-    private val libraryPages = VkCatalogCache<String?, VkLibraryPage>()
-    private val playlistPages = VkCatalogCache<Int, List<VkPlaylist>>()
-    private val playlistContents = VkCatalogCache<Pair<String, String?>, List<VkTrack>>()
-    private val recommendations = VkCatalogCache<Unit, VkPlaylist>()
-    private val artistPages = VkCatalogCache<VkArtist, VkArtistPage>()
-    private val searchPages = VkCatalogCache<Pair<String, Boolean>, VkSearchPage>()
-    private val continuationPages = VkCatalogCache<Pair<Boolean, String>, VkSearchPage>()
+    private val libraryPages = CatalogCache<String?, VkLibraryPage>()
+    private val playlistPages = CatalogCache<Int, List<VkPlaylist>>()
+    private val playlistContents = CatalogCache<Pair<String, String?>, List<VkTrack>>()
+    private val recommendations = CatalogCache<Unit, VkPlaylist>()
+    private val artistPages = CatalogCache<VkArtist, VkArtistPage>()
+    private val searchPages = CatalogCache<String, VkSearchPage>()
+    private val continuationPages = CatalogCache<String, VkSearchPage>()
 
-    fun cachedSearchContinuation(ownLibrary: Boolean, cursor: String) = continuationPages.peek(ownLibrary to cursor)
+    fun cachedSearchContinuation(cursor: String) = continuationPages.peek(cursor)
 
-    suspend fun searchContinuation(ownLibrary: Boolean, cursor: String) =
-        continuationPages.load(ownLibrary to cursor, 60) { search("", ownLibrary, cursor) }
+    suspend fun searchContinuation(cursor: String) =
+        continuationPages.load(cursor, 60) { search("", cursor) }
 
-    fun cachedSearch(query: String, ownLibrary: Boolean) = searchPages.peek(query to ownLibrary)
+    fun cachedSearch(query: String) = searchPages.peek(query)
 
-    suspend fun searchOverview(query: String, ownLibrary: Boolean) =
-        searchPages.load(query to ownLibrary, 60) { search(query, ownLibrary) }
+    suspend fun searchOverview(query: String, refreshSeconds: Int = 60) =
+        searchPages.load(query, refreshSeconds) { search(query) }
 
     fun cachedLibrary() = libraryPages.peek(null)
     fun cachedPlaylists() = playlistPages.peek(0)
@@ -178,10 +179,10 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return VkLibraryPage(items, more)
     }
 
-    suspend fun search(query: String, ownLibrary: Boolean, cursor: String? = null, block: String? = null): VkSearchPage =
-        runInterruptible(Dispatchers.IO) { searchBlocking(query, ownLibrary, cursor, block) }
+    suspend fun search(query: String, cursor: String? = null, block: String? = null): VkSearchPage =
+        runInterruptible(Dispatchers.IO) { searchBlocking(query, cursor, block) }
 
-    internal fun searchBlocking(query: String, ownLibrary: Boolean, cursor: String?, block: String? = null): VkSearchPage {
+    private fun searchBlocking(query: String, cursor: String?, block: String? = null): VkSearchPage {
         val userId = runBlocking { account.ensureSession() }
         val fields = when {
             cursor != null -> {
@@ -213,7 +214,6 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             else -> emptyList()
         }
         val next = parseVkSectionCursor(html) ?: jsonCursor
-        if (ownLibrary) return VkSearchPage(tracks.filter { it.ownerId == userId }, next)
         val artists = parseVkHtmlArtists(html)
         val creditsByName = artists.groupBy { it.name.lowercase(Locale.ROOT) }
         val metadata = structured?.arrayAt("playlists").orEmpty().mapNotNull(::parsePlaylist)
@@ -230,7 +230,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
     }
 
     fun cachedArtistPage(artist: VkArtist): VkArtistPage? =
-        artistPages.peek(artist) ?: cachedSearch(artist.name, ownLibrary = false)?.let { overview ->
+        artistPages.peek(artist) ?: cachedSearch(artist.name)?.let { overview ->
             assembleArtistPage(artist, overview)
         }
 
@@ -239,7 +239,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         refreshSeconds: Int,
         onPreview: (VkArtistPage) -> Unit = {},
     ): VkArtistPage = artistPages.load(artist, refreshSeconds) {
-        val overview = searchOverview(artist.name, ownLibrary = false)
+        val overview = searchOverview(artist.name)
         val preview = assembleArtistPage(artist, overview)
         onPreview(preview)
         val page = coroutineScope {
@@ -257,7 +257,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
 
     private suspend fun artistSearchSection(artist: VkArtist, overview: VkSearchPage, kind: VkSearchKind): VkSearchPage {
         val block = overview.blocks[kind] ?: return VkSearchPage()
-        return cachedSearchContinuation(false, "$block|0") ?: search(artist.name, ownLibrary = false, block = block)
+        return cachedSearchContinuation("$block|0") ?: search(artist.name, block = block)
     }
 
     private fun assembleArtistPage(
@@ -386,6 +386,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         }
         val (first, _) = response.vkPayloadPair() ?: return@runInterruptible emptyList()
         val rawPlaylist = first.asVkObject()
+        val year = playlist.year ?: rawPlaylist?.albumYear()
         val list = rawPlaylist?.getOrNull("list")?.asVkArray() ?: emptyList()
         list.mapNotNull { parseTrackArray(it, userId) }.distinctBy(VkTrack::key).map { track ->
             if (playlist.officialAlbum) {
@@ -393,7 +394,10 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
                     val catalogArtist = playlist.artists.singleOrNull { it.name.equals(credit.name, ignoreCase = true) }
                     if (catalogArtist == null || credit.slug.isNotBlank()) credit else credit.copy(slug = catalogArtist.slug)
                 }
-                track.copy(credits = credits, release = track.release ?: playlist,
+                val release = track.release ?: playlist
+                track.copy(credits = credits,
+                    release = if (release.key == playlist.key && year != null && release.year == null) release.copy(year = year) else release,
+                    thumb = track.thumb.ifBlank { playlist.cover },
                     album = track.album.ifBlank { playlist.title })
             } else track
         }
@@ -522,6 +526,9 @@ internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
     )
 }
 
+private fun JsonObject.albumYear(): Long? =
+    (longAt("year") ?: longAt("release_year") ?: longAt("releaseYear"))?.takeIf { it in 1000L..9999L }
+
 internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
     val obj = element.asVkObject() ?: return null
     val id = obj.longAt("playlist_id") ?: obj.longAt("id") ?: return null
@@ -540,6 +547,7 @@ internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
         accessHash = obj.stringAt("access_hash") ?: obj.stringAt("accessHash").orEmpty(),
         author = obj.stringAt("authorName")?.let(::vkUnescape).orEmpty(),
         edition = obj.stringAt("subTitle")?.let(::vkUnescape).orEmpty(),
+        year = obj.albumYear(),
         officialAlbum = obj.stringAt("isOfficial") in setOf("1", "true"),
     )
 }

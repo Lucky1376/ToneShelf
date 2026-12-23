@@ -1,5 +1,11 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.*
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.currentLocale
@@ -62,7 +68,7 @@ import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
-    Stats("Статистика", Glyph.Stats), VkMusic("VK Music", Glyph.VkMusic), YandexMusic("Яндекс Музыка", Glyph.YandexMusic),
+    Stats("Статистика", Glyph.Stats), VkMusic("VK Музыка", Glyph.VkMusic), YandexMusic("Яндекс Музыка", Glyph.YandexMusic),
     Settings("Настройки", Glyph.Settings);
 
     val label: String get() = tr(sourceLabel)
@@ -257,7 +263,9 @@ internal fun PixelPlayerApp(
     val vkArtistLinks = vkTrack?.artists
     val currentArtists = remember(current, grouping, yandexPath, yandexArtistLinks, vkArtistLinks) {
         when {
-            vkArtistLinks != null -> vkArtistLinks.map { ArtistOption(it.name, it.key) }
+            vkArtistLinks != null -> vkArtistLinks.map { artist ->
+                ArtistOption(artist.name, artist.key) { VkArtistMenuArtwork(artist, model) }
+            }
             yandexPath != null -> yandexArtistLinks.map { entry ->
                 ArtistOption(entry.title, entry.id.toString()) { YandexArtistMenuArtwork(entry, model) }
             }
@@ -678,19 +686,31 @@ private fun HeaderTab(
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val container by animateColorAsState(
-        if (selected) colors.primary else colors.primary.copy(alpha = 0f), spatialMotion(motion), label = "Selected tab",
+        when {
+            selected && enabled && (pressed || focused) -> lerp(colors.primary, colors.onPrimary, .14f)
+            selected -> colors.primary
+            enabled && (pressed || focused) -> colors.surfaceContainerHighest
+            enabled && hovered -> colors.secondaryContainer
+            else -> colors.surfaceContainer.copy(alpha = 0f)
+        },
+        animationSpec = if (motion) tween(150) else snap(), label = "Navigation fill",
     )
     val color by animateColorAsState(
-        if (selected) colors.onPrimary else colors.onSurfaceVariant, spatialMotion(motion), label = "Tab text",
+        if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = if (motion) tween(150) else snap(), label = "Navigation label",
     )
     val action = if (enabled) {
-        Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = onClick)
+        Modifier.semantics { this.selected = selected }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab,
+                onClickLabel = label, onClick = onClick)
     } else Modifier.clearAndSetSemantics {}
     Box(Modifier.height(40.dp).clip(CircleShape).then(action)) {
         Row(
-            Modifier.fillMaxHeight().pressMotion(interaction).clip(CircleShape).background(container)
-                .padding(horizontal = if (compact) 11.dp else 13.dp),
+            Modifier.fillMaxHeight().background(container).padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             val iconSize = if (glyph == Glyph.VkMusic || glyph == Glyph.YandexMusic) 20.dp else 17.dp
@@ -707,26 +727,24 @@ private fun MusicServicesBack(onClick: () -> Unit, enabled: Boolean) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val expanded = enabled && (hovered || focused)
+    val pressed by interaction.collectIsPressedAsState()
     val backLabel = tr("Назад")
+    val fill by animateColorAsState(
+        if (enabled && (hovered || focused || pressed)) colors.secondary else colors.secondaryContainer,
+        if (motion) tween(150) else snap(), label = "Navigation back fill",
+    )
+    val tint by animateColorAsState(
+        if (enabled && (hovered || focused || pressed)) colors.onSecondary else colors.onSecondaryContainer,
+        if (motion) tween(150) else snap(), label = "Navigation back label",
+    )
     val action = if (enabled) {
-        Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = LocalIndication.current,
+        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button,
             onClickLabel = backLabel, onClick = onClick)
     } else Modifier.clearAndSetSemantics {}
-    Row(
-        Modifier.height(44.dp).clip(CircleShape).background(colors.secondaryContainer)
-            .then(action).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PixelIcon(Glyph.Back, if (expanded) null else backLabel, Modifier.size(20.dp), colors.onSecondaryContainer)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = if (motion) expandHorizontally(expandFrom = Alignment.Start) + fadeIn() else EnterTransition.None,
-            exit = if (motion) shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut() else ExitTransition.None,
-        ) {
-            Text(backLabel, Modifier.padding(start = 7.dp, end = 2.dp), color = colors.onSecondaryContainer,
-                style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
+    Row(Modifier.height(44.dp).clip(CircleShape).background(fill).then(action).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        PixelIcon(Glyph.Back, null, Modifier.size(20.dp), tint)
+        Text(backLabel, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -739,7 +757,15 @@ internal fun ToolIcon(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, modifier, enabled = enabled) { PixelIcon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .35f)) }
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val size by animateDpAsState(if (enabled && (hovered || focused)) 25.dp else 22.dp,
+        spatialMotion(LocalPixelMotion.current), label = "Tool icon")
+    IconButton(onClick, modifier,
+        enabled = enabled, interactionSource = source) {
+        PixelIcon(icon, label, Modifier.size(size), tint = if (enabled) tint else tint.copy(alpha = .35f))
+    }
 }
 
 @Composable
@@ -751,11 +777,26 @@ internal fun Pill(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    val motion = LocalPixelMotion.current
+    val source = remember { MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    val focus by source.collectIsFocusedAsState()
+    val tint by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        spatialMotion(motion), label = "Chip label")
+    val fill by animateColorAsState(when {
+        selected && focus -> lerp(colors.primary, colors.onPrimary, .12f)
+        selected -> colors.primary
+        focus -> colors.surfaceContainerHighest
+        hover -> colors.secondaryContainer
+        else -> colors.surfaceContainerHigh
+    }, spatialMotion(motion), label = "Chip surface")
+    val corner by animateDpAsState(if (selected || hover || focus) 22.dp else 12.dp,
+        spatialMotion(motion), label = "Chip shape")
+    val shape = RoundedCornerShape(corner)
     Row(
-        Modifier.height(if (compact) 34.dp else 40.dp).clip(CircleShape)
-            .background(if (selected) colors.primary else colors.surfaceContainerHigh)
-            .clickable(onClickLabel = label) { onClick() }.padding(horizontal = if (compact) 12.dp else 15.dp),
+        Modifier.height(if (compact) 34.dp else 40.dp).clip(shape).background(fill)
+            .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button,
+                onClickLabel = label, onClick = onClick).padding(horizontal = if (compact) 12.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -765,14 +806,19 @@ internal fun Pill(
 }
 
 @Composable
-internal fun ScreenTitle(title: String, detail: String? = null, action: @Composable RowScope.() -> Unit = {}) {
+internal fun ScreenTitle(title: String, glyph: Glyph, detail: String? = null, action: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.size(48.dp).clip(Blossom).background(colors.primaryContainer), Alignment.Center) {
+            PixelIcon(glyph, null, Modifier.size(24.dp), colors.onPrimaryContainer)
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = if (detail == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
+                color = colors.onBackground)
             detail?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         }
         action()
@@ -793,7 +839,7 @@ internal fun Hint(
         }
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         action?.let { Spacer(Modifier.height(16.dp)); it() }
     }
 }

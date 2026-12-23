@@ -271,6 +271,40 @@ class YandexMusicTest {
         assertEquals(listOf(0, 1), singerPages)
     }
 
+    @Test
+    fun insertsOnceAtTheCurrentRevisionAndRefreshesTheLibrary() = runBlocking {
+        var inserted = false
+        var lists = 0
+        val api = music { uri, _, form ->
+            when (uri.path) {
+                "/account/status" -> accountJson(true)
+                "/users/73/playlists/list" -> {
+                    lists++
+                    """{"result":[{"kind":7,"title":"Mix","trackCount":$lists}]}"""
+                }
+                "/users/73/playlists/7" -> if (inserted) {
+                    """{"result":{"tracks":[{"track":{"id":"14:12"}}]}}"""
+                } else """{"result":{"kind":7,"revision":3,"trackCount":5}}"""
+                "/users/73/playlists/7/change" -> {
+                    assertEquals("""kind=7&revision=3&diff=[{"op":"insert","at":5,"tracks":[{"id":14,"album_id":12}]}]""",
+                        java.net.URLDecoder.decode(form!!, "UTF-8"))
+                    assertTrue(!inserted)
+                    inserted = true
+                    """{"result":{"tracks":[{"id":14}]}}"""
+                }
+                else -> error(uri.path)
+            }
+        }
+        api.connect(TOKEN)
+        val song = YandexTrack(pixelplayer.desktop.library.Track(TRACK_URL, "Song", "Artist", "Album", 1000), null, emptyList(),
+            YandexRelease(12, "Album", YandexCatalog.ALBUM))
+        repeat(2) { assertEquals(1L, api.libraryPlaylists(30).single().trackCount) }
+        assertTrue(api.addToPlaylist(7, song))
+        assertEquals(2L, api.libraryPlaylists(30).single().trackCount)
+        assertTrue(!api.addToPlaylist(7, song))
+        assertEquals(3L, api.libraryPlaylists(0).single().trackCount)
+    }
+
     private fun music(
         secret: TestSecret = TestSecret(),
         respond: (URI, String?, String?) -> String,

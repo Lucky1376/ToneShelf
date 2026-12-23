@@ -108,6 +108,8 @@ import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.existingJioSaavnDownloads
 import pixelplayer.desktop.online.OnlineServiceProxy
 import pixelplayer.desktop.online.isJioSaavnStream
+import pixelplayer.desktop.online.VkArtist
+import pixelplayer.desktop.online.vkArtistProfile
 import pixelplayer.desktop.online.VkAudioClient
 import pixelplayer.desktop.online.VkMusicAccount
 import pixelplayer.desktop.online.VkWebLoginWindow
@@ -121,7 +123,7 @@ import pixelplayer.desktop.online.YandexWaveCursor
 import pixelplayer.desktop.online.yandexTrackId
 import pixelplayer.desktop.online.YandexTrack
 import pixelplayer.desktop.online.isYandexTrack
-import pixelplayer.desktop.online.MAX_VK_REFRESH_SECONDS
+import pixelplayer.desktop.online.MAX_LIBRARY_REFRESH_SECONDS
 import pixelplayer.desktop.online.downloadId
 import pixelplayer.desktop.online.existingVkDownloads
 import pixelplayer.desktop.online.existingVkDownloadFiles
@@ -1327,6 +1329,12 @@ class PlayerModel internal constructor(
         vkProxy ?: VkStreamProxy(vkAudioClient(), playbackCache).also { vkProxy = it }
 
     /** Convert a VK track to the app model with a stable loopback stream URL. */
+    internal suspend fun vkArtistCover(artist: VkArtist): String? {
+        val client = vkMusicAccount?.catalogClient?.value ?: return null
+        val results = client.cachedSearch(artist.name) ?: client.searchOverview(artist.name)
+        return vkArtistProfile(artist, results).cover
+    }
+
     internal fun rememberVkTrack(track: VkTrack): Track? {
         if (vkMusicAccount == null) return null
         val proxy = vkStreamProxy()
@@ -1433,8 +1441,13 @@ class PlayerModel internal constructor(
         persistAsync()
     }
 
+    internal fun setYandexRefreshSeconds(seconds: Int) {
+        mutable.update { it.copy(yandexRefreshSeconds = seconds.coerceIn(0, MAX_LIBRARY_REFRESH_SECONDS)) }
+        persistAsync()
+    }
+
     internal fun setVkRefreshSeconds(seconds: Int) {
-        mutable.update { it.copy(vkRefreshSeconds = seconds.coerceIn(0, MAX_VK_REFRESH_SECONDS)) }
+        mutable.update { it.copy(vkRefreshSeconds = seconds.coerceIn(0, MAX_LIBRARY_REFRESH_SECONDS)) }
         persistAsync()
     }
 
@@ -2935,7 +2948,8 @@ class PlayerModel internal constructor(
                 searchScale = prefs.searchScale.takeIf(Float::isFinite)?.coerceIn(.85f, 1.55f) ?: 1.15f,
                 jioSaavnDownloadFolder = prefs.jioSaavnDownloadFolder?.takeIf(String::isNotBlank),
                 vkDownloadFolder = prefs.vkDownloadFolder?.takeIf(String::isNotBlank),
-                vkRefreshSeconds = prefs.vkRefreshSeconds.coerceIn(0, MAX_VK_REFRESH_SECONDS),
+                yandexRefreshSeconds = prefs.yandexRefreshSeconds.coerceIn(0, MAX_LIBRARY_REFRESH_SECONDS),
+                vkRefreshSeconds = prefs.vkRefreshSeconds.coerceIn(0, MAX_LIBRARY_REFRESH_SECONDS),
                 onlineServiceProxy = proxy?.uri?.toString(),
                 onlineServiceProxyUsername = configuredProxy?.credentials?.username.orEmpty(),
                 onlineServiceProxyRevision = it.onlineServiceProxyRevision + 1,
@@ -3006,6 +3020,7 @@ class PlayerModel internal constructor(
             searchScale = state.searchScale,
             jioSaavnDownloadFolder = state.jioSaavnDownloadFolder,
             vkDownloadFolder = state.vkDownloadFolder,
+            yandexRefreshSeconds = state.yandexRefreshSeconds,
             vkRefreshSeconds = state.vkRefreshSeconds,
             onlineServiceProxy = state.onlineServiceProxy,
             onlineServiceProxyUsername = state.onlineServiceProxyUsername,

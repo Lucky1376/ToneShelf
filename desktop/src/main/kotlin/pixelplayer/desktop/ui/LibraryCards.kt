@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,7 +72,7 @@ internal fun PlaylistCard(
     val shape = RoundedCornerShape(26.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainer)
-            .clickable(onClick = open).padding(14.dp),
+            .interactiveCard(shape, name, open).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -95,13 +96,18 @@ internal fun PlaylistCard(
 
 @Composable
 internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () -> Unit, extra: @Composable () -> Unit = {}) {
-    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(onClick = play, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
+    val playSource = remember { MutableInteractionSource() }
+    val shuffleSource = remember { MutableInteractionSource() }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalButton(onClick = play, enabled = enabled, interactionSource = playSource,
+            modifier = Modifier.pressMotion(playSource, .95f), shape = RoundedCornerShape(22.dp, 7.dp, 7.dp, 22.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp)) {
             PixelIcon(Glyph.Play, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(tr("Играть"), maxLines = 1)
         }
-        OutlinedIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(40.dp)) {
+        FilledIconButton(onClick = shuffle, enabled = enabled, interactionSource = shuffleSource,
+            modifier = Modifier.size(40.dp).pressMotion(shuffleSource), shape = RoundedCornerShape(7.dp, 22.dp, 22.dp, 7.dp)) {
             PixelIcon(Glyph.Shuffle, tr("Перемешать"), Modifier.size(18.dp))
         }
         extra()
@@ -117,7 +123,7 @@ internal fun ArtistTile(artist: ArtistGroup, state: PlayerState, model: PlayerMo
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(Brush.verticalGradient(listOf(lerp(colors.surfaceContainer, color, .48f), colors.surfaceContainer)))
-            .pointerHoverIcon(PointerIcon.Hand).clickable(interactionSource = null, indication = null, onClick = open)
+            .pointerHoverIcon(PointerIcon.Hand).interactiveCard(RoundedCornerShape(24.dp), artist.name, open)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -141,7 +147,7 @@ internal fun GenreTile(title: String, tracks: List<Track>, model: PlayerModel, o
     val shade = pixelColorScheme(false, Math.floorMod(title.hashCode(), 360).toFloat(), null)
     Box(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(25.dp))
         .background(Brush.horizontalGradient(listOf(shade.primaryContainer, shade.tertiaryContainer)))
-        .clickable(onClick = open)) {
+        .interactiveCard(RoundedCornerShape(25.dp), title, open)) {
         Cover(cover, Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 11.dp)
             .rotate(17f).size(92.dp).border(1.dp, shade.onPrimaryContainer.copy(alpha = .22f), SoftCorner),
             SoftCorner, track)
@@ -211,7 +217,7 @@ private val DailyMixCoverPlacement = listOf(
 )
 
 @Composable
-internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerModel, recommendations: Boolean = false) {
+internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerModel, currentPath: String?, recommendations: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 520.dp
@@ -223,7 +229,8 @@ internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerMode
                         val shape = if (recommendations) RoundedCornerShape(22.dp) else RoundedCornerShape(15.dp)
                         Row(Modifier.weight(1f).clip(shape)
                             .background(if (recommendations) colors.secondaryContainer else colors.surfaceContainerLow)
-                            .clickable { model.play(track, tracks) }.padding(9.dp),
+                            .trackOutline(currentPath == track.path, shape)
+                            .interactiveCard(shape, track.displayTitle()) { model.play(track, tracks) }.padding(9.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Cover(rememberArtwork(model, track), Modifier.size(43.dp),
                                 if (recommendations) Blossom else RoundedCornerShape(9.dp), track)

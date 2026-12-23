@@ -16,7 +16,7 @@ import pixelplayer.desktop.online.OfflineFile
 import pixelplayer.desktop.online.OfflinePlaylist
 import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.online.StandaloneDownload
-import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
+import pixelplayer.desktop.online.DEFAULT_LIBRARY_REFRESH_SECONDS
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
@@ -97,7 +97,8 @@ data class PlayerState(
     val jioSaavnDownloaded: Set<String> = emptySet(),
     val jioSaavnDownloadFolder: String? = null,
     val vkDownloadFolder: String? = null,
-    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
+    val yandexRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
+    val vkRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
     val vkDownloaded: Set<String> = emptySet(),
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",
