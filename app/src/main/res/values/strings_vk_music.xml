@@ -10,6 +10,7 @@
     <string name="vk_recommendations">For you</string>
     <string name="vk_search">Search VK Music</string>
     <string name="vk_own">In my music</string>
+    <string name="vk_download_folder_unavailable">Choose a VK folder again in Settings → Downloads.</string>
     <string name="vk_saved">Audio saved</string>
     <string name="vk_save_error">No downloadable audio file is available for this track.</string>
     <string name="vk_open">Open in VK</string>

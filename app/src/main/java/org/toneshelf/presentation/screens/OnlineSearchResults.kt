@@ -154,6 +154,7 @@ internal fun OnlineSearchResults(
         delay(400)
         try {
             when (source) {
+                OnlineDownloadSource.VK -> return@LaunchedEffect // VK has its own search in Services.
                 OnlineDownloadSource.JIOSAAVN -> jioTracks = viewModel.jioSaavn.search(term)
                 OnlineDownloadSource.SOULSEEK -> {
                     if (viewModel.soulseek.account().username.isBlank()) failure = R.string.toneshelf_soulseek_configure

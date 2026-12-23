@@ -12,6 +12,7 @@ import org.toneshelf.presentation.components.ConnectedChoiceRow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.ui.graphics.graphicsLayer
 import android.text.format.Formatter
 import android.widget.Toast
@@ -21,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +48,10 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
@@ -255,7 +261,8 @@ fun CloudDownloadsScreen(
 
             item {
                 ToneShelfSettingsCard(stringResource(R.string.toneshelf_online_downloads)) {
-                    OnlineDownloadSource.entries.forEach { source ->
+                    OnlineDownloadSource.entries.forEachIndexed { index, source ->
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         OnlineDownloadFolderRow(source, viewModel)
                     }
                 }
@@ -738,6 +745,7 @@ private fun statusText(download: OfflineDownload, context: android.content.Conte
             ?: context.getString(R.string.cloud_downloads_failed_fallback)
     }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnlineDownloadFolderRow(source: OnlineDownloadSource, viewModel: CloudDownloadsViewModel) {
     val context = LocalContext.current
@@ -754,6 +762,7 @@ private fun OnlineDownloadFolderRow(source: OnlineDownloadSource, viewModel: Clo
             }
         }
     }
+    val haptics = LocalHapticFeedback.current
     Text(source.label, style = MaterialTheme.typography.titleMedium)
     val path = folder?.let {
         if (it.uri.authority == "com.android.externalstorage.documents") {
@@ -763,13 +772,26 @@ private fun OnlineDownloadFolderRow(source: OnlineDownloadSource, viewModel: Clo
             listOf(if (volume == "primary") "/storage/emulated/0" else "/storage/$volume", relative)
                 .filter(String::isNotEmpty).joinToString("/")
         } else it.uri.toString()
-    } ?: "Music/ToneShelf/${source.label}"
-    Text(path, style = MaterialTheme.typography.bodyMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { choose.launch(folder?.uri) }) {
+    } ?: source.defaultPath
+    AnimatedContent(path, label = "downloadFolder") { destination ->
+        Text(destination, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            shapes = ButtonDefaults.shapes(),
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                choose.launch(folder?.uri)
+            },
+        ) {
+            Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.toneshelf_choose_folder))
         }
-        if (folder != null) TextButton(onClick = { scope.launch { viewModel.onlineFolders.clear(source) } }) {
+        if (folder != null) TextButton(onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            scope.launch { viewModel.onlineFolders.clear(source) }
+        }) {
             Text(stringResource(R.string.toneshelf_default_folder))
         }
     }

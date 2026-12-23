@@ -564,7 +564,7 @@ fun SearchScreen(
                                         FilterChip(selected = false, onClick = { onlineSource = null },
                                             label = { Text(stringResource(R.string.toneshelf_local_search)) })
                                     }
-                                    OnlineDownloadSource.entries.forEach { source ->
+                                    listOf(OnlineDownloadSource.JIOSAAVN, OnlineDownloadSource.SOULSEEK).forEach { source ->
                                         FilterChip(selected = onlineSource == source, onClick = {
                                             onlineSource = if (onlineSource == source) null else source
                                             keyboardController?.hide()

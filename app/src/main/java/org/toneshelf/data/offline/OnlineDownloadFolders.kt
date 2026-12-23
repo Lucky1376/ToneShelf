@@ -22,6 +22,9 @@ import javax.inject.Singleton
 enum class OnlineDownloadSource(val label: String) {
     JIOSAAVN("JioSaavn"),
     SOULSEEK("Soulseek"),
+    VK("VK");
+
+    val defaultPath get() = "Music/ToneShelf/$label"
 }
 
 internal class OnlineDownloadFolderAccessException(val folder: Uri, cause: Throwable? = null) :

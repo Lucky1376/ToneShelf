@@ -3,10 +3,8 @@ package org.toneshelf.data.jiosaavn
 import android.content.ContentValues
 import android.provider.OpenableColumns
 import android.provider.DocumentsContract
-import android.graphics.BitmapFactory
-import org.jaudiotagger.audio.AudioFileIO
-import org.jaudiotagger.tag.FieldKey
-import org.jaudiotagger.tag.images.AndroidArtwork
+import org.toneshelf.data.offline.coverBytes
+import org.toneshelf.data.offline.writeTrackTags
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -319,12 +317,7 @@ class JioSaavn @Inject constructor(
 
     private suspend fun artwork(track: JioTrack): ByteArray? = withContext(Dispatchers.IO) {
         val artwork = track.artwork ?: return@withContext null
-        client().newCall(Request.Builder().url(artwork).build()).execute().use { response ->
-            if (!response.isSuccessful || response.body.contentType()?.type != "image") return@use null
-            val source = response.body.source()
-            if (source.request(2_097_153L)) return@use null
-            source.readByteArray()
-        }
+        client().newCall(Request.Builder().url(artwork).build()).execute().use { it.coverBytes() }
     }
 
     internal suspend fun search(query: String): List<JioTrack> = withContext(Dispatchers.IO) {
@@ -400,7 +393,7 @@ class JioSaavn @Inject constructor(
             val image = cachedCover?.let { uri ->
                 runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             } ?: artwork(track)
-            writeTrackTags(temporary, track, image)
+            writeTrackTags(temporary, track.title, track.artist, track.album, image)
             val bytes = temporary.length()
             fun copyTaggedFile(output: OutputStream) {
                 temporary.inputStream().buffered().use { it.copyTo(output) }
@@ -421,29 +414,6 @@ class JioSaavn @Inject constructor(
         } finally {
             temporary.delete()
         }
-    }
-
-    private fun writeTrackTags(file: java.io.File, track: JioTrack, image: ByteArray?) {
-        val audio = AudioFileIO.read(file)
-        val tag = audio.tag ?: audio.createDefaultTag().also { audio.tag = it }
-        tag.setField(FieldKey.TITLE, track.title)
-        if (track.artist.isNotBlank()) tag.setField(FieldKey.ARTIST, track.artist)
-        if (track.album.isNotBlank()) tag.setField(FieldKey.ALBUM, track.album)
-        image?.let { bytes ->
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                tag.deleteArtworkField()
-                tag.setField(AndroidArtwork().apply {
-                    binaryData = bytes
-                    mimeType = bounds.outMimeType ?: "image/jpeg"
-                    pictureType = 3
-                    width = bounds.outWidth
-                    height = bounds.outHeight
-                })
-            }
-        }
-        audio.commit()
     }
 
     private fun parseTrack(entry: JSONObject): JioTrack? {

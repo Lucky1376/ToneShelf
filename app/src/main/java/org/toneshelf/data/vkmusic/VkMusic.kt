@@ -22,7 +22,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.toneshelf.data.model.ArtistRef
 import org.toneshelf.data.model.Song
+import org.toneshelf.data.offline.OnlineDownloadFolders
+import org.toneshelf.data.offline.OnlineDownloadSource
+import org.toneshelf.data.offline.coverBytes
+import org.toneshelf.data.offline.writeTrackTags
+import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,7 +83,10 @@ internal fun VkTrack.song(uid: Long): Song {
 }
 
 @Singleton
-class VkMusic @Inject constructor(@param:ApplicationContext private val context: Context) {
+class VkMusic @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val downloadFolders: OnlineDownloadFolders,
+) {
     internal val refresh = LibraryRefresh(context, "vk")
     internal val browsePages = CatalogCache<String, VkSearchPage>()
     private val artistOverviews = CatalogCache<Pair<Long, String>, VkSearchPage>()
@@ -268,35 +277,67 @@ class VkMusic @Inject constructor(@param:ApplicationContext private val context:
 
     internal suspend fun download(song: Song) {
         val user = owner.value ?: throw VkSignInRequired()
+        val source = OnlineDownloadSource.VK
+        downloadFolders.requireWritableFolder(source)
         val url = playbackUrl(song.path)
         if (url.substringBefore('?').endsWith(".m3u8", true)) throw IOException("Streaming only")
-        runInterruptible(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 val type = response.body.contentType()?.subtype
                 if (response.code != 200 || type !in setOf("mpeg", "mp3", "mp4")) throw IOException("No audio")
                 val extension = if (type == "mp4") "m4a" else "mp3"
-                val filename = "${song.artist} - ${song.title}".replace('/', '_').replace('\\', '_').take(100)
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, "$filename.$extension")
-                    put(MediaStore.Audio.Media.MIME_TYPE, if (type == "mp4") "audio/mp4" else "audio/mpeg")
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/ToneShelf/VK")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IOException("Cannot create track")
+                val artist = song.displayArtist.ifBlank { song.artist }
+                val filename = "$artist - ${song.title}".replace('/', '_').replace('\\', '_').take(100)
+                val name = "$filename.$extension"
+                val mime = if (type == "mp4") "audio/mp4" else "audio/mpeg"
+                val temporary = File.createTempFile("vk-download-", ".$extension", context.cacheDir)
                 try {
-                    val bytes = resolver.openOutputStream(uri)?.use { response.body.byteStream().copyTo(it) } ?: 0L
-                    val length = response.body.contentLength()
-                    if (bytes == 0L || length >= 0 && bytes != length || owner.value != user) throw IOException("Incomplete")
-                    values.clear()
-                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                    if (resolver.update(uri, values, null, null) != 1) throw IOException("Cannot save track")
-                } catch (e: Exception) {
-                    resolver.delete(uri, null, null)
-                    throw e
+                    runInterruptible {
+                        val bytes = temporary.outputStream().buffered().use { response.body.byteStream().copyTo(it) }
+                        val length = response.body.contentLength()
+                        if (bytes == 0L || length >= 0 && bytes != length) throw IOException("Incomplete")
+                    }
+                    writeTrackTags(temporary, song.title, artist, song.album, downloadCover(song))
+                    suspend fun copyAudio(output: OutputStream): Unit = runInterruptible {
+                        val bytes = temporary.inputStream().buffered().use { it.copyTo(output) }
+                        if (bytes != temporary.length() || owner.value != user) throw IOException("Incomplete")
+                    }
+                    if (downloadFolders.writeIfSelected(source, name, mime, ::copyAudio) != null) return@withContext
+
+                    val resolver = context.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                        put(MediaStore.Audio.Media.TITLE, song.title)
+                        put(MediaStore.Audio.Media.ARTIST, artist)
+                        if (song.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, song.album)
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, source.defaultPath)
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IOException("Cannot create track")
+                    try {
+                        (resolver.openOutputStream(uri) ?: throw IOException("Cannot open track")).use { copyAudio(it) }
+                        values.clear()
+                        values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                        if (resolver.update(uri, values, null, null) != 1) throw IOException("Cannot publish track")
+                    } catch (e: Exception) {
+                        resolver.delete(uri, null, null)
+                        throw e
+                    }
+                } finally {
+                    temporary.delete()
                 }
             }
+        }
+    }
+
+    private fun downloadCover(song: Song): ByteArray? {
+        val uri = vkMediaUri(song.albumArtUriString.orEmpty()) ?: return null
+        return try {
+            client.newCall(Request.Builder().url(uri.toString()).build()).execute().use { it.coverBytes() }
+        } catch (_: IOException) {
+            null
         }
     }
 

@@ -38,6 +38,7 @@ import org.toneshelf.R
 import org.toneshelf.data.vkmusic.*
 import org.toneshelf.presentation.components.LocalBottomOverlayHeight
 import org.toneshelf.presentation.viewmodel.PlayerViewModel
+import org.toneshelf.data.offline.OnlineDownloadFolderAccessException
 import org.toneshelf.presentation.viewmodel.VkMusicViewModel
 import org.toneshelf.presentation.viewmodel.VkPage
 
@@ -267,6 +268,8 @@ internal fun VkMusicScreen(
                             R.string.vk_saved
                         } catch (e: CancellationException) {
                             throw e
+                        } catch (_: OnlineDownloadFolderAccessException) {
+                            R.string.vk_download_folder_unavailable
                         } catch (_: Exception) {
                             R.string.vk_save_error
                         }

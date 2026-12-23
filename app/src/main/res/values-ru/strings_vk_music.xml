@@ -10,6 +10,7 @@
     <string name="vk_recommendations">Для вас</string>
     <string name="vk_search">Поиск в VK Музыке</string>
     <string name="vk_own">В моей музыке</string>
+    <string name="vk_download_folder_unavailable">Выберите папку VK заново в разделе «Настройки → Загрузки».</string>
     <string name="vk_saved">Трек сохранён</string>
     <string name="vk_save_error">Для этого трека нет доступного файла для скачивания.</string>
     <string name="vk_open">Открыть в VK</string>
