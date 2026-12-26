@@ -70,9 +70,10 @@ internal data class Preferences(
 
 internal class PreferencesStore(private val path: Path) {
     private val json = Json { ignoreUnknownKeys = true }
-    @Synchronized fun read(): Preferences = if (Files.isRegularFile(path)) {
-        runCatching { decode(Files.readString(path)) }.getOrDefault(Preferences())
-    } else Preferences()
+    @Synchronized fun read(): Preferences {
+        if (Files.isRegularFile(path)) runCatching { decode(Files.readString(path)) }.getOrNull()?.let { return it }
+        return Preferences(appearance = AppearanceSettings.Default)
+    }
 
     fun decode(encoded: String): Preferences = json.decodeFromString(encoded)
     fun encode(value: Preferences): String = json.encodeToString(value)

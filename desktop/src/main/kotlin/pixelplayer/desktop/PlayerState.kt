@@ -69,7 +69,7 @@ data class PlayerState(
     val artistArtworkOnline: Boolean = false,
     val artistPhotoSource: ArtistPhotoSource = ArtistPhotoSource.DEEZER,
     val artworkRevision: Long = 0,
-    val appearance: AppearanceSettings = AppearanceSettings(),
+    val appearance: AppearanceSettings = AppearanceSettings.Default,
     val playback: PlaybackSettings = PlaybackSettings(),
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val lyricsOffsetMs: Long = 0,

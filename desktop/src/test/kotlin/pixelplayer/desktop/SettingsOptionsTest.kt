@@ -8,6 +8,27 @@ import kotlin.test.assertTrue
 
 class SettingsOptionsTest {
     @Test
+    fun `first launch and reset use the new appearance without rewriting older profiles`(@org.junit.jupiter.api.io.TempDir dir: java.nio.file.Path) {
+        val store = PreferencesStore(dir.resolve("preferences.json"))
+        val fresh = store.read()
+        val look = fresh.appearance
+        assertEquals(AppearanceSettings.Default, look)
+        assertEquals(null, fresh.theme)
+        assertEquals(ArtworkShape.ROUNDED, look.artworkShape)
+        assertEquals(50f, look.artworkCornerRadiusDp)
+        assertEquals(115f, look.playerHeightPercent)
+        assertEquals(80f, look.dockHeightDp)
+        assertEquals(5f, look.seekThicknessDp)
+        assertEquals(MinimizeBehavior.TRAY, look.minimizeBehavior)
+        assertEquals(PlayerAlignment.CENTER, look.playerAlignment)
+        assertTrue(look.fileInfo && look.wavySeek && look.animations && look.albumColors && !look.playerOnLeft)
+        store.write(fresh)
+        assertEquals(look, store.read().appearance)
+        store.write(Preferences(appearance = AppearanceSettings(animations = false)))
+        assertEquals(AppearanceSettings(animations = false), store.read().appearance)
+    }
+
+    @Test
     fun `search finds settings by names used in the controls`() {
         assertTrue(SettingsSection.APPEARANCE.matches("ФОРМА обложки"))
         assertTrue(SettingsSection.LYRICS.matches("автопрокрутка"))

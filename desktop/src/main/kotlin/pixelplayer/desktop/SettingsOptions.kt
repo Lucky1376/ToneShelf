@@ -25,15 +25,21 @@ data class AppearanceSettings(
     val activeCustomAccentRgb: Int? get() = customAccentRgb.takeUnless { albumColors }
 
     fun normalized(): AppearanceSettings = copy(
-        artworkCornerRadiusDp = artworkCornerRadiusDp.bounded(artworkCornerRadii, 28f),
+        artworkCornerRadiusDp = artworkCornerRadiusDp.bounded(artworkCornerRadii, Default.artworkCornerRadiusDp),
         artworkPetalCount = artworkPetalCount.coerceIn(artworkPetalCounts),
         dockHeightDp = dockHeightDp.bounded(dockHeights, 80f),
-        playerHeightPercent = playerHeightPercent.bounded(playerHeights, 100f),
-        seekThicknessDp = seekThicknessDp.bounded(seekThicknesses, 8f),
+        playerHeightPercent = playerHeightPercent.bounded(playerHeights, Default.playerHeightPercent),
+        seekThicknessDp = seekThicknessDp.bounded(seekThicknesses, Default.seekThicknessDp),
         customAccentRgb = customAccentRgb?.takeIf { it in 0x000000..0xFFFFFF },
     )
 
     companion object {
+        // Keep constructor defaults for old profiles and backups, which omit unchanged fields.
+        val Default = AppearanceSettings(
+            artworkCornerRadiusDp = 50f, playerHeightPercent = 115f, seekThicknessDp = 5f,
+            minimizeBehavior = MinimizeBehavior.TRAY, fileInfo = true,
+        )
+
         val artworkCornerRadii = 0f..96f
         val artworkPetalCounts = 4..16
         val dockHeights = 64f..120f

@@ -2,6 +2,8 @@ package pixelplayer.desktop.ui
 
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -492,10 +494,10 @@ private fun AppearanceOptions(
             model.setAppearance(settings.copy(fileInfo = it))
         }
         TextButton(onClick = {
-            model.setAppearance(AppearanceSettings().copy(
+            model.setTheme(null)
+            model.setAppearance(AppearanceSettings.Default.copy(
                 artistAlbumCoverFallback = settings.artistAlbumCoverFallback,
                 artworkQuality = settings.artworkQuality,
-                minimizeBehavior = settings.minimizeBehavior,
             ))
         }) {
             Text(tr("Сбросить оформление"))
@@ -947,6 +949,21 @@ internal fun SettingsSwitch(title: String, body: String, checked: Boolean, chang
             Text(title, style = MaterialTheme.typography.titleSmall)
             if (body.isNotEmpty()) Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
+        SettingsThumb(checked)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SettingsThumb(checked: Boolean) {
+    val motion = LocalPixelMotion.current
+    val base = MaterialTheme.motionScheme
+    val scheme = remember(base, motion) {
+        object : MotionScheme by base {
+            override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = if (motion) tween(180) else snap()
+        }
+    }
+    MaterialTheme(motionScheme = scheme) {
         Switch(checked, onCheckedChange = null,
             thumbContent = if (checked) ({ PixelIcon(Glyph.Check, null, Modifier.size(16.dp)) }) else null)
     }
