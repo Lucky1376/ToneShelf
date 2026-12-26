@@ -8,6 +8,22 @@ import kotlin.test.assertNull
 
 class VkWebSessionTest {
     @Test
+    fun `preview shows the first three titles and artists from the verified library`() {
+        val response = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"payload":[0,["",{"playlistData":{"list":[null,[1,2,"","A &amp; B","C"],{"title":"D","artist":"E"},[2,3,"","F",""],{"title":"G"}]}}]]}"""
+        ) as kotlinx.serialization.json.JsonObject
+        assertEquals(listOf("A & B — C", "D — E", "F"), response.vkLibraryPreview())
+        assertEquals(emptyList(), kotlinx.serialization.json.JsonObject(emptyMap()).vkLibraryPreview())
+    }
+
+    @Test
+    fun `packaged JCEF metadata resolves the native browser downloads`() {
+        val sources = chromiumSources()
+        kotlin.test.assertTrue(sources.isNotEmpty())
+        kotlin.test.assertTrue(sources.all { it.scheme == "https" && it.path.endsWith(".jar") })
+    }
+
+    @Test
     fun `reads only the identity and cookies of the VK Music origin`() {
         assertEquals(2000L, vkBrowserUserId("""{"result":{"type":"number","value":2000}}"""))
         assertNull(vkBrowserUserId("""{"result":{"type":"object","subtype":"null","value":null}}"""))

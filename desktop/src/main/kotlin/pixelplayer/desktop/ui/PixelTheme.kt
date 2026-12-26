@@ -28,17 +28,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.ArtworkQuality
 import pixelplayer.desktop.ArtistPhotoSource
@@ -132,13 +137,10 @@ internal fun Cover(
     Box(if (shape != null) modifier.clip(shape) else modifier, contentAlignment = Alignment.Center) {
         if (data != null) {
             Image(
-                bitmap = data.image,
+                painter = remember(data.image) { CoverPainter(data.image) },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                // обложки VK приходят 300×300 и растягиваются до размера обложки сцены —
-                // High даёт более гладкую интерполяцию при апскейле
-                filterQuality = FilterQuality.High,
             )
         } else {
             Box(
@@ -154,6 +156,19 @@ internal fun Cover(
         }
     }
 }
+
+private class CoverPainter(private val image: ImageBitmap) : Painter() {
+    override val intrinsicSize = Size(image.width.toFloat(), image.height.toFloat())
+
+    override fun DrawScope.onDraw() {
+        val target = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        // Use mipmaps for reductions and keep cubic sampling for enlarged covers.
+        drawImage(image, dstSize = target, filterQuality = coverFilterQuality(image.width, target.width))
+    }
+}
+
+internal fun coverFilterQuality(source: Int, target: Int) =
+    if (target > source) FilterQuality.High else FilterQuality.Medium
 
 internal fun pixelColorScheme(dark: Boolean, coverHue: Float?, customAccentRgb: Int?): ColorScheme {
     val custom = customAccentRgb?.let { Color(it or 0xFF000000.toInt()) }

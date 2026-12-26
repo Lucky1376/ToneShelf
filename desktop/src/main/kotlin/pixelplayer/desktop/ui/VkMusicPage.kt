@@ -56,8 +56,16 @@ import pixelplayer.desktop.online.chromiumSources
 import pixelplayer.desktop.online.chromiumPackage
 import pixelplayer.desktop.online.vkAvatarUri
 import pixelplayer.desktop.online.vkImageUri
-import java.net.HttpURLConnection
+import pixelplayer.desktop.ArtworkFetch
 import java.text.NumberFormat
+
+private enum class AccountChoice { Connect, Retry, Cancel }
+
+private data class VkAccountCheck(
+    val candidate: VkMusicProfile,
+    val preview: List<String>,
+    val choice: CompletableDeferred<AccountChoice> = CompletableDeferred(),
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,18 +81,34 @@ internal fun VkMusicSettings(
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var pendingAccount by remember { mutableStateOf<Pair<VkMusicProfile, CompletableDeferred<Boolean>>?>(null) }
+    var pendingAccount by remember { mutableStateOf<VkAccountCheck?>(null) }
 
-    pendingAccount?.let { (candidate, decision) ->
+    pendingAccount?.let { (candidate, preview, decision) ->
+        val same = profile?.handle == candidate.handle
         AlertDialog(
-            onDismissRequest = { decision.complete(false) },
-            title = { Text(tr("Подключить аккаунт VK")) },
-            text = { VkProfileRow(candidate) },
+            onDismissRequest = { decision.complete(AccountChoice.Cancel) },
+            title = { Text(if (same) tr("Этот аккаунт уже подключён") else tr("Подключить аккаунт VK")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VkProfileRow(candidate)
+                    if (preview.isNotEmpty()) {
+                        Text(tr("Моя музыка"), color = MaterialTheme.colorScheme.primary)
+                        preview.forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                    Text(tr("Если QR открывает другой аккаунт, войди по номеру телефона."))
+                }
+            },
             confirmButton = {
-                Button(onClick = { decision.complete(true) }) { Text(tr("Подключить")) }
+                if (!same) Button(onClick = { decision.complete(AccountChoice.Connect) }) { Text(tr("Подключить")) }
+                else Button(onClick = { decision.complete(AccountChoice.Retry) }) { Text(tr("Выбрать другой")) }
             },
             dismissButton = {
-                TextButton(onClick = { decision.complete(false) }) { Text(tr("Отмена")) }
+                Row {
+                    TextButton(onClick = { decision.complete(AccountChoice.Cancel) }) { Text(tr("Отмена")) }
+                    if (!same) TextButton(onClick = { decision.complete(AccountChoice.Retry) }) {
+                        Text(tr("Выбрать другой"))
+                    }
+                }
             },
         )
     }
@@ -98,15 +122,20 @@ internal fun VkMusicSettings(
         busy = true
         scope.launch {
             try {
-                account.webLogin { candidate ->
-                    val decision = CompletableDeferred<Boolean>()
-                    pendingAccount = candidate to decision
-                    try {
-                        decision.await()
-                    } finally {
-                        pendingAccount = null
+                do {
+                    var retry = false
+                    account.webLogin { candidate, preview ->
+                        val check = VkAccountCheck(candidate, preview)
+                        pendingAccount = check
+                        try {
+                            val choice = check.choice.await()
+                            retry = choice == AccountChoice.Retry
+                            choice == AccountChoice.Connect
+                        } finally {
+                            pendingAccount = null
+                        }
                     }
-                }
+                } while (retry)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -135,7 +164,7 @@ internal fun VkMusicSettings(
     }) {
         if (connected != null) VkProfileRow(connected)
         else if (installation == VkBrowserInstallation.Installed) {
-            Button(enabled = !busy, onClick = ::signIn) { Text(tr("Войти через браузер (QR)")) }
+            Button(enabled = !busy, onClick = ::signIn) { Text(tr("Войти по QR или номеру")) }
         } else MusicChromiumLink(openChromium)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -903,7 +932,16 @@ private fun VkTrackRow(track: VkTrack, position: Int, list: List<VkTrack>, state
     val current = model.vkTrack(state.current?.path)?.downloadId == track.downloadId
     val details = listOf(track.artist, track.album).filter(String::isNotBlank).joinToString(" · ")
     MusicTrackRow(track.title, details, formatClock(track.durationMs), position, current, state.audio.playing, true,
-        play = { model.playVk(track, list) }, artwork = { VkCover(track.thumb, it) }, quick = {
+        play = { model.playVk(track, list) }, artwork = {
+            val cover = if (downloaded) {
+                val key = ArtworkKey("vk-cover:${track.downloadId}", 0, null, ArtworkSize.CARD)
+                val local by produceState(artworkLoader.preview(key), key, track.thumb) {
+                    value = artworkLoader.load(key, online = true) { model.downloadedVkArtwork(track) }
+                }
+                local
+            } else rememberVkCover(track.thumb)
+            Cover(cover, it.aspectRatio(1f))
+        }, quick = {
             if (track.explicit) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Text("E", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
             }
@@ -982,20 +1020,9 @@ private fun rememberVkCover(url: String): CoverData? {
 private fun rememberVkImage(uri: java.net.URI): CoverData? {
     val key = ArtworkKey(uri.toString(), 0, null, ArtworkSize.CARD, ArtworkQuality.BALANCED)
     val cover by produceState(artworkLoader.preview(key), key) {
-        value = artworkLoader.load(key) {
+        value = artworkLoader.load(key, online = true) {
             runInterruptible(Dispatchers.IO) {
-                runCatching {
-                    val connection = uri.toURL().openConnection() as HttpURLConnection
-                    try {
-                        connection.instanceFollowRedirects = false
-                        connection.connectTimeout = 5_000
-                        connection.readTimeout = 5_000
-                        if (connection.responseCode != 200) return@runCatching null
-                        connection.inputStream.use { it.readNBytes(524_289) }.takeIf { it.size <= 524_288 }
-                    } finally {
-                        connection.disconnect()
-                    }
-                }.getOrNull()
+                runCatching { ArtworkFetch.read(uri.toString()) }.getOrNull()
             }
         }
     }

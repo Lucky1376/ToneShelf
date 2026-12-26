@@ -33,6 +33,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JFrame
+import javax.swing.JButton
 import javax.swing.Timer
 import javax.swing.WindowConstants
 import kotlinx.coroutines.CancellableContinuation
@@ -321,6 +322,8 @@ internal object VkWebLoginWindow {
     ) {
         val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
         val window = JFrame("Вход ВКонтакте")
+        val continueButton = JButton(tr("Проверить выбранный аккаунт VK"))
+        window.contentPane.add(continueButton, java.awt.BorderLayout.SOUTH)
         val client = app.createClient()
         val openTimer = Timer(200, null)
         val timer = Timer(2000, null)
@@ -354,8 +357,12 @@ internal object VkWebLoginWindow {
                 if (closed || checking || !continuation.isActive) return@addActionListener
                 val browser = browser ?: return@addActionListener
                 val location = runCatching { URI(browser.url) }.getOrNull()
-                if (location?.host != "vk.ru" || location.path == "/login") return@addActionListener
-                val tools = browser.devToolsClient ?: return@addActionListener
+                val tools = browser.devToolsClient
+                if (location?.host != "vk.ru" || location.path == "/login" || tools == null) {
+                    timer.stop()
+                    continueButton.isEnabled = true
+                    return@addActionListener
+                }
                 checking = true
                 tools.executeDevToolsMethod("Runtime.evaluate", vkBrowserUserQuery)
                     .thenCompose<VkBrowserSession?> { response ->
@@ -370,7 +377,12 @@ internal object VkWebLoginWindow {
                             checking = false
                             if (!closed && continuation.isActive) {
                                 // Allow redirects to settle before committing the selected identity.
-                                if (session != null && observedUser == session.userId) complete(Result.success(session))
+                                if (session != null && observedUser == session.userId) {
+                                    complete(Result.success(session))
+                                } else if (session == null) {
+                                    timer.stop()
+                                    continueButton.isEnabled = true
+                                }
                                 observedUser = session?.userId
                             }
                         }
@@ -418,7 +430,13 @@ internal object VkWebLoginWindow {
                     browser = created
                     window.contentPane.add(created.uiComponent)
                     window.isVisible = true
-                    timer.start()
+                    // Let the user finish selecting an account in VK before checking it.
+                    continueButton.addActionListener {
+                        observedUser = null
+                        continueButton.isEnabled = false
+                        timer.initialDelay = 0
+                        timer.start()
+                    }
                     onStatus("Отсканируй QR приложением ВК или войди любым способом")
                 } catch (failure: Exception) {
                     complete(Result.failure(failure))

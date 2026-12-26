@@ -970,7 +970,8 @@ VK: {0}	VK: {0}	VK：{0}
 Chromium будет удалён при следующем запуске ToneShelf.	Chromium will be removed the next time ToneShelf starts.	Chromium 将在 ToneShelf 下次启动时移除。
 Не удалось удалить Chromium.	Could not remove Chromium.	无法移除 Chromium。
 Повторить удаление	Retry removal	重试移除
-Войти через браузер (QR)	Sign in through the browser (QR)	通过浏览器登录（二维码）
+Войти по QR или номеру	Sign in by QR or phone number	通过二维码或手机号登录
+Если QR открывает другой аккаунт, войди по номеру телефона.	If the QR code opens a different account, sign in with your phone number.	如果扫码打开了其他账户，请使用手机号登录。
 Войди в VK через браузер в настройках.	Sign in to VK through the browser in Settings.	请在设置中通过浏览器登录 VK。
 Не удалось войти через браузер.	Could not sign in through the browser.	无法通过浏览器登录。
 Введите код двухфакторной проверки.	Enter the two-factor code.	请输入两步验证码。
@@ -1077,6 +1078,10 @@ Chromium установлен	Chromium is installed	Chromium 已安装
 Собираем очередь…	Preparing the queue…	正在准备播放队列…
 Нет доступных треков для воспроизведения.	No tracks available to play.	没有可播放的曲目。
 Подключить аккаунт VK	Connect VK account	连接 VK 账户
+Этот аккаунт уже подключён	This account is already connected	此账户已连接
+Выбери другой аккаунт VK.	Choose a different VK account.	请选择其他 VK 账户。
+Выбрать другой	Choose another	选择其他账户
+Проверить выбранный аккаунт VK	Check the selected VK account	检查所选 VK 账户
 VK вернул другую медиатеку. Повтори вход в нужный аккаунт.	VK returned a different library. Sign in to the intended account again.	VK 返回了其他账户的音乐库。请重新登录所需账户。
 Сменить аккаунт	Switch account	切换账户
 Рекомендации	Recommendations	推荐

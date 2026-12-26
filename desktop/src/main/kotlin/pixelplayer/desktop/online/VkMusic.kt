@@ -358,7 +358,8 @@ internal class VkMusicAccount(private val appDirectory: Path) {
 
     suspend fun yandexLogin(): String = VkWebLoginWindow.openYandex(browserDir)
 
-    suspend fun webLogin(confirm: suspend (VkMusicProfile) -> Boolean): VkQrConfirmed? {
+    suspend fun webLogin(confirm: suspend (VkMusicProfile, List<String>) -> Boolean) {
+        val previous = profile.value
         webLoginStatus.value = null
         // Явный вход через браузер ВСЕГДА открывает окно для свежего QR — даже если
         // сохранённая сессия ещё жива. Тихое восстановление живёт в restoreSession().
@@ -375,26 +376,32 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         val captured = VkCookieJar().apply { importWeb(browserSession.cookies) }
         // Сразу после ввода кода куки и сессия ещё оседают — al_audio может отвечать "3"
         // несколько секунд. Повторяем проверку, прежде чем объявлять сессию негодной.
-        var ownerId: Long? = null
+        var owner: LibraryOwner? = null
         var authError: IOException? = null
         for (attempt in 1..5) {
             try {
-                ownerId = resolveSessionOwner(captured)
-                if (ownerId == browserSession.userId) break
+                owner = resolveSessionOwner(captured)
+                if (owner?.id == browserSession.userId) break
             } catch (e: IOException) {
                 authError = e
             }
             if (attempt < 5) delay(3000)
         }
-        val finalOwnerId = ownerId ?: throw (authError
+        val library = owner ?: throw (authError
             ?: IOException(tr("Не удалось определить пользователя VK.")))
-        if (finalOwnerId != browserSession.userId) {
+        if (library.id != browserSession.userId) {
             throw IOException(tr("VK вернул другую медиатеку. Повтори вход в нужный аккаунт."))
         }
-        if (!confirm(VkMusicProfile("id$finalOwnerId"))) return null
-        debugLog("webLogin owner_id=$finalOwnerId")
-        runInterruptible(Dispatchers.IO) { finishWebLogin(finalOwnerId, captured) }
-        return VkQrConfirmed(superAppToken = "", userId = finalOwnerId)
+        val candidate = VkMusicProfile("id${library.id}")
+        if (!confirm(candidate, library.preview)) return
+        runInterruptible(Dispatchers.IO) {
+            synchronized(this@VkMusicAccount) {
+                if (profile.value != previous || candidate.handle == previous?.handle) {
+                    throw IOException(tr("Выбери другой аккаунт VK."))
+                }
+                finishWebLogin(library.id, captured)
+            }
+        }
     }
 
     /**
@@ -407,21 +414,25 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         }
         if (jar.notEmpty()) {
             if (cachedUserId != null) return true
-            runCatching { resolveSessionOwner() }.getOrNull()?.let { ownerId ->
-                debugLog("restoreSession: owner_id=$ownerId по сохранённым кукам")
-                finishWebLogin(ownerId)
-                return true
+            val restoring = jar
+            runCatching { resolveSessionOwner(restoring) }.getOrNull()?.let { owner ->
+                synchronized(this) {
+                    if (jar === restoring && cachedUserId == null) finishWebLogin(owner.id)
+                    return cachedUserId != null
+                }
             }
         }
         return false
     }
+
+    private data class LibraryOwner(val id: Long, val preview: List<String>)
 
     /**
      * Проверяет веб-сессию запросом личной секции аудио. Ответ payload "3" — VK сессию
      * не принял; иначе owner_id берём из statsMeta.id ответа (remixuid/числовая p/feed
      * надёжно не работают: remixuid отсутствует, p — токен vk1.a, feed отдаёт 302).
      */
-    private suspend fun resolveSessionOwner(cookies: VkCookieJar = jar): Long? {
+    private suspend fun resolveSessionOwner(cookies: VkCookieJar): LibraryOwner? {
         val body = runCatching {
             postForm("https://vk.ru/al_audio.php", linkedMapOf(
                 "al" to "1", "claim" to "0", "act" to "section", "is_layer" to "0", "section" to "all",
@@ -435,7 +446,8 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         debugLog("webLogin al_audio → payload[0]=$status, statsMeta.id=$ownerId, ${body.length} байт")
         if (status == "3") throw IOException(tr("VK не принял сессию для музыки — войди заново."))
         if (status != "0") return null
-        return ownerId ?: cookies.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 }
+        val id = ownerId ?: cookies.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 } ?: return null
+        return LibraryOwner(id, json.vkLibraryPreview())
     }
 
     @Synchronized

@@ -61,7 +61,7 @@ import pixelplayer.desktop.library.artistCredits
 import pixelplayer.desktop.library.groupLibrary
 import pixelplayer.desktop.library.probeFileInfo
 import pixelplayer.desktop.library.MAX_ARTWORK_BYTES
-import pixelplayer.desktop.ui.prepareArtistImage
+import pixelplayer.desktop.ui.validatedArtwork
 import pixelplayer.desktop.online.MusicServer
 import pixelplayer.desktop.online.MusicServerAuthenticationExpired
 import pixelplayer.desktop.online.PlaybackCache
@@ -133,6 +133,8 @@ import pixelplayer.desktop.online.StandaloneDownloadRecord
 import pixelplayer.desktop.online.downloadAttributes
 import pixelplayer.desktop.online.scanStandaloneDownloads
 import pixelplayer.desktop.online.saveVkDownload
+import pixelplayer.desktop.online.savedVkArtwork
+import pixelplayer.desktop.online.vkSavedDownloadMatch
 import pixelplayer.desktop.online.clearVkPlaybackCache
 import pixelplayer.desktop.online.prepareVkPlaybackCache
 import pixelplayer.desktop.online.isVkStream
@@ -213,11 +215,13 @@ class PlayerModel internal constructor(
     @Volatile private var jioSaavnSearchMatches = emptyMap<String, JioSaavnMatch>()
     @Volatile private var jioSaavnPlayingMatches = emptyMap<String, JioSaavnMatch>()
     @Volatile private var vkMusicAccount: VkMusicAccount? = null
+    private var vkOwner: String? = null
     private var vkAudio: VkAudioClient? = null
     private var vkProxy: VkStreamProxy? = null
     @Volatile private var vkPlayingMatches = emptyMap<String, VkTrack>()
     private val vkLocalFiles = ConcurrentHashMap<String, Path>()
     private val vkPlayDir = dataDir.resolve("vk-play")
+    private val vkArtworkDir = dataDir.resolve("vk-artwork")
     private val vkCacheLocks = Array(32) { Mutex() }
     private val vkTransfer = MutableStateFlow<VkDownloadTransfer?>(null)
     internal val vkDownload = vkTransfer.asStateFlow()
@@ -779,7 +783,11 @@ class PlayerModel internal constructor(
                         ?.takeIf { vkImageUri(it) != null }?.let(ArtworkFetch::read)
                     remoteTrack != null -> downloadedTrack(remoteTrack.downloadKey)?.let(library::artwork)
                         ?: remoteTrack.artworkUrl?.let(ArtworkFetch::read)
-                    else -> library.artwork(track)
+                    else -> {
+                        val id = if (" [VK " in track.path) vkSavedDownloadMatch(Path.of(track.path))?.groupValues?.get(1) else null
+                        if (id == null) library.artwork(track)
+                        else savedVkArtwork(vkArtworkDir, id) { null } ?: library.artwork(track)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -836,7 +844,7 @@ class PlayerModel internal constructor(
         val keys = withContext(disk) {
             val bytes = image?.let { path ->
                 require(Files.size(path) in 1..MAX_ARTWORK_BYTES.toLong()) { tr("Выбери изображение размером до 10 МБ.") }
-                prepareArtistImage(Files.readAllBytes(path))
+                validatedArtwork(Files.readAllBytes(path))
                     ?: throw IllegalArgumentException(tr("Не удалось открыть выбранное изображение."))
             }
             library.setArtistArtwork(key, bytes)
@@ -1110,6 +1118,7 @@ class PlayerModel internal constructor(
 
     internal fun setJioSaavnDownloadFolder(folder: Path?) {
         val directory = folder?.toAbsolutePath()?.normalize()?.toString()
+        if (directory != ui.jioSaavnDownloadFolder) lastJioSaavnFailure.value = null
         mutable.update { it.copy(jioSaavnDownloadFolder = directory, jioSaavnDownloaded = emptySet()) }
         val matches = (jioSaavnPlayingMatches + jioSaavnSearchMatches).values
         scope.launch { refreshJioDownloads(matches) }
@@ -1314,8 +1323,23 @@ class PlayerModel internal constructor(
     }
 
     internal fun attachVkMusic(account: VkMusicAccount) {
-        if (vkMusicAccount === account) return
+        val owner = account.profile.value?.handle
+        if (vkMusicAccount === account && vkOwner == owner) return
+        val switching = vkOwner != null && vkOwner != owner
+        vkOwner = owner
         vkMusicAccount = account
+        if (switching) {
+            vkPrefetchJob?.cancel()
+            val stop = ui.current?.path?.let(::isVkStream) == true
+            if (stop) stopPlayback()
+            queue.remap { it.takeUnless(::isVkStream) }
+            if (stop) {
+                mutable.update { it.copy(current = null, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = 0, fileInfo = null) }
+                if (queue.peek() != null) nextTrack(automatic = false, preservePlayback = true)
+            }
+            rebuildQueue()
+            persistAsync()
+        }
         vkAudio = null
         vkProxy?.close()
         vkProxy = null
@@ -1465,6 +1489,16 @@ class PlayerModel internal constructor(
         }
     }
 
+    internal suspend fun downloadedVkArtwork(track: VkTrack): ByteArray? = runInterruptible(Dispatchers.IO) {
+        try {
+            savedVkArtwork(vkArtworkDir, track.downloadId) {
+                track.thumb.takeIf { vkImageUri(it) != null }?.let(ArtworkFetch::read)?.let(::validatedArtwork)
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     internal fun downloadVk(track: VkTrack) {
         val folder = ui.vkDownloadFolder ?: return error(downloadFolderMessage("VK Music"))
         val id = track.downloadId
@@ -1487,6 +1521,7 @@ class PlayerModel internal constructor(
                     if (it.vkDownloadFolder != folder) it else it.copy(vkDownloaded = it.vkDownloaded + id)
                 }
                 notify(tr("Трек сохранён: {0}", saved.fileName.toString()))
+                scope.launch { downloadedVkArtwork(track) }
                 refreshStandaloneDownloads()
                 indexOnlineDownload(saved)
             } catch (_: TimeoutCancellationException) {
@@ -1509,11 +1544,7 @@ class PlayerModel internal constructor(
 
     internal fun downloadJioSaavn(match: JioSaavnMatch) {
         if (jioSaavnTransfer.value != null || match.id in ui.jioSaavnDownloaded) return
-        val folder = ui.jioSaavnDownloadFolder
-        if (folder == null) {
-            lastJioSaavnFailure.value = match.id
-            return error(downloadFolderMessage("JioSaavn"))
-        }
+        val folder = ui.jioSaavnDownloadFolder ?: return error(downloadFolderMessage("JioSaavn"))
         if (lastJioSaavnFailure.value == match.id) lastJioSaavnFailure.value = null
         jioSaavnTransfer.value = JioSaavnTransfer(match)
         jioSaavnDownloadJob = scope.launch {
@@ -3080,7 +3111,7 @@ internal data class VkDownloadTransfer(val track: VkTrack, val progress: Float? 
     val id get() = track.downloadId
 }
 
-private object ArtworkFetch {
+internal object ArtworkFetch {
     private val client = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()
 
     fun read(url: String): ByteArray? {

@@ -433,18 +433,11 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return parsed
     }
 
-    private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
-        val payload = this["payload"]?.asVkArray() ?: return null
-        val body = payload.getOrNull(1)?.asVkArray() ?: return null
-        val first = body.getOrNull(0) ?: return null
-        return first to (body.getOrNull(1) ?: JsonObject(emptyMap()))
-    }
-
     /** Tracks + pagination cursor ("sectionId|nextFrom") of a section/load_catalog_section response. */
     private fun parseSectionPage(response: JsonObject): Pair<List<VkTrack>, String?> {
         val (_, data) = response.vkPayloadPair() ?: return emptyList<VkTrack>() to null
         val dataObject = data.asVkObject() ?: return emptyList<VkTrack>() to null
-        val playlist = dataObject.objectAt("playlist") ?: dataObject.objectAt("playlistData")
+        val playlist = dataObject.sectionPlaylist()
         val trackUserId = account.cachedUserId ?: 0
         val items = playlist?.arrayAt("list").orEmpty().mapNotNull { parseTrackArray(it, trackUserId) }
         val sectionId = dataObject.stringAt("section_id") ?: dataObject.stringAt("sectionId") ?: return items to null
@@ -462,6 +455,23 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
 }
 
 // ---------------------------------- parsing ----------------------------------
+
+private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
+    val body = this["payload"].asVkArray()?.getOrNull(1).asVkArray() ?: return null
+    return (body.firstOrNull() ?: return null) to (body.getOrNull(1) ?: JsonObject(emptyMap()))
+}
+
+private fun JsonObject.sectionPlaylist() = objectAt("playlist") ?: objectAt("playlistData")
+
+internal fun JsonObject.vkLibraryPreview(): List<String> =
+    vkPayloadPair()?.second.asVkObject()?.sectionPlaylist()?.arrayAt("list").orEmpty()
+        .asSequence().mapNotNull { item ->
+            fun field(key: String, index: Int) = vkUnescape(item.asVkObject()?.stringAt(key)
+                ?: (item.asVkArray()?.getOrNull(index) as? JsonPrimitive)?.content.orEmpty()).trim()
+            val title = field("title", 3).ifBlank { return@mapNotNull null }
+            val artist = field("artist", 4)
+            if (artist.isBlank()) title else "$title — $artist"
+        }.take(3).toList()
 
 /** Parses an al_audio track array (indices fixed by the web client layout). */
 internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
