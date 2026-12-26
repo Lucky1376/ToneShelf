@@ -1,6 +1,7 @@
 package pixelplayer.desktop.ui
 
 import pixelplayer.desktop.library.AlbumGroup
+import pixelplayer.desktop.library.AlbumKey
 import pixelplayer.desktop.library.ArtistGroup
 import pixelplayer.desktop.library.LibraryQuery
 import pixelplayer.desktop.library.Track
@@ -39,10 +40,10 @@ private fun <T : Comparable<T>> List<T>.mostCommon(): T? =
     groupingBy { it }.eachCount().entries
         .maxWithOrNull(compareBy<Map.Entry<T, Int>> { it.value }.thenByDescending { it.key })?.key
 
-internal fun artistDiscography(artist: ArtistGroup, albums: List<AlbumGroup>): List<ArtistRelease> {
-    val releaseKeys = artist.releaseKeys.toHashSet()
+internal fun artistDiscography(artist: ArtistGroup, albums: Map<AlbumKey, AlbumGroup>): List<ArtistRelease> {
     val creditedPaths = artist.tracks.mapTo(hashSetOf(), Track::path)
-    return albums.filter { it.key in releaseKeys }.map { album ->
+    return artist.releaseKeys.mapNotNull { key ->
+        val album = albums[key] ?: return@mapNotNull null
         ArtistRelease(
             album,
             album.tracks.mapNotNull(Track::releaseYear).mostCommon(),

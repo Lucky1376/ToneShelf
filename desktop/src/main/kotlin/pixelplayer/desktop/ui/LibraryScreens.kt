@@ -110,20 +110,13 @@ internal fun HomePage(
     LaunchedEffect(suggestions) {
         suggestions.value = withContext(Dispatchers.Default) { suggestHomeTracks(tracks, state.favorites, recent, current) }
     }
-    val byKey = remember(groups) { groups.albums.associateBy(AlbumGroup::key) }
-    val latest = remember(groups) {
-        groups.albums.filter { it.key.title.isNotBlank() }.sortedByDescending { album ->
-            album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0
-        }.take(16)
-    }
     val albums = remember(groups, recent, current) {
-        val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(byKey::get) }
-        (played + latest).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
+        val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(groups.albumsByKey::get) }
+        (played + groups.latestAlbums).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
     }
     val artists = remember(groups, recent, favorites) {
         val active = (recent + favorites).flatMap { it.artistCredits() }.map { it.lowercase(java.util.Locale.ROOT) }
-        val byKey = groups.artists.associateBy(ArtistGroup::key)
-        (active.mapNotNull(byKey::get) + groups.artists.sortedByDescending { it.tracks.size })
+        (active.mapNotNull(groups.artistsByKey::get) + groups.mostRepresentedArtists)
             .distinctBy(ArtistGroup::key).take(16)
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(17.dp),
@@ -347,14 +340,14 @@ internal fun LibraryPage(
     if (section == null) {
         when (destination) {
             is LibraryDestination.Album -> {
-                val album = catalog.albums.firstOrNull { it.key == destination.key }
+                val album = catalog.albumsByKey[destination.key]
                 if (album != null) AlbumDetail(album, state, model, edit, onBack)
                 else MissingLibraryGroup(tr("Альбом не найден"), onBack)
             }
             is LibraryDestination.Artist -> {
-                val artist = catalog.artists.firstOrNull { it.key == destination.key }
+                val artist = catalog.artistsByKey[destination.key]
                 if (artist != null) sectionState.SaveableStateProvider("artist:${artist.key}") {
-                    ArtistDetail(artist, catalog.albums, state, model, edit,
+                    ArtistDetail(artist, catalog.albumsByKey, state, model, edit,
                         openAlbum = { onOpen(LibraryDestination.Album(it)) }, back = onBack,
                         photoActions = { ArtistPhotoMenu(artist, state, model) })
                 }

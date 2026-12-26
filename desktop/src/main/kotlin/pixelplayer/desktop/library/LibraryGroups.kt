@@ -16,7 +16,15 @@ internal data class LibraryGroups(
     val albums: List<AlbumGroup>,
     val artists: List<ArtistGroup>,
     val albumByPath: Map<String, AlbumKey>,
-)
+) {
+    // Build these once on the library worker, before Home or the player needs them.
+    val albumsByKey = albums.associateBy(AlbumGroup::key)
+    val artistsByKey = artists.associateBy(ArtistGroup::key)
+    val latestAlbums = albums.filter { it.key.title.isNotBlank() }.sortedByDescending {
+        it.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0
+    }.take(16)
+    val mostRepresentedArtists = artists.sortedByDescending { it.tracks.size }.take(16)
+}
 
 private val unknown = setOf("", "<unknown>", "unknown", "unknown artist", "unknown album", "неизвестный исполнитель")
 private fun String.knownTag() = trim().takeUnless { identity(it) in unknown }.orEmpty()

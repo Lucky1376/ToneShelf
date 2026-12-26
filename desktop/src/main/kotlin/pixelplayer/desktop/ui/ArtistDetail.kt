@@ -45,7 +45,7 @@ private val ArtistTrackSorts = listOf(LibrarySort.Original, LibrarySort.Title, L
 @Composable
 internal fun ArtistDetail(
     artist: ArtistGroup,
-    albums: List<AlbumGroup>,
+    albums: Map<AlbumKey, AlbumGroup>,
     state: PlayerState,
     model: PlayerModel,
     edit: (Track) -> Unit,
