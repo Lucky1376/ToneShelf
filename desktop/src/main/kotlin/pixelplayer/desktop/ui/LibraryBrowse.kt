@@ -42,6 +42,8 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -117,6 +119,7 @@ internal fun BrowseTile(
     subtitle: String,
     modifier: Modifier = Modifier,
     open: () -> Unit,
+    current: Boolean? = null,
     image: @Composable (Modifier) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -127,18 +130,22 @@ internal fun BrowseTile(
     val color by animateColorAsState(if (hovered || focused) colors.secondaryContainer else colors.surfaceContainer,
         spatialMotion(motion), label = "Cover background")
     val inset by animateDpAsState(if (hovered || focused) 4.dp else 8.dp, spatialMotion(motion), label = "Cover inset")
-    val shape = RoundedCornerShape(24.dp)
-    Column(modifier.fillMaxWidth().pressMotion(interaction, .97f).clip(shape).background(color)
+    val highlight = if (current != null) playbackHighlight(current) else 0f
+    val shape = RoundedCornerShape(24.dp + 12.dp * highlight)
+    val fill = androidx.compose.ui.graphics.lerp(color, colors.primaryContainer, highlight)
+    Column(modifier.fillMaxWidth().pressMotion(interaction, .97f).clip(shape).background(fill)
+        .then(if (current != null) Modifier.semantics { selected = current } else Modifier)
         .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
         .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
             onClickLabel = title, onClick = open)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(inset)) {
-            image(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp - inset)))
+            image(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp - inset + 56.dp * highlight)))
         }
         Column(Modifier.padding(start = 13.dp, end = 13.dp, bottom = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, if (motion && (hovered || focused)) Modifier.basicMarquee() else Modifier, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(subtitle, if (motion && (hovered || focused)) Modifier.basicMarquee() else Modifier,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

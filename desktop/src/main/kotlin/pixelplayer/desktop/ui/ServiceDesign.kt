@@ -1,6 +1,7 @@
 package pixelplayer.desktop.ui
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -316,10 +317,24 @@ internal fun ServiceNotice(message: String, loading: Boolean = false, retry: (()
 }
 
 @Composable
-internal fun Modifier.trackOutline(current: Boolean, shape: Shape): Modifier =
-    semantics { selected = current }.then(
-        if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
-    )
+internal fun playbackHighlight(current: Boolean): Float {
+    val target = if (current) 1f else 0f
+    if (!LocalPixelMotion.current) return target
+    var progress by remember { mutableFloatStateOf(target) }
+    if (progress != target) LaunchedEffect(current) {
+        animate(progress, target, animationSpec = tween(400)) { value, _ -> progress = value }
+    }
+    return progress
+}
+
+@Composable
+internal fun Modifier.trackSurface(
+    current: Boolean?, color: Color, corner: Dp = 24.dp, progress: Float = playbackHighlight(current == true),
+): Modifier {
+    val shape = RoundedCornerShape(corner + (50.dp - corner) * progress)
+    val fill = lerp(color, MaterialTheme.colorScheme.primaryContainer, .78f * progress)
+    return clip(shape).background(fill).then(if (current != null) Modifier.semantics { selected = current } else Modifier)
+}
 
 @Composable
 internal fun Modifier.tonalStateLayer(source: MutableInteractionSource, tint: Color = MaterialTheme.colorScheme.onSurface): Modifier {
@@ -327,7 +342,7 @@ internal fun Modifier.tonalStateLayer(source: MutableInteractionSource, tint: Co
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     val opacity by animateFloatAsState(
-        when { pressed -> .13f; focused -> .11f; hovered -> .065f; else -> 0f },
+        when { pressed -> .13f; focused && LocalKeyboardFocus.current -> .11f; hovered -> .065f; else -> 0f },
         if (LocalPixelMotion.current) tween(150) else snap(), label = "Control highlight",
     )
     return drawWithContent {
@@ -356,12 +371,12 @@ internal fun MusicTrackRow(
     val hovered by source.collectIsHoveredAsState()
     val motion = LocalPixelMotion.current
     val focused by source.collectIsFocusedAsState()
+    val focusVisible = focused && LocalKeyboardFocus.current
+    val highlight = playbackHighlight(current)
     val bg by animateColorAsState(when {
-        current -> c.primaryContainer
-        hovered || menu || focused -> c.surfaceContainerHighest
+        hovered || menu || focusVisible -> c.surfaceContainerHighest
         else -> c.surfaceContainerLow
-    }, spatialMotion(LocalPixelMotion.current), label = "Track")
-    val shape = RoundedCornerShape(19.dp)
+    }, if (motion) tween(150) else snap(), label = "Track")
     val pause = current && playing && togglesCurrent
     val description: @Composable (Modifier) -> Unit = {
         Column(it, verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -371,21 +386,21 @@ internal fun MusicTrackRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Row(Modifier.fillMaxWidth().pressMotion(source, .989f).clip(shape).background(bg)
-        .trackOutline(current, shape)
+    Row(Modifier.fillMaxWidth().pressMotion(source, .989f)
+        .trackSurface(current, bg, 19.dp, highlight)
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled,
             onClickLabel = if (pause) tr("Пауза") else tr("Играть {0}", title), onClick = play)
         .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         if (position != null) Box(Modifier.width(28.dp), Alignment.Center) {
             when {
-                enabled && (hovered || focused) -> PixelIcon(if (pause) Glyph.Pause else Glyph.Play, null, Modifier.size(20.dp), c.primary)
+                enabled && (hovered || focusVisible) -> PixelIcon(if (pause) Glyph.Pause else Glyph.Play, null, Modifier.size(20.dp), c.primary)
                 current && playing -> PixelIcon(Glyph.Stats, tr("Играет"), Modifier.size(20.dp), c.primary)
                 current -> PixelIcon(Glyph.Play, null, Modifier.size(20.dp), c.primary)
                 else -> Text(position.toString(), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
             }
         }
-        artwork(Modifier.size(46.dp))
+        artwork(Modifier.size(46.dp).then(if (highlight > 0f) Modifier.clip(RoundedCornerShape(12.dp + 11.dp * highlight)) else Modifier))
         description(Modifier.weight(1f))
         if (duration.isNotBlank()) Text(duration, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         quick()

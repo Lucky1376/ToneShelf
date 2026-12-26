@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +78,7 @@ private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     val isMusicService: Boolean get() = this == VkMusic || this == YandexMusic
 }
 internal enum class Stage { Now, Lyrics, Queue }
+internal val LocalKeyboardFocus = compositionLocalOf { false }
 
 private data class PageEntry(
     val page: Page,
@@ -271,7 +275,7 @@ internal fun PixelPlayerApp(
             }
             else -> current?.artistCredits().orEmpty().mapNotNull { name ->
                 val key = name.lowercase(Locale.ROOT)
-                grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
+                grouping.artistsByKey[key]?.let { ArtistOption(it.name, key) }
             }
         }
     }
@@ -297,15 +301,30 @@ internal fun PixelPlayerApp(
     }
 
     val animated = state.appearance.animations && motionEnabled
+    var keyboardFocus by remember { mutableStateOf(false) }
+    val inputMode = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) keyboardFocus = false
+            }
+        }
+    }.onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) keyboardFocus = true
+        false
+    }
+    val hue = cover?.hue.takeIf { state.appearance.albumColors }
+    val accent = if (state.appearance.albumColors && cover != null && hue == null) 0x808080
+        else state.appearance.activeCustomAccentRgb
     CompositionLocalProvider(
+        LocalKeyboardFocus provides keyboardFocus,
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
         LocalDownloadedPaths provides state.downloadedPaths,
         LocalPixelMotion provides animated,
     ) {
         if (fullscreen) {
-            PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
-                Box(Modifier.fillMaxSize()) {
+            PixelTheme(true, hue, accent) {
+                Box(Modifier.fillMaxSize().then(inputMode)) {
                     ImmersivePlayer(
                         state, model, cover, onExitFullscreen, openCurrentAlbum, currentArtists, openCurrentArtist,
                     )
@@ -314,12 +333,12 @@ internal fun PixelPlayerApp(
             }
             return@CompositionLocalProvider
         }
-        PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
+        PixelTheme(state.dark, hue, accent) {
         if (preparing) {
             PreparePlayerEffects(state, model, cover)
         }
         Surface(
-            Modifier.fillMaxSize().onPreviewKeyEvent {
+            Modifier.fillMaxSize().then(inputMode).onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     it.isCtrlPressed && it.key == Key.F -> { selectPage(Page.Search); true }

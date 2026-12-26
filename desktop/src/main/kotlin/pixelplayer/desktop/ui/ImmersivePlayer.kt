@@ -81,7 +81,7 @@ internal fun ImmersivePlayer(
             val art: @Composable (Modifier) -> Unit = { bounds ->
                 transition.AnimatedContent(
                     modifier = bounds.coverSwipe(model, track.path).clip(shape)
-                        .playerLink(tr("Открыть альбом"), openAlbum, onArt = true),
+                        .playerLink(tr("Открыть альбом"), openAlbum, showHover = false),
                     contentKey = { it.track.path },
                     transitionSpec = { trackEnter(animate) togetherWith trackExit(animate) },
                 ) { shown -> Cover(shown.cover, Modifier.fillMaxSize(), shape, shown.track, true) }

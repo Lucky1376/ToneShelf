@@ -100,6 +100,7 @@ internal fun PlaylistControls(enabled: Boolean, play: () -> Unit, shuffle: () ->
     val shuffleSource = remember { MutableInteractionSource() }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton(onClick = play, enabled = enabled, interactionSource = playSource,
+            elevation = null,
             modifier = Modifier.pressMotion(playSource, .95f), shape = RoundedCornerShape(22.dp, 7.dp, 7.dp, 22.dp),
             contentPadding = PaddingValues(horizontal = 12.dp)) {
             PixelIcon(Glyph.Play, null, Modifier.size(16.dp))
@@ -226,11 +227,10 @@ internal fun HomeTrackRows(title: String, tracks: List<Track>, model: PlayerMode
             tracks.take(if (wide) 6 else 3).chunked(if (wide) 2 else 1).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     row.forEach { track ->
-                        val shape = if (recommendations) RoundedCornerShape(22.dp) else RoundedCornerShape(15.dp)
-                        Row(Modifier.weight(1f).clip(shape)
-                            .background(if (recommendations) colors.secondaryContainer else colors.surfaceContainerLow)
-                            .trackOutline(currentPath == track.path, shape)
-                            .interactiveCard(shape, track.displayTitle()) { model.play(track, tracks) }.padding(9.dp),
+                        val corner = if (recommendations) 22.dp else 15.dp
+                        val color = if (recommendations) colors.secondaryContainer else colors.surfaceContainerLow
+                        Row(Modifier.weight(1f).trackSurface(currentPath == track.path, color, corner)
+                            .interactiveCard(RoundedCornerShape(corner), track.displayTitle()) { model.play(track, tracks) }.padding(9.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             Cover(rememberArtwork(model, track), Modifier.size(43.dp),
                                 if (recommendations) Blossom else RoundedCornerShape(9.dp), track)

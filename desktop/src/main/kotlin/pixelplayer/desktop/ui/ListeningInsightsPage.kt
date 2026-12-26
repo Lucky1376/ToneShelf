@@ -243,9 +243,9 @@ private fun InsightRow(
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier.fillMaxWidth().then(if (current != null) Modifier.trackOutline(current, SoftCorner) else Modifier)
+        modifier = Modifier.fillMaxWidth().trackSurface(current, if (index == 0) colors.primaryContainer else colors.surfaceContainerLow)
             .interactiveCard(SoftCorner, title, onClick), shape = SoftCorner,
-        color = if (index == 0) colors.primaryContainer else colors.surfaceContainerLow,
+        color = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = if (index == 0) colors.onPrimaryContainer else colors.onSurface,
     ) {
         Row(

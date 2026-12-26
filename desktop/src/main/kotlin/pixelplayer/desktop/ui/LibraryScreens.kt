@@ -1,12 +1,6 @@
 package pixelplayer.desktop.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
@@ -219,7 +213,7 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
                 Box(Modifier.size(artwork + 12.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(artwork * .95f).offset(x = 4.dp, y = 5.dp).rotate(16f)
                         .clip(RoundedCornerShape(28.dp)).background(colors.onPrimaryContainer.copy(alpha = .12f)))
-                    Cover(cover, Modifier.rotate(angle).size(artwork), Blossom, artTrack, true)
+                    Cover(cover, Modifier.graphicsLayer { rotationZ = angle }.size(artwork), Blossom, artTrack, true)
                 }
             }
             val action = when {
@@ -245,19 +239,16 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
                 if (current != null) MorphingTransportGlyph(playing, colors.onPrimary, 20.dp)
                 else PixelIcon(if (populated) Glyph.Shuffle else Glyph.FolderAdd, null, Modifier.size(19.dp))
                 Spacer(Modifier.width(6.dp))
-                AnimatedContent(
-                    action, modifier = Modifier.clearAndSetSemantics {},
-                    contentAlignment = Alignment.CenterStart,
-                    transitionSpec = {
-                        if (motion) {
-                            (fadeIn(tween(125, delayMillis = 120)) togetherWith fadeOut(tween(90)))
-                                .using(SizeTransform { _, _ -> spatialMotion(true) })
-                        } else {
-                            (EnterTransition.None togetherWith ExitTransition.None).using(null)
-                        }
-                    },
-                    label = "Home playback button label",
-                ) { label -> Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                // Measure both localized labels so the button never clips the fading text.
+                Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    if (current == null) Text(action)
+                    else {
+                        val progress by animateFloatAsState(if (playing) 1f else 0f,
+                            if (motion) tween(220) else snap(), label = "Home playback label")
+                        Text(tr("Пауза"), Modifier.graphicsLayer { alpha = (progress * 2f - 1f).coerceAtLeast(0f) })
+                        Text(tr("Продолжить"), Modifier.graphicsLayer { alpha = (1f - progress * 2f).coerceAtLeast(0f) })
+                    }
+                }
             }
         }
     }
@@ -267,7 +258,8 @@ private fun HomeTrackRail(title: String, tracks: List<Track>, model: PlayerModel
     BrowseRail(title, tracks.size, key = { tracks[it].path }) { index ->
         val track = tracks[index]
         val art = rememberArtwork(model, track, size = ArtworkSize.CARD)
-        BrowseTile(track.displayTitle(), track.displayArtist(), Modifier.width(146.dp).trackOutline(track.path == currentPath, RoundedCornerShape(24.dp)), { model.play(track, tracks) }) {
+        BrowseTile(track.displayTitle(), track.displayArtist(), Modifier.width(146.dp), { model.play(track, tracks) },
+            current = track.path == currentPath) {
             Cover(art, it, RoundedCornerShape(17.dp), track)
         }
     }
@@ -1418,10 +1410,12 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "jiosaavn:${match.id}" }) { _, match ->
-                    Surface(jioArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    val current = state.current?.path == match.track.path
+                    Surface(jioArrival.fillMaxWidth().trackSurface(current, MaterialTheme.colorScheme.surfaceContainerLow),
+                        color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val playing = state.current?.path == match.track.path && state.audio.playing
+                            val playing = current && state.audio.playing
                             FilledTonalIconButton(
                                 onClick = { model.playJioSaavn(match, matches.orEmpty()) },
                                 modifier = Modifier.size(48.dp), shape = RoundedCornerShape(14.dp),

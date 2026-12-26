@@ -216,7 +216,7 @@ private fun NowPlayingBody(
         val short = maxHeight < 510.dp
         val placeArt: @Composable (Modifier) -> Unit = { bounds ->
             Box(artworkModifier.then(bounds).coverSwipe(model, current.path)
-                .clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
+                .clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, showHover = false)) {
                 trackTransition.AnimatedContent(
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = { trackEnter(animated) togetherWith trackExit(animated) },
@@ -337,17 +337,19 @@ internal fun PlayerArtistLabel(
 }
 
 @Composable
-internal fun Modifier.playerLink(label: String, action: (() -> Unit)?, onArt: Boolean = false): Modifier {
+internal fun Modifier.playerLink(label: String, action: (() -> Unit)?, showHover: Boolean = true): Modifier {
     if (action == null) return this
     val link = pointerHoverIcon(PointerIcon.Hand)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val tint = LocalContentColor.current
-    val hover by animateColorAsState(tint.copy(alpha = if (hovered || focused) (if (onArt) .08f else .15f) else 0f),
+    val highlight = (focused && LocalKeyboardFocus.current) || (hovered && showHover)
+    val hover by animateColorAsState(tint.copy(alpha = if (highlight) .15f else 0f),
         spatialMotion(LocalPixelMotion.current), label = "Player link")
     return link.pressMotion(interaction, .975f).drawWithContent { drawContent(); drawRect(hover) }
-        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = action)
+        .clickable(interactionSource = interaction, indication = if (showHover) LocalIndication.current else null,
+            onClickLabel = label, onClick = action)
 }
 
 @Composable
@@ -671,7 +673,7 @@ private fun TransportKey(
     val focus by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val motion = LocalPixelMotion.current
-    val shade = when { pressed -> .22f; focus -> .18f; hover -> .10f; else -> 0f }
+    val shade = when { pressed -> .22f; focus && LocalKeyboardFocus.current -> .18f; hover -> .10f; else -> 0f }
     val tint by animateColorAsState(lerp(container, MaterialTheme.colorScheme.surface, shade),
         if (motion) tween(140) else snap(), label = "Transport hover")
     val animatedStretch = horizontalStretch != 0.dp && LocalPixelMotion.current
@@ -780,12 +782,13 @@ private fun StageToggle(glyph: Glyph, label: String, selected: Boolean, modifier
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
+    val active = pressed || (focused && LocalKeyboardFocus.current)
     val inner by animateDpAsState(if (selected) 17.dp else 7.dp,
         if (motion) tween(180) else snap(), label = "Toggle shape")
     val fill by animateColorAsState(when {
-        selected && pressed -> lerp(colors.primary, colors.onPrimary, .12f)
+        selected && active -> lerp(colors.primary, colors.onPrimary, .12f)
         selected -> colors.primary
-        enabled && (focused || pressed) -> colors.surfaceContainerHighest
+        enabled && active -> colors.surfaceContainerHighest
         enabled && hovered -> lerp(colors.surfaceContainerHigh, colors.onSurface, .09f)
         else -> colors.surfaceContainerHigh
     }, if (motion) tween(150) else snap(), label = "Toggle fill")
@@ -1173,22 +1176,14 @@ private fun NowChip(
 ) {
     val track = state.current ?: return
     val colors = MaterialTheme.colorScheme
-    val rotation = remember(track.path) { Animatable(0f) }
-    val animateArtwork = spinArtwork && LocalPixelMotion.current
-    LaunchedEffect(rotation, animateArtwork, state.audio.playing) {
-        if (!animateArtwork) rotation.snapTo(0f)
-        else if (state.audio.playing) while (true) {
-            rotation.animateTo(360f, tween(((360f - rotation.value) * 32).toInt().coerceAtLeast(1), easing = LinearEasing))
-            rotation.snapTo(0f)
-        }
-    }
     Surface(shape = CircleShape, color = colors.surfaceContainerLowest) {
         Row(
-            Modifier.fillMaxWidth().height(51.dp * scale).padding(horizontal = 6.dp * scale), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().height(if (toggle != null) 60.dp else 51.dp * scale)
+                .padding(horizontal = if (toggle != null) 10.dp else 6.dp * scale), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Box(artworkModifier.size(39.dp * scale).clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, onArt = true)) {
-                Cover(cover, Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation.value }.clipArtwork(artworkShape), null, track)
+            Box(artworkModifier.size(39.dp * scale).clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, showHover = false)) {
+                Cover(cover, Modifier.fillMaxSize().lyricRotation(track.path, spinArtwork, state.audio.playing), null, track)
             }
             TrackLabel(track, Modifier.weight(1f), large = scale > 1.2f, artists = artists, openArtist = openArtist)
             if (toggle != null) {
@@ -1198,6 +1193,19 @@ private fun NowChip(
             }
         }
     }
+}
+
+@Composable
+internal fun Modifier.lyricRotation(path: String, enabled: Boolean, playing: Boolean): Modifier {
+    if (!enabled || !LocalPixelMotion.current) return this
+    val rotation = remember(path) { Animatable(0f) }
+    LaunchedEffect(rotation, playing) {
+        while (playing) {
+            rotation.animateTo(360f, tween(((360f - rotation.value) * 32).toInt().coerceAtLeast(1), easing = LinearEasing))
+            rotation.snapTo(0f)
+        }
+    }
+    return graphicsLayer { rotationZ = rotation.value }
 }
 
 // Read the morph in the layer so moving the cover doesn't recompose the entire player.
@@ -1300,18 +1308,18 @@ internal fun MiniPlayer(
                 Modifier.fillMaxWidth().height(height).padding(horizontal = 7.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    Modifier.weight(1f).interactiveCard(SoftCorner, tr("Открыть плеер"), open).padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Row(Modifier.weight(1f).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     trackTransition.AnimatedContent(
                         modifier = Modifier.size((height - 16.dp).coerceIn(42.dp, 74.dp)).clip(CircleShape)
-                            .playerLink(tr("Открыть альбом"), openAlbum, onArt = true),
+                            .playerLink(if (openAlbum != null) tr("Открыть альбом") else tr("Открыть плеер"),
+                                openAlbum ?: open, showHover = false),
                         contentKey = { it.track.path },
                         transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
                     ) { displayed -> Cover(displayed.cover, Modifier.fillMaxSize(), CircleShape, displayed.track) }
                     trackTransition.AnimatedContent(
-                        modifier = Modifier.weight(1f).clipToBounds(),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                            .interactiveCard(SoftCorner, tr("Открыть плеер"), open)
+                            .padding(start = 10.dp).wrapContentHeight(),
                         contentKey = { it.track.path },
                         transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
                     ) { displayed ->
