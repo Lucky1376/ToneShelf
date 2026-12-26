@@ -99,6 +99,7 @@ internal fun PixelPlayerApp(
     onInstallerStarted: (ProcessBuilder?) -> Unit,
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
+    onEnterFullscreen: () -> Unit,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
     logo: Painter? = null,
@@ -354,7 +355,7 @@ internal fun PixelPlayerApp(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
                 SideEffect { windowUsesDock = wide }
-                val compact = maxWidth < if (connectedMusic.isNotEmpty()) 950.dp else 850.dp
+                val compact = maxWidth < if (connectedMusic.isNotEmpty()) 1080.dp else 900.dp
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
@@ -368,7 +369,7 @@ internal fun PixelPlayerApp(
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
                     Header(
-                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
+                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, onEnterFullscreen,
                         state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
                             if (state.serverNeedsLogin) {
                                 selectPage(Page.Settings)
@@ -567,6 +568,7 @@ private fun Header(
     compact: Boolean,
     playerOnly: Boolean,
     openPlayer: () -> Unit,
+    openFullscreen: () -> Unit,
     busy: Boolean,
     serverBusy: Boolean,
     serverError: String?,
@@ -583,7 +585,6 @@ private fun Header(
     val selectPage by rememberUpdatedState(onPage)
     Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
@@ -597,7 +598,7 @@ private fun Header(
         val musicMode = activePage.isMusicService
         val backSpace = 108.dp
         val navigationSize = tween<IntSize>(300, easing = FastOutSlowInEasing)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(
                 visible = musicMode,
                 enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.End) +
@@ -641,7 +642,7 @@ private fun Header(
                             connectedMusic.forEach { service ->
                                 key(service) {
                                     HeaderTab(service.label, service.glyph, activePage == service && !playerOnly,
-                                        compact = false, enabled = interactive) { selectPage(service) }
+                                        compact = compact, enabled = interactive) { selectPage(service) }
                                 }
                             }
                         } else {
@@ -663,9 +664,9 @@ private fun Header(
                 visible = musicMode,
                 enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.Start) else EnterTransition.None,
                 exit = if (motion) shrinkHorizontally(navigationSize, shrinkTowards = Alignment.Start) else ExitTransition.None,
-            ) { Spacer(Modifier.width(backSpace)) }
+            ) { Spacer(Modifier.width(if (compact) 0.dp else backSpace)) }
         }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             if (serverBusy) {
                 val label = tr("Обновление серверной медиатеки")
@@ -691,8 +692,17 @@ private fun Header(
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
                 if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),
+                Modifier.size(40.dp),
                 onClick = openPlayer,
             )
+            val fullscreenLabel = tr("На весь экран (F11)")
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(fullscreenLabel) } },
+                state = rememberTooltipState(),
+            ) {
+                ToolIcon(Glyph.Fullscreen, fullscreenLabel, Modifier.size(40.dp), onClick = openFullscreen)
+            }
         }
     }
 }

@@ -643,6 +643,12 @@ private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
             range = PlaybackSettings.lyricsFontSizes,
             format = { it.roundToInt().toString() },
         ) { model.setPlayback(settings.copy(lyricsFontSizeSp = it.roundToInt().toFloat())) }
+        LyricsOptionSlider(
+            label = tr("Непрозрачность соседних строк"),
+            value = settings.lyricsInactiveOpacity,
+            range = PlaybackSettings.lyricsOpacityRange,
+            format = { "${(it * 100).roundToInt()}%" },
+        ) { model.setPlayback(settings.copy(lyricsInactiveOpacity = it)) }
         Text(tr("Выравнивание строк"), style = MaterialTheme.typography.titleSmall)
         OptionRow(
             listOf(LyricsTextAlignment.LEFT to tr("Слева"), LyricsTextAlignment.CENTER to tr("По центру"), LyricsTextAlignment.RIGHT to tr("Справа")),

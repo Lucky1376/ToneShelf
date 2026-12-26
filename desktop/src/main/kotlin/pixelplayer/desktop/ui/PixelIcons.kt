@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 internal enum class Glyph(private val viewport: Float, private vararg val paths: String) {
+    Fullscreen(24f, "M4,4H10V6H6V10H4ZM14,4H20V10H18V6H14ZM4,14H6V18H10V20H4ZM18,14H20V20H14V18H18Z"),
     // Brand marks without their backgrounds so Material content colors can tint them.
     VkMusic(100.0f,
         "M80.8,39.9C80.8,37.13,83.07,34.88,85.84,34.88C88.61,34.88,90.88,37.12,90.88,39.9V60.11C90.88,62.88,88.61,65.12,85.84,65.12C83.07,65.12,80.8,62.88,80.8,60.11V39.9Z",

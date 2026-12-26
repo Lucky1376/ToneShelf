@@ -356,6 +356,7 @@ private fun runPlayer(
                                 exitApplication()
                             },
                             fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
+                            onEnterFullscreen = { setFullscreen(true) },
                             onExitFullscreen = { setFullscreen(false) }, logo = icon,
                             onMinimizeToTray = if (linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
                                 { minimizeToTrayRequested = true }

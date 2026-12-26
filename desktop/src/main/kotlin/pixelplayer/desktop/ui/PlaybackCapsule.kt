@@ -57,7 +57,7 @@ internal fun PlaybackCapsule(
     stage: Stage,
     timeline: LyricTimeline,
     onStage: (Stage) -> Unit,
-    editTrack: (Track) -> Unit,
+    editTrack: ((Track) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
@@ -65,9 +65,10 @@ internal fun PlaybackCapsule(
     val wordMotion = motion && state.playback.lyricsMotion
     val position = timeline.position
     val offset = state.lyricsOffsetMs
-    val line = timeline.active.value?.let(timeline.rows::getOrNull)
-    val snippet = line to (track?.displayTitle() ?: tr("Сейчас играет"))
     val lyricsLabel = tr("Текст песни")
+    val line = timeline.active.value?.let(timeline.rows::getOrNull)
+        ?: state.lyrics.firstOrNull()?.takeIf { timeline.rows.isEmpty() }
+    val snippet = line to (if (editTrack == null) lyricsLabel else track?.displayTitle() ?: tr("Сейчас играет"))
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
     val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
         .coerceAtMost(PlaybackCapsuleHeight - 4.dp)
@@ -137,14 +138,17 @@ internal fun PlaybackCapsule(
                 track != null && !isJioSaavnStream(track.path) && !model.isVkTrack(track.path) &&
                     !pixelplayer.desktop.online.isYandexTrack(track.path) && state.serverTracks.none { it.path == track.path }
             }
-            if (track != null && canEdit) {
+            if (track != null && canEdit && editTrack != null) {
                 ToolIcon(Glyph.Edit, tr("Изменить теги"), Modifier.size(36.dp), tint = tint) { editTrack(track) }
             }
-            CapsuleToggle(Glyph.Lyrics, lyricsLabel, stage == Stage.Lyrics, enabled = track != null, action = openLyrics)
-            CapsuleToggle(Glyph.Queue, tr("Очередь"), stage == Stage.Queue) {
-                onStage(if (stage == Stage.Queue) Stage.Now else Stage.Queue)
+            CapsuleToggle(if (editTrack == null) Glyph.Forward else Glyph.Lyrics, lyricsLabel,
+                stage == Stage.Lyrics, enabled = track != null, action = openLyrics)
+            if (editTrack != null) {
+                CapsuleToggle(Glyph.Queue, tr("Очередь"), stage == Stage.Queue) {
+                    onStage(if (stage == Stage.Queue) Stage.Now else Stage.Queue)
+                }
+                AudioOutputPicker(model, tint)
             }
-            AudioOutputPicker(model, tint)
         }
     }
 }

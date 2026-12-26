@@ -47,6 +47,10 @@ class SettingsOptionsTest {
     fun `legacy lyrics size migrates while new numeric sizes stay within slider bounds`() {
         val legacy = Json.decodeFromString<PlaybackSettings>("""{"lyricsSize":"LARGE"}""")
         assertEquals(36f, legacy.lyricsFontSizeSp)
+        assertEquals(.6f, legacy.lyricsInactiveOpacity)
+        assertEquals(.1f, legacy.copy(lyricsInactiveOpacity = -2f).normalized().lyricsInactiveOpacity)
+        assertEquals(1f, legacy.copy(lyricsInactiveOpacity = 2f).normalized().lyricsInactiveOpacity)
+        assertEquals(.6f, legacy.copy(lyricsInactiveOpacity = Float.NaN).normalized().lyricsInactiveOpacity)
         assertEquals(42f, legacy.copy(lyricsFontSizeSp = 57f).normalized().lyricsFontSizeSp)
         assertEquals(23f, legacy.copy(lyricsFontSizeSp = 23f).normalized().lyricsFontSizeSp)
     }

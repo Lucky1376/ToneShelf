@@ -90,6 +90,7 @@ data class PlaybackSettings(
     val lyricsDistanceBlur: Boolean = false,
     val lyricsSpinArtwork: Boolean = false,
     val lyricsBlurNearLines: Int = 2,
+    val lyricsInactiveOpacity: Float = .6f,
 ) {
     fun normalized(): PlaybackSettings = copy(
         seekStepSeconds = seekStepSeconds.takeIf { it in seekSteps } ?: 5,
@@ -100,11 +101,13 @@ data class PlaybackSettings(
             lyricsBlurStrength.coerceIn(lyricsBlurAmounts.start, lyricsBlurAmounts.endInclusive)
         } else 1f,
         lyricsBlurNearLines = lyricsBlurNearLines.coerceIn(lyricsBlurNearLineRange),
+        lyricsInactiveOpacity = lyricsInactiveOpacity.takeIf(Float::isFinite)?.coerceIn(lyricsOpacityRange) ?: .6f,
     )
 
     companion object {
         val seekSteps = listOf(5, 10, 15, 30)
         val lyricsFontSizes = 16f..42f
+        val lyricsOpacityRange = .1f..1f
         val lyricsBlurAmounts = 0.1f..2f
         val lyricsBlurNearLineRange = 0..8
     }

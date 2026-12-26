@@ -93,6 +93,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Выбрать исполнителя	Select artist	选择艺术家
 Выбрать обложку	Select cover	选择封面
 Выбрать фото…	Select photo...	选择照片...
+На весь экран (F11)	Full screen (F11)	全屏 (F11)
 Выйти из полноэкранного режима	Exit full screen mode	退出全屏模式
 Выравнивание строк	Lyrics alignment	歌词对齐
 Высокие	Treble	高音
@@ -330,6 +331,8 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Развернуть плеер	Expand player	展开播放器
 Размер плейлиста превышает 5 МБ.	Playlist exceeds the 5 MiB limit	播放列表大小超过 5 MB。
 Размер текста	Lyrics font size	歌词字号
+Непрозрачность соседних строк	Inactive line opacity	非当前行不透明度
+Свернуть текст	Collapse lyrics	收起歌词
 Размер текста песни превышает 1 МБ.	Lyrics exceed the 1 MiB limit	歌词大小超过 1 MB。
 Размер текста, автопрокрутка и LRCLIB	Text size, autoscroll and LRCLIB	文本大小、自动滚动和 LRCLIB
 Размытие соседних строк	Blur nearby lines	模糊相邻歌词
