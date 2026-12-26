@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0"><img src="docs/badges/badge-release.svg?v=6f08764e1971" alt="Release: 1.0.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg?v=72a7969fc3e8" alt="Downloads: 68"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg?v=3412d90cec44" alt="Downloads: 69"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg?v=23676dcbae34" alt="Stars: 4"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.svg?v=e01c58b49c59" alt="License: GPL-3.0+"></a>
 </p>
