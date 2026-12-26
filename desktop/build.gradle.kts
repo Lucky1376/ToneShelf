@@ -1,5 +1,6 @@
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.io.File
+import java.lang.module.ModuleFinder
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
@@ -89,8 +90,16 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// JBR's built-in jcef shadows jcefmaven's CefApp and cannot read its build_meta.json.
+val browserJvmArgs = if (isWindows && ModuleFinder.ofSystem().find("jcef").isPresent) {
+    val modules = ModuleFinder.ofSystem().findAll().map { it.descriptor().name() }
+        .filter { it.startsWith("java.") || it.startsWith("jdk.") }.sorted()
+    listOf("--limit-modules=" + modules.joinToString(","))
+} else emptyList()
+
 tasks.test {
     useJUnitPlatform()
+    jvmArgs(browserJvmArgs)
 }
 
 tasks.processResources {
@@ -104,6 +113,7 @@ tasks.processResources {
 compose.desktop {
     application {
         mainClass = "pixelplayer.desktop.MainKt"
+        jvmArgs(*browserJvmArgs.toTypedArray())
         nativeDistributions {
             packageName = "ToneShelf"
             packageVersion = playerVersion
