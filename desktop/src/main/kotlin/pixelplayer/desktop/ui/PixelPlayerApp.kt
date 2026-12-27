@@ -201,6 +201,7 @@ internal fun PixelPlayerApp(
         playerOnly = serviceEntries.firstOrNull()?.returnToPlayer == true
     }
     fun openLibrary(destination: LibraryDestination) {
+        if (fullscreen) onExitFullscreen()
         if (page.page == Page.Library && page.library == destination) {
             playerOnly = false
             return
