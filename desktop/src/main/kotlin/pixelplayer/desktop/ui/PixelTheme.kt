@@ -226,7 +226,7 @@ internal fun pixelColorScheme(dark: Boolean, coverHue: Float?, customAccentRgb: 
 internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, customAccentRgb: Int? = null, content: @Composable () -> Unit) {
     val dark = darkOverride ?: isSystemInDarkTheme()
     val target = remember(dark, hue, customAccentRgb) { pixelColorScheme(dark, hue, customAccentRgb) }
-    val scheme = key(dark) {
+    val scheme = if (!LocalPixelMotion.current) target else key(dark) {
         val primary by animateColorAsState(target.primary, tween(350), label = "Accent color")
         val player by animateColorAsState(target.primaryContainer, tween(350), label = "Player surface")
         if (primary == target.primary && player == target.primaryContainer) target

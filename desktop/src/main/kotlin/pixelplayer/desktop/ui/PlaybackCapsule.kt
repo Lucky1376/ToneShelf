@@ -60,18 +60,9 @@ internal fun PlaybackCapsule(
     editTrack: ((Track) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val motion = LocalPixelMotion.current
     val track = state.current
-    val wordMotion = motion && state.playback.lyricsMotion
-    val position = timeline.position
-    val offset = state.lyricsOffsetMs
     val lyricsLabel = tr("Текст песни")
-    val line = timeline.active.value?.let(timeline.rows::getOrNull)
-        ?: state.lyrics.firstOrNull()?.takeIf { timeline.rows.isEmpty() }
-    val snippet = line to (if (editTrack == null) lyricsLabel else track?.displayTitle() ?: tr("Сейчас играет"))
     val openLyrics = { onStage(if (stage == Stage.Lyrics) Stage.Now else Stage.Lyrics) }
-    val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
-        .coerceAtMost(PlaybackCapsuleHeight - 4.dp)
     Surface(
         Modifier.fillMaxWidth().padding(bottom = PlaybackCapsuleGap), shape = CircleShape,
         color = if (track != null) colors.secondaryContainer else colors.surfaceContainer,
@@ -91,48 +82,8 @@ internal fun PlaybackCapsule(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 TrackDownloadBadge(track)
-                AnimatedContent(
-                    snippet, Modifier.weight(1f).height(lyricViewportHeight).clipToBounds(),
-                    contentAlignment = Alignment.CenterStart,
-                    transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
-                    label = "Live lyric",
-                ) { (lyric, title) ->
-                    val text = lyric?.text ?: title
-                    val showTrackTitle = lyric == null
-                    if (!showTrackTitle && text.isBlank()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            InstrumentalNotes(state.audio.playing && motion && state.playback.lyricsMotion, 16.dp)
-                        }
-                        return@AnimatedContent
-                    }
-                    val scroll = rememberScrollState()
-                    var lineCount by remember { mutableIntStateOf(0) }
-                    val overflow = scroll.maxValue
-                    val speed = with(LocalDensity.current) { 28.dp.toPx() }
-                    LaunchedEffect(motion, lineCount, overflow, text) {
-                        if (motion && lineCount > visibleLyricLines && overflow in 1 until Int.MAX_VALUE) {
-                            delay(1000)
-                            if (scroll.value == 0 && !scroll.isScrollInProgress) {
-                                val duration = (overflow / speed * 1_000).toInt().coerceIn(450, 8_000)
-                                scroll.animateScrollTo(overflow, tween(durationMillis = duration, easing = LinearEasing))
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        PixelIcon(if (showTrackTitle) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
-                        val modifier = Modifier.weight(1f).verticalScroll(scroll)
-                        val style = MaterialTheme.typography.labelLarge.copy(
-                            lineHeight = lyricLineHeight,
-                            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-                        )
-                        if (lyric != null) {
-                            TimedLyricText(lyric, position, offset, tint, wordMotion, modifier, style) { lineCount = it.lineCount }
-                        } else Text(text, modifier, style = style, onTextLayout = { lineCount = it.lineCount })
-                    }
-                }
+                LiveLyricLabel(state, timeline,
+                    if (editTrack == null) lyricsLabel else track?.displayTitle() ?: tr("Сейчас играет"), Modifier.weight(1f))
             }
             val canEdit = remember(track?.path, state.serverTracks) {
                 track != null && !isJioSaavnStream(track.path) && !model.isVkTrack(track.path) &&
@@ -149,6 +100,62 @@ internal fun PlaybackCapsule(
                 }
                 AudioOutputPicker(model, tint)
             }
+        }
+    }
+}
+
+@Composable
+internal fun LiveLyricLabel(state: PlayerState, timeline: LyricTimeline, fallback: String, modifier: Modifier) {
+    val tint = LocalContentColor.current
+    val motion = LocalPixelMotion.current
+    val wordMotion = motion && state.playback.lyricsMotion
+    val position = timeline.position
+    val offset = state.lyricsOffsetMs
+    val line = timeline.active.value?.let(timeline.rows::getOrNull)
+        ?: state.lyrics.firstOrNull()?.takeIf { timeline.rows.isEmpty() }
+    val snippet = line to fallback
+    val lyricViewportHeight = with(LocalDensity.current) { (lyricLineHeight * visibleLyricLines.toFloat()).toDp() + 2.dp }
+        .coerceAtMost(PlaybackCapsuleHeight - 4.dp)
+    AnimatedContent(
+        snippet, modifier.height(lyricViewportHeight).clipToBounds(),
+        contentAlignment = Alignment.CenterStart,
+        transitionSpec = { trackEnter(motion) togetherWith trackExit(motion) },
+        label = "Live lyric",
+    ) { (lyric, title) ->
+        val text = lyric?.text ?: title
+        val showTrackTitle = lyric == null
+        if (!showTrackTitle && text.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                InstrumentalNotes(state.audio.playing && motion && state.playback.lyricsMotion, 16.dp)
+            }
+            return@AnimatedContent
+        }
+        val scroll = rememberScrollState()
+        var lineCount by remember { mutableIntStateOf(0) }
+        val overflow = scroll.maxValue
+        val speed = with(LocalDensity.current) { 28.dp.toPx() }
+        LaunchedEffect(motion, lineCount, overflow, text) {
+            if (motion && lineCount > visibleLyricLines && overflow in 1 until Int.MAX_VALUE) {
+                delay(1000)
+                if (scroll.value == 0 && !scroll.isScrollInProgress) {
+                    val duration = (overflow / speed * 1_000).toInt().coerceIn(450, 8_000)
+                    scroll.animateScrollTo(overflow, tween(durationMillis = duration, easing = LinearEasing))
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            PixelIcon(if (showTrackTitle) Glyph.Music else Glyph.Lyrics, null, Modifier.size(16.dp), tint)
+            val modifier = Modifier.weight(1f).verticalScroll(scroll)
+            val style = MaterialTheme.typography.labelLarge.copy(
+                lineHeight = lyricLineHeight,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+            )
+            if (lyric != null) {
+                TimedLyricText(lyric, position, offset, tint, wordMotion, modifier, style) { lineCount = it.lineCount }
+            } else Text(text, modifier, style = style, onTextLayout = { lineCount = it.lineCount })
         }
     }
 }

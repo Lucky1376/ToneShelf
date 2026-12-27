@@ -112,10 +112,10 @@ internal fun ServiceBack(brand: MusicBrand, title: String, back: () -> Unit) {
 internal data class Choice(val title: String, val icon: Glyph? = null, val count: Int? = null)
 
 @Composable
-internal fun ConnectedChoices(options: List<Choice>, selected: Int, choose: (Int) -> Unit) {
+internal fun ConnectedChoices(options: List<Choice>, selected: Int, knownWidth: Dp? = null, choose: (Int) -> Unit) {
     val motion = LocalPixelMotion.current
     val c = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+    val rows: @Composable (Dp) -> Unit = { maxWidth ->
         val dense = options.all { it.icon == null && it.count == null }
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.labelLarge
@@ -139,7 +139,7 @@ internal fun ConnectedChoices(options: List<Choice>, selected: Int, choose: (Int
         val stackCount = maxWidth < 370.dp
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             options.indices.chunked(perLine).forEach { row ->
-                val available = this@BoxWithConstraints.maxWidth.value - 4 * (row.size - 1)
+                val available = maxWidth.value - 4 * (row.size - 1)
                 val equal = available / row.size >= row.maxOf { widths[it] }
                 val extra = (available - row.sumOf { widths[it].toDouble() }.toFloat()).coerceAtLeast(0f) / row.size
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
@@ -155,10 +155,11 @@ internal fun ConnectedChoices(options: List<Choice>, selected: Int, choose: (Int
                         val start = if (index == row.first()) 28.dp else radius
                         val end = if (index == row.last()) 28.dp else radius
                         val shape = RoundedCornerShape(start, end, end, start)
+                        val focused = focus && LocalKeyboardFocus.current
                         val bg by animateColorAsState(when {
-                            active && (focus || pressed) -> lerp(c.primary, c.onPrimary, .12f)
+                            active && (focused || pressed) -> lerp(c.primary, c.onPrimary, .12f)
                             active -> c.primary
-                            focus || pressed -> c.surfaceContainerHighest
+                            focused || pressed -> c.surfaceContainerHighest
                             hover -> c.secondaryContainer
                             else -> c.surfaceContainerHigh
                         }, if (motion) tween(150) else snap(), label = "Selection")
@@ -170,20 +171,20 @@ internal fun ConnectedChoices(options: List<Choice>, selected: Int, choose: (Int
                             .selectable(active, interactionSource = source, indication = null, role = Role.Tab) {
                                 if (!active) choose(index)
                             }.padding(horizontal = 6.dp, vertical = 7.dp), Alignment.Center) {
-                            val label: @Composable () -> Unit = {
-                                Text(option.title, style = MaterialTheme.typography.labelLarge, color = fg,
+                            val label: @Composable (Modifier) -> Unit = { bounds ->
+                                Text(option.title, bounds, style = MaterialTheme.typography.labelLarge, color = fg,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                             if (compact && (option.icon != null || option.count != null && stackCount)) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     option.icon?.let { PixelIcon(it, null, Modifier.size(size), fg) }
                                     option.count?.let { Text("$it", color = fg, style = MaterialTheme.typography.labelLarge) }
-                                    label()
+                                    label(Modifier)
                                 }
                             } else {
                                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                                     option.icon?.let { PixelIcon(it, null, Modifier.size(size), fg) }
-                                    label()
+                                    label(Modifier.weight(1f, fill = false))
                                     option.count?.let {
                                         Text("$it", Modifier.clip(CircleShape).background(fg.copy(alpha = .14f))
                                             .padding(horizontal = 7.dp, vertical = 3.dp), color = fg, style = MaterialTheme.typography.labelMedium)
@@ -196,6 +197,10 @@ internal fun ConnectedChoices(options: List<Choice>, selected: Int, choose: (Int
             }
         }
     }
+    val group = Modifier.fillMaxWidth().selectableGroup()
+    // DropdownMenu asks for intrinsic height, which BoxWithConstraints cannot supply.
+    if (knownWidth == null) BoxWithConstraints(group) { rows(maxWidth) }
+    else Box(group) { rows(knownWidth) }
 }
 
 @Composable

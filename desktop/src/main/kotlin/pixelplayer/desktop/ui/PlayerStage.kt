@@ -158,6 +158,7 @@ internal fun PlayerStage(
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (current != null) SongCardAction(state, model, includeLine = liveStage == Stage.Lyrics)
                 }
                 SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     AnimatedContent(
@@ -527,7 +528,8 @@ private fun PlayerDownloadProgress(progress: Float?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean = false, tight: Boolean = false) {
+internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean = false, tight: Boolean = false,
+                     showTimes: Boolean = true, showSlider: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     if (state.audio.playing && state.audio.buffering) {
         Box(Modifier.fillMaxWidth().height(29.dp), contentAlignment = Alignment.Center) {
@@ -546,7 +548,30 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
             ((drag?.let { (it * duration).toLong() } ?: position.value).coerceAtLeast(0L)) / 1000
         }
     }
-    WavySliderExpressive(
+    val waveform = if (state.appearance.realWaveform) model.waveform.collectAsState().value
+        ?.takeIf { it.first == state.current?.path }?.second else null
+    val markers = remember(state.moments, state.current?.path) {
+        val key = state.current?.path?.let(model::playlistEntry)
+        state.moments.filter { it.path == key }
+    }
+    val thumb = (state.appearance.seekThicknessDp * .68f).coerceAtLeast(6f).dp
+    if (showSlider) WavySliderExpressive(
+        modifier = Modifier.drawWithContent {
+            drawContent()
+            if (duration > 0) {
+                fun x(ms: Long) = thumb.toPx() + (size.width - 2 * thumb.toPx()) * (ms.toFloat() / duration).coerceIn(0f, 1f)
+                val y = 3.dp.toPx()
+                markers.forEach { drawCircle(color, y, Offset(x(it.atMs), y)) }
+                state.section?.let {
+                    val a = Offset(x(it.startMs), y)
+                    val b = Offset(x(it.endMs), y)
+                    drawLine(colors.tertiary, a, b, 2.dp.toPx())
+                    drawCircle(colors.tertiary, y, a)
+                    drawCircle(colors.tertiary, y, b)
+                }
+            }
+        },
+        waveform = waveform,
         value = { drag ?: if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f },
         onValueChange = { drag = it },
         onValueCommit = {
@@ -554,15 +579,16 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
             drag = null
         },
         enabled = duration > 0,
-        isPlaying = state.audio.playing && state.appearance.wavySeek,
+        isPlaying = state.audio.playing && state.appearance.wavySeek && !state.appearance.realWaveform && !state.desktop.game,
         motionEnabled = LocalPixelMotion.current,
         activeTrackColor = color,
         inactiveTrackColor = color.copy(alpha = .28f),
         thumbColor = color,
         strokeWidth = state.appearance.seekThicknessDp.dp,
-        thumbRadius = (state.appearance.seekThicknessDp * .68f).coerceAtLeast(6f).dp,
+        thumbRadius = thumb,
         semanticsLabel = tr("Позиция воспроизведения"),
     )
+    if (!showTimes) return
     Row(Modifier.fillMaxWidth().padding(bottom = if (tight) 0.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(formatClock(elapsedSeconds * 1000), style = MaterialTheme.typography.labelSmall)
         val track = state.current
@@ -747,6 +773,8 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
         RepeatMode.ONE -> tr("Повтор трека")
     }
     var sleepMenu by remember { mutableStateOf(false) }
+    var marking by remember(track?.path) { mutableStateOf<Long?>(null) }
+    if (track != null) marking?.let { MomentDialog(track, model, state, it) { marking = null } }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
             Modifier.widthIn(max = 256.dp).fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerLowest).padding(3.dp),
@@ -760,6 +788,10 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
                     enabled = track != null && (!yandexTrack || !yandexBusy)) {
                     track?.let(model::toggleFavorite)
                 }
+            }
+            StageToggle(Glyph.Bookmark, tr("Любимый момент"), state.section != null, Modifier.weight(1f),
+                enabled = track != null && (track.durationMs > 0 || state.audio.durationMs > 0)) {
+                marking = model.state.value.audio.positionMs
             }
             Box(Modifier.weight(1f)) {
                 StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true) { sleepMenu = true }
@@ -905,8 +937,8 @@ internal fun LyricsPane(
                 }
             } else {
                 if (!timed && !immersive) {
-                    FilledTonalButton(onClick = { search = true }) {
-                        Text(tr("Найти синхронизированный текст"))
+                    FilledTonalButton(onClick = { search = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text(tr("Найти синхронизированный текст"), textAlign = TextAlign.Center)
                     }
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
@@ -1222,7 +1254,7 @@ private fun NowChip(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Box(artworkModifier.size(39.dp * scale).clipArtwork(artworkShape).playerLink(tr("Открыть альбом"), openAlbum, showHover = false)) {
-                Cover(cover, Modifier.fillMaxSize().lyricRotation(track.path, spinArtwork, state.audio.playing), null, track)
+                Cover(cover, Modifier.fillMaxSize().lyricRotation(track.path, spinArtwork && !state.desktop.game, state.audio.playing), null, track)
             }
             TrackLabel(track, Modifier.weight(1f), large = scale > 1.2f, artists = artists, openArtist = openArtist)
             if (toggle != null) {
@@ -1312,7 +1344,7 @@ internal fun Modifier.coverSwipe(model: PlayerModel, trackPath: String): Modifie
 }
 
 @Composable
-private fun LyricTransportKey(playing: Boolean, action: () -> Unit) {
+internal fun LyricTransportKey(playing: Boolean, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (playing) 14.dp else 25.dp, spatialMotion(LocalPixelMotion.current), label = "Lyrics play shape",

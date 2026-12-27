@@ -382,6 +382,7 @@ private fun AppearancePage(state: PlayerState, model: PlayerModel, modifier: Mod
     val preview = state.appearance
     val controls: @Composable (Modifier) -> Unit = { layout ->
         LazyColumn(layout, contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            item("styles") { StylePicker(state, model) }
             item {
                 AppearanceOptions(
                     state = state,
@@ -411,6 +412,18 @@ private fun AppearancePage(state: PlayerState, model: PlayerModel, modifier: Mod
     }
 }
 
+internal fun coverShapeChoices() = listOf(
+    ArtworkShape.ROUNDED to tr("Скруглённая"),
+    ArtworkShape.SQUARE to tr("Квадрат"),
+    ArtworkShape.CIRCLE to tr("Круг"),
+    ArtworkShape.BLOSSOM to tr("Цветок"),
+    ArtworkShape.SQUIRCLE to tr("Суперэллипс"),
+    ArtworkShape.DIAMOND to tr("Ромб"),
+    ArtworkShape.CLOVER to tr("Клевер"),
+    ArtworkShape.STAR to tr("Звезда"),
+    ArtworkShape.CAPSULE to tr("Капсула"),
+)
+
 @Composable
 private fun AppearanceOptions(
     state: PlayerState,
@@ -433,6 +446,32 @@ private fun AppearanceOptions(
         }
     }
     Spacer(Modifier.height(9.dp))
+    SettingsCard(tr("Полноэкранный плеер · F11")) {
+        AudioVisualOptions(settings, model)
+        SceneOptions(settings, model)
+    }
+    DesktopWindowOptions(state, model)
+    Spacer(Modifier.height(9.dp))
+    SearchShortcutOptions(state, model)
+    Spacer(Modifier.height(9.dp))
+    SettingsCard(tr("Плавающий мини-плеер")) {
+        SettingsSwitch(tr("Оставлять развёрнутым"), tr("Показывать управление, даже когда курсор вне окна."), settings.miniPinned) {
+            model.setAppearance(settings.copy(miniPinned = it))
+        }
+        GeometrySlider(tr("Ширина окна"), settings.miniWidthDp, AppearanceSettings.miniWidths, " dp") {
+            model.setAppearance(settings.copy(miniWidthDp = it))
+        }
+        GeometrySlider(tr("Высота свёрнутого окна"), settings.miniHeightDp, AppearanceSettings.miniHeights, " dp") {
+            model.setAppearance(settings.copy(miniHeightDp = it))
+        }
+        GeometrySlider(tr("Высота развёрнутого окна"), settings.miniExpandedHeightDp, AppearanceSettings.miniExpandedHeights, " dp") {
+            model.setAppearance(settings.copy(miniExpandedHeightDp = it))
+        }
+        GeometrySlider(tr("Непрозрачность"), settings.miniOpacity * 100f, 45f..100f, "%") {
+            model.setAppearance(settings.copy(miniOpacity = it / 100f))
+        }
+    }
+    Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Сворачивание окна")) {
         OptionRow(
             listOf(MinimizeBehavior.TASKBAR to tr("На панель задач"), MinimizeBehavior.TRAY to tr("В трей")),
@@ -442,20 +481,7 @@ private fun AppearanceOptions(
     Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Геометрия плеера")) {
         Text(tr("Форма обложки"), style = MaterialTheme.typography.titleSmall)
-        OptionRow(
-            listOf(
-                ArtworkShape.ROUNDED to tr("Скруглённая"),
-                ArtworkShape.SQUARE to tr("Квадрат"),
-                ArtworkShape.CIRCLE to tr("Круг"),
-                ArtworkShape.BLOSSOM to tr("Цветок"),
-                ArtworkShape.SQUIRCLE to tr("Суперэллипс"),
-                ArtworkShape.DIAMOND to tr("Ромб"),
-                ArtworkShape.CLOVER to tr("Клевер"),
-                ArtworkShape.STAR to tr("Звезда"),
-                ArtworkShape.CAPSULE to tr("Капсула"),
-            ),
-            preview.artworkShape,
-        ) { model.setAppearance(settings.copy(artworkShape = it)) }
+        OptionRow(coverShapeChoices(), preview.artworkShape) { model.setAppearance(settings.copy(artworkShape = it)) }
         if (preview.artworkShape in setOf(ArtworkShape.ROUNDED, ArtworkShape.SQUIRCLE, ArtworkShape.DIAMOND)) {
             GeometrySlider(tr("Радиус углов"), preview.artworkCornerRadiusDp, AppearanceSettings.artworkCornerRadii, " dp") {
                 onPreview(preview.copy(artworkCornerRadiusDp = it.roundToInt().toFloat()))
@@ -487,7 +513,10 @@ private fun AppearanceOptions(
         OptionRow(listOf(true to tr("Слева"), false to tr("Справа")), settings.playerOnLeft) {
             model.setAppearance(settings.copy(playerOnLeft = it))
         }
-        SettingsSwitch(tr("Волнистая шкала"), tr("Форма шкалы перемотки в большом плеере."), settings.wavySeek) {
+        SettingsSwitch(tr("Звуковая волна"), tr("Громкость по ходу трека. Для потоков волна появляется по мере прослушивания."), settings.realWaveform) {
+            model.setAppearance(settings.copy(realWaveform = it))
+        }
+        if (!settings.realWaveform) SettingsSwitch(tr("Волнистая шкала"), tr("Форма шкалы перемотки в большом плеере."), settings.wavySeek) {
             model.setAppearance(settings.copy(wavySeek = it))
         }
         SettingsSwitch(tr("Информация о файле"), tr("Показывать формат файла или источник трека."), settings.fileInfo) {
@@ -506,7 +535,7 @@ private fun AppearanceOptions(
 }
 
 @Composable
-private fun GeometrySlider(
+internal fun GeometrySlider(
     label: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
@@ -558,8 +587,10 @@ private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: 
                         maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (settings.wavySeek) {
+                    if (settings.wavySeek || settings.realWaveform) {
                         WavySliderExpressive(
+                            waveform = if (settings.realWaveform) model.waveform.collectAsState().value?.second else null,
+                            isPlaying = !settings.realWaveform,
                             value = { sampleProgress },
                             onValueChange = { sampleProgress = it },
                             modifier = Modifier.fillMaxWidth().height(32.dp),
@@ -1007,6 +1038,18 @@ private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: (
 @Composable
 private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
     val effects = state.effects
+    val outputs by model.audioOutputs.collectAsState()
+    if (outputs.devices.isNotEmpty() || state.separateSound) SettingsCard(tr("Звук по устройствам")) {
+        val device = outputs.devices.find { it.id == (outputs.activeId ?: outputs.targetId) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AudioOutputPicker(model, MaterialTheme.colorScheme.primary)
+            Text(device?.name ?: tr("Системное устройство"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("${(state.volume * 100).roundToInt()}%", color = MaterialTheme.colorScheme.primary)
+        }
+        SettingsSwitch(tr("Отдельное звучание"),
+            tr("При смене выхода возвращать его громкость, эквалайзер и эффекты. Громкость может увеличиться."),
+            state.separateSound, model::setSeparateSound)
+    }
     val bands = listOf(tr("31 Гц"), tr("62 Гц"), tr("125 Гц"), tr("250 Гц"), tr("500 Гц"), tr("1 кГц"), tr("2 кГц"), tr("4 кГц"), tr("8 кГц"), tr("16 кГц"))
     val levels = List(bands.size) { effects.bandLevelsDb.getOrElse(it) { 0 } }
     SettingsCard(tr("Десять полос")) {

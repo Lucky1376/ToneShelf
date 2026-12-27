@@ -149,7 +149,7 @@ internal fun rememberLyricTimeline(state: PlayerState, model: PlayerModel): Lyri
     }
     val raw = if (rows.isEmpty()) null else model.collectPlaybackPosition(state.current?.path)
     val hasWords = remember(rows) { rows.any { it.words.isNotEmpty() } }
-    val moving = hasWords && LocalPixelMotion.current && state.playback.lyricsMotion &&
+    val moving = hasWords && LocalPixelMotion.current && state.playback.lyricsMotion && !state.desktop.game &&
         state.audio.playing && !state.audio.buffering
     val position = lyricPlaybackPosition(raw, moving)
     return remember(rows, position, offset) { LyricTimeline(rows, position, offset) }

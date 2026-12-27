@@ -34,6 +34,12 @@ import pixelplayer.desktop.audio.DecodeResources
 import pixelplayer.desktop.audio.FfmpegDecoder
 import pixelplayer.desktop.audio.PCM_CHUNK_BYTES
 import pixelplayer.desktop.ui.PixelPlayerApp
+import pixelplayer.desktop.ui.handleQuickSearchKey
+import pixelplayer.desktop.ui.QuickSearchWindow
+import pixelplayer.desktop.ui.QuickTarget
+import pixelplayer.desktop.platform.WindowsSearchShortcut
+import pixelplayer.desktop.ui.FloatingPlayerWindow
+import pixelplayer.desktop.ui.DesktopWindows
 import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
 import pixelplayer.desktop.ui.pixelColorScheme
@@ -165,10 +171,14 @@ private fun runPlayer(
     )
     var beforeFullscreen by remember { mutableStateOf(WindowPlacement.Floating) }
     val navigationEvents = remember { MutableSharedFlow<Int>(extraBufferCapacity = 8) }
+    val quickSearch = remember { mutableStateOf(false) }
+    val quickTargets = remember { MutableSharedFlow<QuickTarget>(extraBufferCapacity = 1) }
+    var mainFrame by remember { mutableStateOf<Frame?>(null) }
     var windowChrome by remember { mutableStateOf<WindowsWindowChrome?>(null) }
     var drawTitleBar by remember { mutableStateOf(false) }
     var maximizeHovered by remember { mutableStateOf(false) }
     var hiddenToTray by remember { mutableStateOf(false) }
+    var miniOwner by remember { mutableStateOf<Frame?>(null) }
     var minimizeToTrayRequested by remember { mutableStateOf(false) }
     var tray by remember { mutableStateOf<WindowsTray?>(null) }
     var linuxTray by remember { mutableStateOf<LinuxTray?>(null) }
@@ -206,6 +216,7 @@ private fun runPlayer(
         minimizeToTrayRequested = false
     }
     val fullscreen = windowState.placement == WindowPlacement.Fullscreen
+    val mainVisible = !hiddenToTray && !windowState.isMinimized
     fun setFullscreen(enabled: Boolean) {
         windowChrome?.fullscreen = enabled
         if (enabled) {
@@ -220,6 +231,18 @@ private fun runPlayer(
     var coversReady by remember { mutableStateOf(false) }
     var uiReady by remember { mutableStateOf(false) }
     val modelReady by model.startupReady.collectAsState()
+    val shortcut by remember(model) {
+        model.state.map { state -> state.desktop.searchShortcut.takeIf { state.desktop.globalSearch } }.distinctUntilChanged()
+    }.collectAsState(null)
+    if (modelReady && !showSplash && Platform.isWindows()) {
+        DisposableEffect(shortcut) {
+            model.searchShortcutUnavailable(false)
+            val registration = shortcut?.let {
+                WindowsSearchShortcut(it, { quickSearch.value = !quickSearch.value }, { model.searchShortcutUnavailable(true) })
+            }
+            onDispose { registration?.close() }
+        }
+    }
     LaunchedEffect(modelReady, coversReady) {
         if (!modelReady || coversReady) return@LaunchedEffect
         delay(750)
@@ -253,6 +276,16 @@ private fun runPlayer(
     DisposableEffect(model) {
         onDispose { model.close() }
     }
+    fun restoreFrame(frame: Frame) {
+        minimizeToTrayRequested = false
+        hiddenToTray = false
+        windowState.isMinimized = false
+        frame.extendedState = frame.extendedState and Frame.ICONIFIED.inv()
+        frame.isVisible = true
+        activateWindow(frame)
+        tray?.close()
+        linuxTray?.close()
+    }
     Window(
         title = BuildInfo.NAME,
         state = windowState,
@@ -263,7 +296,8 @@ private fun runPlayer(
             exitApplication()
         },
         onPreviewKeyEvent = {
-            if (it.type == KeyEventType.KeyDown && it.key == Key.F11 && !it.isAltPressed && !it.isCtrlPressed) {
+            if (!showSplash && handleQuickSearchKey(it, quickSearch, model.state.value.desktop.searchShortcut)) true
+            else if (it.type == KeyEventType.KeyDown && it.key == Key.F11 && !it.isAltPressed && !it.isCtrlPressed) {
                 setFullscreen(windowState.placement != WindowPlacement.Fullscreen)
                 true
             } else if (it.type == KeyEventType.KeyDown && it.key == Key.Escape &&
@@ -290,16 +324,7 @@ private fun runPlayer(
             }
         },
     ) {
-        fun restoreWindow() {
-            minimizeToTrayRequested = false
-            hiddenToTray = false
-            windowState.isMinimized = false
-            window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
-            window.isVisible = true
-            activateWindow(window)
-            tray?.close()
-            linuxTray?.close()
-        }
+        fun restoreWindow() = restoreFrame(window)
         LaunchedEffect(window) {
             for (activation in instance.activations) {
                 restoreWindow()
@@ -313,6 +338,7 @@ private fun runPlayer(
             }
         }
         DisposableEffect(window) {
+            mainFrame = window
             window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
             fun quitWindow() = window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))
             val windowsMedia = if (Platform.isWindows()) WindowsMediaSession(model, window) else null
@@ -330,6 +356,7 @@ private fun runPlayer(
             tray = windowTray
             linuxTray = linuxWindowTray
             onDispose {
+                mainFrame = null
                 windowTray?.close()
                 linuxWindowTray?.close()
                 chrome?.close()
@@ -355,13 +382,15 @@ private fun runPlayer(
                                 runCatching { geometryStore.save(geometry.get()) }
                                 exitApplication()
                             },
-                            fullscreen = fullscreen, showUpdateNotice = !hiddenToTray && !windowState.isMinimized,
+                            fullscreen = fullscreen, showUpdateNotice = mainVisible,
                             onEnterFullscreen = { setFullscreen(true) },
+                            miniVisible = miniOwner != null, toggleMini = { miniOwner = if (miniOwner == null) window else null },
                             onExitFullscreen = { setFullscreen(false) }, logo = icon,
                             onMinimizeToTray = if (linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
                                 { minimizeToTrayRequested = true }
                             } else null,
-                            navigationEvents = navigationEvents, motionEnabled = !showSplash,
+                            navigationEvents = navigationEvents, onQuickSearch = { quickSearch.value = true },
+                            quickTargets = quickTargets, motionEnabled = !showSplash && mainVisible,
                             onStartupPrepared = { uiReady = true }, onInitialArtworkReady = { coversReady = true })
                     }
                 }
@@ -371,6 +400,24 @@ private fun runPlayer(
                 }
             }
         }
+    }
+    if (modelReady && !showSplash) DesktopWindows(model, icon, fullscreen && mainVisible)
+    if (quickSearch.value && modelReady && !showSplash) mainFrame?.let { frame ->
+        QuickSearchWindow(model, frame, icon, fullscreen,
+            toggleMini = { miniOwner = if (miniOwner == null) frame else null },
+            navigate = { target ->
+                restoreFrame(frame)
+                if (target == QuickTarget.Fullscreen) setFullscreen(!fullscreen)
+                else {
+                    if (fullscreen) setFullscreen(false)
+                    quickTargets.tryEmit(target)
+                }
+            },
+            close = { quickSearch.value = false })
+    }
+    miniOwner?.let { frame ->
+        FloatingPlayerWindow(model, icon, frame.bounds, visible = !fullscreen || !mainVisible,
+            restore = { miniOwner = null; restoreFrame(frame) }, close = { miniOwner = null })
     }
     }
     return restart

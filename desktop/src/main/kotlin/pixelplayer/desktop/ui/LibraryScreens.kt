@@ -119,9 +119,11 @@ internal fun HomePage(
             HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
         }
         item("home-shortcuts") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(tr("Медиатека"), false, Glyph.Library, onClick = showLibrary)
                 Pill(tr("Открыть файл"), false, Glyph.Music) { selectAudio()?.let(model::openFile) }
+                val journal = LocalOpenJournal.current
+                Pill(tr("Машина времени"), false, Glyph.History) { journal(JournalRoute.Memories) }
                 Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
             }
         }
@@ -130,6 +132,7 @@ internal fun HomePage(
                 if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
         }
         if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model, state.current?.path) }
+        if (recent.isNotEmpty()) item("home-memory") { HomeMemory(model) }
         if (suggestions.value.isNotEmpty()) item("home-suggestions") {
             HomeTrackRows(tr("Может понравиться"), suggestions.value, model, state.current?.path, recommendations = true)
         }
@@ -266,9 +269,11 @@ private fun HomeTrackRail(title: String, tracks: List<Track>, model: PlayerModel
 }
 
 
-internal enum class LibraryTab(private val sourceLabel: String) {
-    Songs("Треки"), Albums("Альбомы"), Artists("Исполнители"), Playlists("Плейлисты"),
-    Favorites("Избранное"), Genres("Жанры"), Folders("Папки"), Server("Сервер");
+internal enum class LibraryTab(private val sourceLabel: String, val glyph: Glyph) {
+    Songs("Треки", Glyph.Music), Albums("Альбомы", Glyph.Library), Artists("Исполнители", Glyph.Headphones),
+    Playlists("Плейлисты", Glyph.Playlist), Favorites("Избранное", Glyph.Favorite), Genres("Жанры", Glyph.Spectrum),
+    Folders("Папки", Glyph.Folder), Server("Сервер", Glyph.Cable), Moments("Моменты", Glyph.Bookmark),
+    Smart("Умные плейлисты", Glyph.SmartMix), Check("Проверка", Glyph.Check);
 
     val label: String get() = tr(sourceLabel)
 }
@@ -425,13 +430,50 @@ internal fun LibraryPage(
     } else {
     val tab = section.tab
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle(tr("Медиатека"), Glyph.Library, if (library.isEmpty()) null else tr("Треков · {0}", library.size)) {
-            FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) { PixelIcon(Glyph.FolderAdd, tr("Добавить папку")) }
-        }
-        ConnectedChoices(tabs.map { Choice(it.label) }, tabs.indexOf(tab)) {
-            onOpen(LibraryDestination.Section(tabs[it]))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val addFolder: @Composable () -> Unit = {
+                FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) {
+                    PixelIcon(Glyph.FolderAdd, tr("Добавить папку"))
+                }
+            }
+            if (maxWidth < 610.dp || maxHeight < 495.dp) {
+                var sectionsOpen by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        FilledTonalButton({ sectionsOpen = true }) {
+                            PixelIcon(Glyph.Library, tr("Медиатека"))
+                            Text(tab.label, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+                            PixelIcon(Glyph.More, tr("Разделы медиатеки"))
+                        }
+                        PlayerMenu(sectionsOpen, { sectionsOpen = false }) {
+                            tabs.forEach { target ->
+                                PlayerMenuItem(text = { Text(target.label) },
+                                    leadingIcon = { PixelIcon(if (tab == target) Glyph.Check else target.glyph, null) },
+                                    onClick = {
+                                        sectionsOpen = false
+                                        if (target != tab) onOpen(LibraryDestination.Section(target))
+                                    })
+                            }
+                        }
+                    }
+                    addFolder()
+                }
+            } else Column {
+                ScreenTitle(tr("Медиатека"), Glyph.Library, if (library.isEmpty()) null else tr("Треков · {0}", library.size)) {
+                    addFolder()
+                }
+                ConnectedChoices(tabs.map { Choice(it.label, it.glyph) }, tabs.indexOf(tab)) {
+                    onOpen(LibraryDestination.Section(tabs[it]))
+                }
+            }
         }
     sectionState.SaveableStateProvider(tab.name) {
+    when (tab) {
+        LibraryTab.Moments -> return@SaveableStateProvider MomentsPage(state, model)
+        LibraryTab.Smart -> return@SaveableStateProvider SmartPage(state, model, edit)
+        LibraryTab.Check -> return@SaveableStateProvider CheckLibraryPage(state, model, edit)
+        else -> Unit
+    }
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val browsing = state.libraryBrowsing.section(tab.name)
     val query = browsing.query
@@ -671,7 +713,7 @@ internal fun LibraryPage(
                 val source = when (tab) {
                     LibraryTab.Favorites -> state.favoriteTracks
                     LibraryTab.Server -> state.serverTracks
-                    LibraryTab.Songs -> library
+                    else -> library
                 }
                 val server = if (tab == LibraryTab.Songs) state.navidromeTracks else emptyList()
                 val result = rememberTrackList(source, matcher, sort, descending, server, downloadedPaths)
@@ -1136,6 +1178,7 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
         item("album-header") {
             DetailHeader(
                 title = album.title,
+                albumKey = album.key,
                 subtitle = album.subtitle(),
                 art = art,
                 track = album.tracks.firstOrNull(),
@@ -1168,6 +1211,7 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
 @Composable
 private fun DetailHeader(
     title: String, subtitle: String, art: CoverData?, track: Track?, shape: Shape,
+    albumKey: pixelplayer.desktop.library.AlbumKey,
     tracks: List<Track>, model: PlayerModel, back: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1178,6 +1222,9 @@ private fun DetailHeader(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
+                Spacer(Modifier.weight(1f))
+                val journal = LocalOpenJournal.current
+                Pill(tr("Статистика"), false, Glyph.Stats) { journal(JournalRoute.Details(albumKey.title, albumKey)) }
             }
             val text: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1322,7 +1369,9 @@ private fun SearchContents(
             }
         }
     }) {
-        ScreenTitle(tr("Поиск"), Glyph.Search)
+        ScreenTitle(tr("Поиск"), Glyph.Search) {
+            Pill(state.desktop.searchShortcut.label, false, Glyph.Search, compact = true, onClick = LocalQuickSearch.current)
+        }
         MusicSearchField(query, updateQuery, tr("Название, исполнитель, альбом"), Modifier.fillMaxWidth().focusRequester(focus))
         if (query.isNotBlank()) {
             Box(Modifier.padding(vertical = 8.dp)) {

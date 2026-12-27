@@ -62,12 +62,15 @@ internal fun ListeningInsightsPage(
         item("stats-title") {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 ScreenTitle(tr("Статистика"), Glyph.Stats)
+                Text(tr("Только локальная музыка и личные медиасерверы"), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val periods = listOf(1 to tr("Сегодня"), 7 to tr("Неделя"), 30 to tr("Месяц"), 90 to tr("90 дней"), 0 to tr("Всё время"))
                 ConnectedChoices(periods.map { Choice(it.second) }, periods.indexOfFirst { it.first == period }) {
                     model.reloadStats(periods[it].first)
                 }
             }
         }
+        item("journal") { JournalLinks(state, model) }
         item("stats-chart") { ListeningOverview(state, model, total) }
 
         val peak = listening.maxByOrNull(ListeningDay::listenedMs)
@@ -100,7 +103,7 @@ internal fun ListeningInsightsPage(
                         val track = entry.track
                         InsightRow(index, track.displayTitle(), track.displayArtist(), entry.listenedMs,
                             rememberArtwork(model, track), track, current = track.path == state.current?.path) {
-                            model.play(track, state.stats.map(TrackStats::track))
+                            model.replayHistory(state.stats.map(TrackStats::track), index)
                         }
                     }
                     if (visibleTracks < state.stats.size) item("stats-more-tracks") {
@@ -177,7 +180,7 @@ private fun ListeningOverview(state: PlayerState, model: PlayerModel, total: Lon
 }
 
 @Composable
-private fun ListeningMetric(label: String, value: String) {
+internal fun ListeningMetric(label: String, value: String) {
     Surface(shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.widthIn(min = 106.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(value, style = MaterialTheme.typography.titleLarge)
@@ -237,9 +240,9 @@ private fun ListeningChart(period: Int, entries: List<ListeningDay>) {
 }
 
 @Composable
-private fun InsightRow(
+internal fun InsightRow(
     index: Int, title: String, subtitle: String, time: Long, artwork: CoverData?, track: Track?,
-    portrait: Boolean = false, current: Boolean? = null, onClick: () -> Unit,
+    portrait: Boolean = false, current: Boolean? = null, suffix: String = listenedTime(time), onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -260,12 +263,12 @@ private fun InsightRow(
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text(listenedTime(time), style = MaterialTheme.typography.labelLarge)
+            Text(suffix, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
-private fun listenedTime(milliseconds: Long): String {
+internal fun listenedTime(milliseconds: Long): String {
     val minutes = milliseconds / 60_000
     return when {
         milliseconds == 0L -> tr("0 мин")

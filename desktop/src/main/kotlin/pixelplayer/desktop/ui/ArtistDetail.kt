@@ -135,6 +135,10 @@ internal fun ArtistDetail(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    val journal = LocalOpenJournal.current
+                    ToolIcon(Glyph.Stats, tr("История прослушиваний"), Modifier.size(36.dp)) {
+                        journal(JournalRoute.Details(artist.key))
+                    }
                     if (years.isNotEmpty()) ArtistYearSelect(years, selectedYear) { year ->
                         if (year != selectedYear) { resetResults(); selectedYear = year }
                     }

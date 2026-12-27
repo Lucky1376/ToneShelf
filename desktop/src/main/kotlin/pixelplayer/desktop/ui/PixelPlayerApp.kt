@@ -85,6 +85,7 @@ private data class PageEntry(
     val key: String = page.name,
     val library: LibraryDestination = LibraryDestination.Section(),
     val returnToPlayer: Boolean = false,
+    val journal: JournalRoute? = null,
     val yandexRelease: YandexRelease? = null,
     val vkDestination: VkDestination? = null,
     val vkOwner: String? = null,
@@ -100,8 +101,12 @@ internal fun PixelPlayerApp(
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
     onEnterFullscreen: () -> Unit,
+    miniVisible: Boolean,
+    toggleMini: () -> Unit,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
+    onQuickSearch: () -> Unit = {},
+    quickTargets: Flow<QuickTarget> = emptyFlow(),
     logo: Painter? = null,
     onMinimizeToTray: (() -> Unit)? = null,
     motionEnabled: Boolean = true,
@@ -141,7 +146,7 @@ internal fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
-    val showLargeCover = fullscreen || playerOnly || windowUsesDock
+    val showLargeCover = fullscreen || playerOnly || windowUsesDock || miniVisible
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
         quality = ArtworkQuality.ORIGINAL,
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
@@ -173,7 +178,7 @@ internal fun PixelPlayerApp(
             settingsStart = null
             settingsReset++
         }
-        val sameTopLevel = active.page == destination && active.yandexRelease == null && active.vkDestination == null &&
+        val sameTopLevel = active.page == destination && active.journal == null && active.yandexRelease == null && active.vkDestination == null &&
             (destination != Page.Library || active.library is LibraryDestination.Section)
         val owner = vkProfile?.handle.takeIf { destination == Page.VkMusic }
         if (!sameTopLevel || active.vkOwner != owner) {
@@ -301,7 +306,8 @@ internal fun PixelPlayerApp(
         }
     }
 
-    val animated = state.appearance.animations && motionEnabled
+    val animated = state.appearance.animations && motionEnabled &&
+        (fullscreen || !state.desktop.game || androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused)
     var keyboardFocus by remember { mutableStateOf(false) }
     val inputMode = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
@@ -318,17 +324,35 @@ internal fun PixelPlayerApp(
         else state.appearance.activeCustomAccentRgb
     CompositionLocalProvider(
         LocalKeyboardFocus provides keyboardFocus,
+        LocalQuickSearch provides onQuickSearch,
+        LocalOpenJournal provides { route ->
+            push(PageEntry(Page.Stats, "journal-" + nextRoute++, returnToPlayer = playerOnly, journal = route))
+            playerOnly = false
+        },
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
         LocalDownloadedPaths provides state.downloadedPaths,
         LocalPixelMotion provides animated,
     ) {
+        val journal = LocalOpenJournal.current
+        LaunchedEffect(quickTargets, page) {
+            quickTargets.collect { target ->
+                when (target) {
+                    is QuickTarget.Library -> openLibrary(target.destination)
+                    is QuickTarget.Settings -> { selectPage(Page.Settings); settingsStart = target.section }
+                    is QuickTarget.Player -> { stage = target.stage; playerOnly = !windowUsesDock }
+                    is QuickTarget.Journal -> journal(target.route)
+                    QuickTarget.Fullscreen -> Unit
+                }
+            }
+        }
         if (fullscreen) {
             PixelTheme(true, hue, accent) {
                 Box(Modifier.fillMaxSize().then(inputMode)) {
                     ImmersivePlayer(
                         state, model, cover, onExitFullscreen, openCurrentAlbum, currentArtists, openCurrentArtist,
                     )
+                    if (state.appearance.scene.brand) AppBrand(logo, fullscreen = true)
                     PlayerNotice(state, model)
                 }
             }
@@ -370,6 +394,7 @@ internal fun PixelPlayerApp(
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
                     Header(
                         page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, onEnterFullscreen,
+                        miniVisible, toggleMini,
                         state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
                             if (state.serverNeedsLogin) {
                                 selectPage(Page.Settings)
@@ -427,7 +452,9 @@ internal fun PixelPlayerApp(
                                                 openLibrary = ::openLibrary, onHeroArtworkReady = onInitialArtworkReady.takeUnless { motionEnabled })
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
-                                            Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
+                                            Page.Stats -> if (selected.journal != null) {
+                                                JournalPage(selected.journal, state, model, ::back)
+                                            } else ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.YandexMusic -> YandexMusicPage(
                                                 model, state, requireNotNull(selected.yandexMemory), selected.yandexRelease,
                                                 ::back, ::openYandexRelease,
@@ -560,6 +587,24 @@ private fun ContentVisibility(
     AnimatedVisibility(visible, modifier, enter, exit, content = content)
 }
 
+@Composable
+internal fun AppBrand(logo: Painter?, compact: Boolean = false, fullscreen: Boolean = false) {
+    Row(
+        if (fullscreen) Modifier.padding(start = 24.dp, top = 18.dp) else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        if (logo != null) {
+            Image(logo, contentDescription = null, modifier = Modifier.size(if (fullscreen) 42.dp else 37.dp))
+        }
+        if (!compact) {
+            Text(BuildInfo.NAME, color = MaterialTheme.colorScheme.onSurface,
+                style = if (fullscreen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Header(
@@ -569,6 +614,8 @@ private fun Header(
     playerOnly: Boolean,
     openPlayer: () -> Unit,
     openFullscreen: () -> Unit,
+    miniVisible: Boolean,
+    toggleMini: () -> Unit,
     busy: Boolean,
     serverBusy: Boolean,
     serverError: String?,
@@ -584,17 +631,7 @@ private fun Header(
     val motion = LocalPixelMotion.current
     val selectPage by rememberUpdatedState(onPage)
     Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            if (logo != null) {
-                Image(logo, contentDescription = null, modifier = Modifier.size(37.dp))
-            }
-            if (!compact) {
-                Text(BuildInfo.NAME, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        AppBrand(logo, compact = compact)
         val musicMode = activePage.isMusicService
         val backSpace = 108.dp
         val navigationSize = tween<IntSize>(300, easing = FastOutSlowInEasing)
@@ -688,6 +725,15 @@ private fun Header(
             }
             if (onMinimizeToTray != null && !compact) {
                 ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
+            }
+            val miniLabel = if (miniVisible) tr("Закрыть мини-плеер") else tr("Плавающий мини-плеер")
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(miniLabel) } },
+                state = rememberTooltipState(),
+            ) {
+                ToolIcon(Glyph.MiniWindow, miniLabel, Modifier.size(40.dp),
+                    tint = if (miniVisible) colors.primary else colors.onSurface, onClick = toggleMini)
             }
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
@@ -882,11 +928,21 @@ internal fun selectAudio(): Path? =
 internal fun choosePath(
     title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
+    extension: String? = null,
 ): Path? {
     val parent = Frame.getFrames().firstOrNull { it.isActive }
+    fun output(file: java.io.File, native: Boolean): Path? {
+        val selected = if (save && extension != null && !file.name.endsWith(".$extension", ignoreCase = true))
+            java.io.File(file.parentFile, "${file.name}.$extension") else file
+        if (save && (!native || selected != file) && selected.exists() &&
+            javax.swing.JOptionPane.showConfirmDialog(parent, tr("Заменить файл «{0}»?", selected.name), title, javax.swing.JOptionPane.YES_NO_OPTION)
+            != javax.swing.JOptionPane.YES_OPTION
+        ) return null
+        return selected.toPath()
+    }
     if (Platform.isLinux()) {
         val selection = chooseLinuxPath(parent, title, mode == JFileChooser.DIRECTORIES_ONLY, save, defaultName, filter)
-        if (selection.isSuccess) return selection.getOrNull()
+        if (selection.isSuccess) return selection.getOrNull()?.let { output(it.toFile(), native = true) }
     }
     val chooser = JFileChooser().apply {
         locale = currentLocale
@@ -897,12 +953,7 @@ internal fun choosePath(
     }
     val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
     if (result != JFileChooser.APPROVE_OPTION) return null
-    val selected = chooser.selectedFile
-    if (save && selected.exists() &&
-        javax.swing.JOptionPane.showConfirmDialog(parent, tr("Заменить файл «{0}»?", selected.name), title, javax.swing.JOptionPane.YES_NO_OPTION)
-        != javax.swing.JOptionPane.YES_OPTION
-    ) return null
-    return selected.toPath()
+    return output(chooser.selectedFile, native = false)
 }
 
 internal fun formatClock(ms: Long): String {
