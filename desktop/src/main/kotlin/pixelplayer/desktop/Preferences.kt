@@ -66,6 +66,12 @@ internal data class Preferences(
     val playbackCacheEnabled: Boolean = false,
     val playbackCacheLimit: Long = PlaybackCache.DEFAULT_LIMIT,
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
+    val styles: List<PlayerStyle> = emptyList(),
+    val desktop: DesktopSettings = DesktopSettings(),
+    val moments: List<SongMoment> = emptyList(),
+    val smartRules: List<pixelplayer.desktop.library.SmartRule> = emptyList(),
+    val separateSound: Boolean = false,
+    val deviceSounds: Map<String, pixelplayer.desktop.audio.DeviceSound> = emptyMap(),
 )
 
 internal class PreferencesStore(private val path: Path) {

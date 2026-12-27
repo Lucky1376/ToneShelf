@@ -80,7 +80,7 @@ private fun Track.releaseFolder(): String? = runCatching {
     identity(release.toString())
 }.getOrNull()
 
-private fun resolveAlbumKeys(tracks: List<Track>): Map<String, AlbumKey> = buildMap {
+internal fun resolveAlbumKeys(tracks: List<Track>): Map<String, AlbumKey> = buildMap {
     for ((title, members) in tracks.groupBy { identity(it.album.knownTag()) }) {
         val explicit = members.filter { it.albumArtist.knownTag().isNotBlank() }.groupBy(Track::albumKey)
         explicit.forEach { (key, tracks) -> tracks.forEach { put(it.path, key) } }

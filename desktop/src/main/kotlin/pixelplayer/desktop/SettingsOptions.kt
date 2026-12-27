@@ -21,6 +21,16 @@ data class AppearanceSettings(
     val minimizeBehavior: MinimizeBehavior = MinimizeBehavior.TASKBAR,
     val customAccentRgb: Int? = null,
     val playerOnLeft: Boolean = false,
+    val realWaveform: Boolean = false,
+    val liveBackground: Boolean = true,
+    val beatStrength: Float = .30f,
+    val visualizer: Visualizer = Visualizer.OFF,
+    val miniWidthDp: Float = 390f,
+    val miniOpacity: Float = .96f,
+    val miniHeightDp: Float = 74f,
+    val miniExpandedHeightDp: Float = 220f,
+    val miniPinned: Boolean = false,
+    val scene: SceneSettings = SceneSettings(),
 ) {
     val activeCustomAccentRgb: Int? get() = customAccentRgb.takeUnless { albumColors }
 
@@ -31,6 +41,12 @@ data class AppearanceSettings(
         playerHeightPercent = playerHeightPercent.bounded(playerHeights, Default.playerHeightPercent),
         seekThicknessDp = seekThicknessDp.bounded(seekThicknesses, Default.seekThicknessDp),
         customAccentRgb = customAccentRgb?.takeIf { it in 0x000000..0xFFFFFF },
+        beatStrength = beatStrength.bounded(0f..1f, .30f),
+        miniWidthDp = miniWidthDp.bounded(miniWidths, 390f),
+        miniHeightDp = miniHeightDp.bounded(miniHeights, 74f),
+        miniExpandedHeightDp = miniExpandedHeightDp.bounded(miniExpandedHeights, 220f),
+        miniOpacity = miniOpacity.bounded(.45f..1f, .96f),
+        scene = scene.normalized(),
     )
 
     companion object {
@@ -45,11 +61,89 @@ data class AppearanceSettings(
         val dockHeights = 64f..120f
         val playerHeights = 70f..145f
         val seekThicknesses = 3f..20f
+        val miniWidths = 320f..960f
+        val miniHeights = 64f..152f
+        val miniExpandedHeights = 216f..460f
     }
 }
 
 private fun Float.bounded(range: ClosedFloatingPointRange<Float>, fallback: Float): Float =
     if (isFinite()) coerceIn(range.start, range.endInclusive) else fallback
+
+@Serializable
+enum class Visualizer { OFF, WAVES, BLOOM, RINGS, LIVE_COVER, RAYS, INK, ORBIT, STRINGS, ECHO, GLOW }
+
+@Serializable
+data class SceneSettings(
+    val artworkScale: Float = 1f,
+    val artworkAlignment: PlayerAlignment = PlayerAlignment.CENTER,
+    val textLeft: Boolean = false,
+    val intensity: Float = 1f,
+    val brand: Boolean = true,
+    val title: Boolean = true,
+    val times: Boolean = true,
+    val seekBar: Boolean = true,
+    val hideControls: Boolean = false,
+) {
+    internal fun zoomed(wheel: Float) = copy(
+        artworkScale = (artworkScale + if (wheel < 0f) .05f else -.05f).coerceIn(.55f, 1.15f)
+    )
+
+    fun normalized() = copy(
+        artworkScale = artworkScale.bounded(.55f..1.15f, 1f),
+        intensity = intensity.bounded(0f..1f, 1f),
+    )
+}
+
+@Serializable
+enum class LyricBackground { COVER, TINT, CUSTOM }
+
+@Serializable
+data class SearchShortcut(
+    val code: Int = 'K'.code, val ctrl: Boolean = true, val alt: Boolean = false, val shift: Boolean = false,
+) {
+    val valid: Boolean get() = (ctrl || alt) &&
+        (code in 'A'.code..'Z'.code || code in '0'.code..'9'.code || code in 112..122 || code == 32 && ctrl) &&
+        !(alt && !ctrl && code == 115) && !(ctrl && !shift && !alt && code in listOf('F'.code, 'O'.code))
+    val label: String get() = buildString {
+        if (ctrl) append("Ctrl+")
+        if (alt) append("Alt+")
+        if (shift) append("Shift+")
+        append(java.awt.event.KeyEvent.getKeyText(code))
+    }
+}
+
+@Serializable
+data class DesktopSettings(
+    val displayId: String? = null,
+    val autoDisplay: Boolean = false,
+    val lyricFont: Float = 27f,
+    val lyricWidth: Float = 820f,
+    val lyricHeight: Float = 108f,
+    val lyricBackground: LyricBackground = LyricBackground.COVER,
+    val lyricColor: Int = 0x303047,
+    val lyricOpacity: Float = .78f,
+    val lyricBlur: Float = 16f,
+    val clickThrough: Boolean = false,
+    val lyricX: Int? = null,
+    val lyricY: Int? = null,
+    val game: Boolean = false,
+    val gameFps: Int = 60,
+    val searchShortcut: SearchShortcut = SearchShortcut(),
+    val globalSearch: Boolean = false,
+) {
+    fun normalized() = copy(
+        lyricFont = lyricFont.bounded(16f..48f, 27f),
+        lyricWidth = lyricWidth.bounded(320f..1600f, 820f),
+        lyricHeight = lyricHeight.bounded(60f..540f, 108f),
+        lyricColor = lyricColor.takeIf { it in 0..0xFFFFFF } ?: 0x303047,
+        lyricOpacity = lyricOpacity.bounded(0f..1f, .78f),
+        lyricBlur = lyricBlur.bounded(0f..32f, 16f),
+        gameFps = gameFps.coerceIn(15, 144),
+        searchShortcut = searchShortcut.takeIf { it.valid } ?: SearchShortcut(),
+        globalSearch = globalSearch && searchShortcut.valid,
+    )
+}
 
 @Serializable
 enum class ArtworkShape { ROUNDED, SQUARE, CIRCLE, BLOSSOM, SQUIRCLE, DIAMOND, CLOVER, STAR, CAPSULE }
@@ -129,9 +223,13 @@ internal enum class SettingsSection(private val sourceTitle: String, private val
     LANGUAGE("Язык", "Язык интерфейса и диалогов", "English", "Русский", "简体中文"),
     LIBRARY("Медиатека", "Папки с музыкой, серверы и обложки", "обновить", "сканирование", "Jellyfin", "Navidrome", "Subsonic", "Deezer", "фото исполнителей", "обложка альбома вместо фото"),
     OFFLINE("Скачанное и офлайн", "Загрузки, сохранённые плейлисты и место на диске", "скачать", "офлайн", "очередь"),
-    APPEARANCE("Оформление", "Тема, форма обложки и анимация", "цвета альбома", "акцент", "свой цвет", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
+    APPEARANCE("Оформление", "Тема, форма обложки и анимация", "Мои стили", "Звуковая волна", "Визуализатор", "Живой фон", "Плавающий мини-плеер", "F11",
+        "Быстрый поиск", "Сочетание клавиш", "Ctrl+K", "Второй экран", "Второй монитор", "Открывать при запуске музыки",
+        "Текст поверх окон", "Плавающая строка", "Фон строки", "Высота окна", "Оставлять развёрнутым",
+        "Пропускать нажатия", "Непрозрачность фона", "Размытие обложки", "Игровой режим", "Снизить нагрузку", "FPS",
+        "цвета альбома", "акцент", "свой цвет", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
     PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
-    EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "бас", "громкость", "стерео", "рок", "джаз"),
+    EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "Звук по устройствам", "Отдельное звучание", "Устройство вывода", "Профили звука", "бас", "громкость", "стерео", "рок", "джаз"),
     LYRICS("Тексты песен", "Размер текста, автопрокрутка и источники поиска", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие", "Вращать диск в тексте", "вращение обложки", "spin artwork"),
     AI("Интеграция с ИИ", "Провайдер, промпты и настройки генерации", "OpenAI", "модель", "токен", "API"),
     ONLINE_SERVICES("Онлайн-сервисы", "Поиск, воспроизведение и загрузки", "Soulseek", "JioSaavn"),

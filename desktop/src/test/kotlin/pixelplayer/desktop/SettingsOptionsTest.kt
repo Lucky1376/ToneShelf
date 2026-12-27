@@ -31,6 +31,11 @@ class SettingsOptionsTest {
     @Test
     fun `search finds settings by names used in the controls`() {
         assertTrue(SettingsSection.APPEARANCE.matches("ФОРМА обложки"))
+        assertTrue(SettingsSection.APPEARANCE.matches("Второй монитор"))
+        assertTrue(SettingsSection.APPEARANCE.matches("текст поверх окон"))
+        assertTrue(SettingsSection.APPEARANCE.matches("игровой FPS"))
+        assertTrue(SettingsSection.EQUALIZER.matches("звук по устройствам"))
+        assertTrue(SettingsSection.EQUALIZER.matches("Профили звука"))
         assertTrue(SettingsSection.LYRICS.matches("автопрокрутка"))
         assertTrue(SettingsSection.LIBRARY.matches("jellyfin"))
         assertTrue(SettingsSection.PLAYBACK.matches("ТАЙМЕР СНА"))

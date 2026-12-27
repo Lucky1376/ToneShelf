@@ -25,6 +25,58 @@ import kotlin.test.assertTrue
 
 class MusicLibraryTest {
     @Test
+    fun checkupSeparatesExactAndPossibleCopiesFromMissingFilesAndTags() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val first = writeWav(music.resolve("track.wav"))
+        val copy = Files.copy(first, music.resolve("copy.wav"))
+        val third = writeWav(music.resolve("third.wav"))
+        val data = Files.readAllBytes(third)
+        data[data.lastIndex] = 1
+        Files.write(third, data)
+        val song = Track(first.toString(), "Title", "Artist", "Album", 1000, year = "2024-02-29")
+        val songs = listOf(song, song.copy(path = copy.toString(), artist = "", year = "2026-02-29"),
+            song.copy(path = third.toString()), song.copy(path = "https://example.test/stream"))
+        val missing = music.resolve("missing.wav").toString()
+        var scanned = 0
+        val result = kotlinx.coroutines.runBlocking {
+            checkCollection(songs, listOf(missing, first.toString())) { count, _ -> scanned = count }
+        }
+        assertEquals(4, scanned)
+        assertEquals(listOf(true, false), result.filter { it.kind == CollectionIssue.Copies }.map { it.exact })
+        assertEquals(listOf("Исполнитель", "Год"), result.single { it.kind == CollectionIssue.Tags }.fields)
+        assertEquals(missing, result.single { it.kind == CollectionIssue.Missing }.track.path)
+        assertEquals(3, result.count { it.kind == CollectionIssue.Artwork })
+        assertEquals(-1L, Files.mismatch(first, copy))
+        assertContentEquals(data, Files.readAllBytes(third))
+    }
+
+    @Test
+    fun smartImportsKeepFirstDateAcrossScansAndBackupsAndExcludeServiceFiles() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val local = writeWav(music.resolve("track.wav")).toRealPath().toString()
+        val service = writeWav(music.resolve("service.wav")).toRealPath().toString()
+        writeWav(music.resolve("legacy [VK -9_123].wav"))
+        val backup = dir.resolve("smart.sqlite")
+        val server = "pixelplayer:server-track:key"
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            library.scan(music)
+            library.setServiceDownloads(setOf(service))
+            library.rememberServerTracks(listOf(server), 42)
+            val before = library.personalAdditions()
+            assertEquals(setOf(local, server), before.keys)
+            assertTrue(before.getValue(local) > 0L)
+            assertEquals(42L, before[server])
+            library.rescan()
+            library.rememberServerTracks(listOf(server), 100)
+            assertEquals(before, library.personalAdditions())
+            library.backup(backup)
+            library.rememberServerTracks(listOf("pixelplayer:server-track:second"))
+            library.restore(backup)
+            assertEquals(before, library.personalAdditions())
+        }
+    }
+
+    @Test
     fun overlappingFoldersDoNotDuplicateTracksAndRescanReconcilesDeletions() = tempProfile { dir ->
         val music = dir.resolve("music").createDirectory()
         val album = music.resolve("альбом").createDirectory()
