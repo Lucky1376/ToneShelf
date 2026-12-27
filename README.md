@@ -35,6 +35,12 @@ If you are using `0.5.0-linux.4`, download and install or extract the first comp
 
 ## Features
 
+### Controls in Linux 1.1.0
+
+- Press **Ctrl+K** in ToneShelf to find a track, open settings or view **ToneShelf Wrapped**. You can change the search shortcut. **Ctrl+M** is reserved for the tray.
+- During playback, type **Floating mini player** or **Floating lyric line** in Quick search. Press **F11** to open the full-screen player with its visualizer and **Esc** to return.
+- To sign in to VK Music and Yandex Music, install the embedded Chromium browser when prompted. Opening Quick search from other apps and clicking through floating lyrics are Windows-only options.
+
 ### Home and library
 
 - Start or shuffle the **Daily Mix** from Home. Its collage uses five album covers. With an AI provider configured, you can optionally generate today's mix from your library.
