@@ -1,5 +1,6 @@
 package pixelplayer.desktop
 
+import com.sun.jna.Platform
 import kotlinx.serialization.Serializable
 import pixelplayer.desktop.i18n.tr
 
@@ -104,7 +105,8 @@ data class SearchShortcut(
 ) {
     val valid: Boolean get() = (ctrl || alt) &&
         (code in 'A'.code..'Z'.code || code in '0'.code..'9'.code || code in 112..122 || code == 32 && ctrl) &&
-        !(alt && !ctrl && code == 115) && !(ctrl && !shift && !alt && code in listOf('F'.code, 'O'.code))
+        !(alt && !ctrl && code == 115) &&
+        !(ctrl && !shift && !alt && (code == 'F'.code || code == 'O'.code || code == 'M'.code && Platform.isLinux()))
     val label: String get() = buildString {
         if (ctrl) append("Ctrl+")
         if (alt) append("Alt+")
@@ -219,6 +221,8 @@ enum class LyricsTextAlignment { LEFT, CENTER, RIGHT }
 @Serializable
 enum class LyricsView { SYNCED, PLAIN }
 
+private fun windowsKeywords(vararg words: String) = if (Platform.isWindows()) words else emptyArray()
+
 internal enum class SettingsSection(private val sourceTitle: String, private val sourceDescription: String, private vararg val keywords: String) {
     LANGUAGE("Язык", "Язык интерфейса и диалогов", "English", "Русский", "简体中文"),
     LIBRARY("Медиатека", "Папки с музыкой, серверы и обложки", "обновить", "сканирование", "Jellyfin", "Navidrome", "Subsonic", "Deezer", "фото исполнителей", "обложка альбома вместо фото"),
@@ -226,10 +230,12 @@ internal enum class SettingsSection(private val sourceTitle: String, private val
     APPEARANCE("Оформление", "Тема, форма обложки и анимация", "Мои стили", "Звуковая волна", "Визуализатор", "Живой фон", "Плавающий мини-плеер", "F11",
         "Быстрый поиск", "Сочетание клавиш", "Ctrl+K", "Второй экран", "Второй монитор", "Открывать при запуске музыки",
         "Текст поверх окон", "Плавающая строка", "Фон строки", "Высота окна", "Оставлять развёрнутым",
-        "Пропускать нажатия", "Непрозрачность фона", "Размытие обложки", "Игровой режим", "Снизить нагрузку", "FPS",
+        *windowsKeywords("Пропускать нажатия"), "Непрозрачность фона", "Размытие обложки", "Игровой режим", "Снизить нагрузку", "FPS",
         "цвета альбома", "акцент", "свой цвет", "волнистая шкала", "информация о файле", "положение плеера", "радиус углов", "лепестки", "нижняя панель", "толщина шкалы", "сворачивание окна", "панель задач", "трей"),
     PLAYBACK("Воспроизведение", "Переходы между треками, перемотка и таймер сна", "кроссфейд", "позиция трека", "восстановить позицию"),
-    EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты", "Звук по устройствам", "Отдельное звучание", "Устройство вывода", "Профили звука", "бас", "громкость", "стерео", "рок", "джаз"),
+    EQUALIZER("Эквалайзер", "Пресеты, частоты и звуковые эффекты",
+        *windowsKeywords("Звук по устройствам", "Отдельное звучание", "Устройство вывода", "Профили звука"),
+        "бас", "громкость", "стерео", "рок", "джаз"),
     LYRICS("Тексты песен", "Размер текста, автопрокрутка и источники поиска", "поиск текстов", "синхронизация", "слова", "выравнивание", "анимация", "размытие", "Вращать диск в тексте", "вращение обложки", "spin artwork"),
     AI("Интеграция с ИИ", "Провайдер, промпты и настройки генерации", "OpenAI", "модель", "токен", "API"),
     ONLINE_SERVICES("Онлайн-сервисы", "Поиск, воспроизведение и загрузки", "Soulseek", "JioSaavn"),

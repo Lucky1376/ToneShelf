@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.sun.jna.Platform
 import pixelplayer.desktop.online.VkMusicAccount
 
 import pixelplayer.desktop.i18n.tr
@@ -1039,7 +1040,7 @@ private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: (
 private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
     val effects = state.effects
     val outputs by model.audioOutputs.collectAsState()
-    if (outputs.devices.isNotEmpty() || state.separateSound) SettingsCard(tr("Звук по устройствам")) {
+    if (Platform.isWindows() && (outputs.devices.isNotEmpty() || state.separateSound)) SettingsCard(tr("Звук по устройствам")) {
         val device = outputs.devices.find { it.id == (outputs.activeId ?: outputs.targetId) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AudioOutputPicker(model, MaterialTheme.colorScheme.primary)

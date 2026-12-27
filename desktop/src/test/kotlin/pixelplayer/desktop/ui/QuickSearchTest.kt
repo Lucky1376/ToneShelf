@@ -12,6 +12,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class QuickSearchTest {
+    @Test fun ctrlMRemainsAvailableForTheLinuxTray() {
+        val shortcut = pixelplayer.desktop.SearchShortcut('M'.code)
+        assertEquals(!com.sun.jna.Platform.isLinux(), shortcut.valid)
+        assertTrue(shortcut.copy(shift = true).valid)
+    }
+
     @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
     @Test fun customShortcutMatchesExactlyAndCanBeSaved() {
         val open = mutableStateOf(false)

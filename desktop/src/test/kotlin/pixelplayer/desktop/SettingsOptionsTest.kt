@@ -34,8 +34,11 @@ class SettingsOptionsTest {
         assertTrue(SettingsSection.APPEARANCE.matches("Второй монитор"))
         assertTrue(SettingsSection.APPEARANCE.matches("текст поверх окон"))
         assertTrue(SettingsSection.APPEARANCE.matches("игровой FPS"))
-        assertTrue(SettingsSection.EQUALIZER.matches("звук по устройствам"))
-        assertTrue(SettingsSection.EQUALIZER.matches("Профили звука"))
+        val windows = com.sun.jna.Platform.isWindows()
+        assertEquals(windows, SettingsSection.APPEARANCE.matches("Пропускать нажатия"))
+        for (term in listOf("Звук по устройствам", "Отдельное звучание", "Устройство вывода", "Профили звука")) {
+            assertEquals(windows, SettingsSection.EQUALIZER.matches(term), term)
+        }
         assertTrue(SettingsSection.LYRICS.matches("автопрокрутка"))
         assertTrue(SettingsSection.LIBRARY.matches("jellyfin"))
         assertTrue(SettingsSection.PLAYBACK.matches("ТАЙМЕР СНА"))
