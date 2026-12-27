@@ -412,17 +412,20 @@ internal class VkMusicAccount(private val appDirectory: Path) {
         if (!jar.notEmpty()) {
             runInterruptible(Dispatchers.IO) { jar.restore(cookiesSecret.read(VK_COOKIES_ADDRESS)) }
         }
-        if (jar.notEmpty()) {
-            if (cachedUserId != null) return true
-            val restoring = jar
-            runCatching { resolveSessionOwner(restoring) }.getOrNull()?.let { owner ->
-                synchronized(this) {
-                    if (jar === restoring && cachedUserId == null) finishWebLogin(owner.id)
-                    return cachedUserId != null
-                }
+        val restoring = jar
+        if (!restoring.notEmpty()) return false
+        if (cachedUserId != null) return true
+        val owner = try {
+            resolveSessionOwner(restoring)
+        } catch (_: IOException) {
+            null
+        } ?: return false
+        return runInterruptible(Dispatchers.IO) {
+            synchronized(this@VkMusicAccount) {
+                if (jar === restoring && cachedUserId == null) finishWebLogin(owner.id)
+                cachedUserId != null
             }
         }
-        return false
     }
 
     private data class LibraryOwner(val id: Long, val preview: List<String>)
@@ -432,12 +435,12 @@ internal class VkMusicAccount(private val appDirectory: Path) {
      * не принял; иначе owner_id берём из statsMeta.id ответа (remixuid/числовая p/feed
      * надёжно не работают: remixuid отсутствует, p — токен vk1.a, feed отдаёт 302).
      */
-    private suspend fun resolveSessionOwner(cookies: VkCookieJar): LibraryOwner? {
+    private suspend fun resolveSessionOwner(cookies: VkCookieJar): LibraryOwner? = runInterruptible(Dispatchers.IO) {
         val body = runCatching {
             postForm("https://vk.ru/al_audio.php", linkedMapOf(
                 "al" to "1", "claim" to "0", "act" to "section", "is_layer" to "0", "section" to "all",
             ), mapOf("X-Requested-With" to "XMLHttpRequest"), cookies)
-        }.getOrNull() ?: return null.also { debugLog("webLogin: al_audio недоступен") }
+        }.getOrNull() ?: return@runInterruptible null.also { debugLog("webLogin: al_audio недоступен") }
         val json = runCatching { Json.parseToJsonElement(
             if (body.startsWith("<!--")) body.removePrefix("<!--") else body) }.getOrNull() as? JsonObject
         val status = (json?.get("payload") as? JsonArray)?.firstOrNull()?.let { it as? JsonPrimitive }?.content
@@ -445,9 +448,9 @@ internal class VkMusicAccount(private val appDirectory: Path) {
             ?.let { it as? JsonPrimitive }?.content?.toLongOrNull()?.takeIf { it >= 1000 }
         debugLog("webLogin al_audio → payload[0]=$status, statsMeta.id=$ownerId, ${body.length} байт")
         if (status == "3") throw IOException(tr("VK не принял сессию для музыки — войди заново."))
-        if (status != "0") return null
-        val id = ownerId ?: cookies.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 } ?: return null
-        return LibraryOwner(id, json.vkLibraryPreview())
+        if (status != "0") return@runInterruptible null
+        val id = ownerId ?: cookies.value("remixuid")?.toLongOrNull()?.takeIf { it >= 1000 } ?: return@runInterruptible null
+        LibraryOwner(id, json.vkLibraryPreview())
     }
 
     @Synchronized
