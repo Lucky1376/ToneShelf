@@ -105,7 +105,8 @@ fun WavySliderExpressive(
     waveAmplitudeWhenPlaying: Dp = 4.dp,
     thumbLineHeightWhenInteracting: Dp = 24.dp,
     semanticsLabel: String? = null,
-    semanticsProgressStep: Float = 0.01f
+    semanticsProgressStep: Float = 0.01f,
+    waveform: FloatArray? = null,
 ) {
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { strokeWidth.toPx() }
@@ -286,7 +287,7 @@ fun WavySliderExpressive(
         // Media progress is never mirrored; forcing LTR also keeps the indicator (which would mirror)
         // aligned with the thumb and touch math below, which use absolute x coordinates.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            if (isVisible) {
+            if (isVisible && (waveform == null || waveform.isEmpty())) {
                 LinearWavyProgressIndicator(
                     progress = { renderedNormalizedProgress.floatValue },
                     modifier = Modifier
@@ -327,6 +328,26 @@ fun WavySliderExpressive(
                 val maxThumbCenter = (size.width - currentWidth / 2f).coerceAtLeast(minThumbCenter)
                 val thumbX = rawThumbX.coerceIn(minThumbCenter, maxThumbCenter)
 
+                if (waveform != null && waveform.isNotEmpty() && trackWidth > 0f) {
+                    val bars = (trackWidth / 4.dp.toPx()).toInt().coerceIn(1, waveform.size)
+                    val step = trackWidth / bars
+                    val barWidth = step * .64f
+                    val maxHeight = minOf(size.height, strokeWidthPx * 2f + 14.dp.toPx())
+                    val minHeight = minOf(maxHeight, 2.dp.toPx())
+                    for (i in 0 until bars) {
+                        var peak = 0f
+                        for (j in i * waveform.size / bars until (i + 1) * waveform.size / bars) {
+                            peak = maxOf(peak, waveform[j])
+                        }
+                        val height = lerp(minHeight, maxHeight, peak)
+                        val x = trackStart + (i + .5f) * step
+                        if (kotlin.math.abs(x - thumbX) > currentWidth * .5f + barWidth) {
+                            drawRoundRect(if (x < thumbX) activeTrackColor else inactiveTrackColor,
+                                Offset(x - barWidth / 2f, thumbY - height / 2f), Size(barWidth, height),
+                                CornerRadius(barWidth / 2f))
+                        }
+                    }
+                }
                 drawRoundRect(
                     color = thumbColor,
                     topLeft = Offset(

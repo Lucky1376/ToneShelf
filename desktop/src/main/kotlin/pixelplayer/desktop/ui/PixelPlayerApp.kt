@@ -1,5 +1,11 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.*
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.i18n.currentLocale
@@ -29,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -62,21 +71,25 @@ import pixelplayer.desktop.platform.chooseLinuxPath
 
 private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
     Home("Главная", Glyph.Home), Search("Поиск", Glyph.Search), Library("Медиатека", Glyph.Library),
-    Stats("Статистика", Glyph.Stats), VkMusic("VK Music", Glyph.VkMusic), YandexMusic("Яндекс Музыка", Glyph.YandexMusic),
+    Stats("Статистика", Glyph.Stats), VkMusic("VK Музыка", Glyph.VkMusic), YandexMusic("Яндекс Музыка", Glyph.YandexMusic),
     Settings("Настройки", Glyph.Settings);
 
     val label: String get() = tr(sourceLabel)
     val isMusicService: Boolean get() = this == VkMusic || this == YandexMusic
 }
 internal enum class Stage { Now, Lyrics, Queue }
+internal val LocalKeyboardFocus = compositionLocalOf { false }
 
 private data class PageEntry(
     val page: Page,
     val key: String = page.name,
     val library: LibraryDestination = LibraryDestination.Section(),
     val returnToPlayer: Boolean = false,
+    val journal: JournalRoute? = null,
     val yandexRelease: YandexRelease? = null,
     val vkDestination: VkDestination? = null,
+    val vkOwner: String? = null,
+    val yandexMemory: YandexPageMemory? = if (page == Page.YandexMusic) YandexPageMemory() else null,
 )
 
 @Composable
@@ -87,8 +100,13 @@ internal fun PixelPlayerApp(
     onInstallerStarted: (ProcessBuilder?) -> Unit,
     fullscreen: Boolean = false,
     showUpdateNotice: Boolean = true,
+    onEnterFullscreen: () -> Unit,
+    miniVisible: Boolean,
+    toggleMini: () -> Unit,
     onExitFullscreen: () -> Unit = {},
     navigationEvents: Flow<Int> = emptyFlow(),
+    onQuickSearch: () -> Unit = {},
+    quickTargets: Flow<QuickTarget> = emptyFlow(),
     logo: Painter? = null,
     onMinimizeToTray: (() -> Unit)? = null,
     motionEnabled: Boolean = true,
@@ -128,7 +146,7 @@ internal fun PixelPlayerApp(
     var stage by remember { mutableStateOf(Stage.Now) }
     var playerOnly by remember { mutableStateOf(false) }
     var windowUsesDock by remember { mutableStateOf(false) }
-    val showLargeCover = fullscreen || playerOnly || windowUsesDock
+    val showLargeCover = fullscreen || playerOnly || windowUsesDock || miniVisible
     val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
         quality = ArtworkQuality.ORIGINAL,
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
@@ -160,9 +178,12 @@ internal fun PixelPlayerApp(
             settingsStart = null
             settingsReset++
         }
-        val sameTopLevel = active.page == destination && active.yandexRelease == null && active.vkDestination == null &&
+        val sameTopLevel = active.page == destination && active.journal == null && active.yandexRelease == null && active.vkDestination == null &&
             (destination != Page.Library || active.library is LibraryDestination.Section)
-        if (!sameTopLevel) push(PageEntry(destination, destination.name + "-" + nextRoute++))
+        val owner = vkProfile?.handle.takeIf { destination == Page.VkMusic }
+        if (!sameTopLevel || active.vkOwner != owner) {
+            push(PageEntry(destination, destination.name + "-" + nextRoute++, vkOwner = owner))
+        }
         playerOnly = false
     }
     fun openMusicServices() {
@@ -191,16 +212,17 @@ internal fun PixelPlayerApp(
         lastMusicService = Page.VkMusic
         if (backStack.last().vkDestination != destination) {
             push(PageEntry(Page.VkMusic, "vk-catalog-" + nextRoute++, returnToPlayer = playerOnly,
-                vkDestination = destination))
+                vkDestination = destination, vkOwner = vkProfile?.handle))
         }
         playerOnly = false
         if (fullscreen) onExitFullscreen()
     }
-    fun openYandexArtist(artist: YandexRelease) {
+    fun openYandexRelease(release: YandexRelease) {
         lastMusicService = Page.YandexMusic
-        if (backStack.last().yandexRelease?.id != artist.id) {
-            push(PageEntry(Page.YandexMusic, "yandex-artist-" + nextRoute++, returnToPlayer = playerOnly,
-                yandexRelease = artist))
+        val active = backStack.last().yandexRelease
+        if (active == null || active.id != release.id || active.catalog != release.catalog || active.owner != release.owner) {
+            push(PageEntry(Page.YandexMusic, "yandex-catalog-" + nextRoute++, returnToPlayer = playerOnly,
+                yandexRelease = release))
         }
         playerOnly = false
         if (fullscreen) onExitFullscreen()
@@ -222,8 +244,11 @@ internal fun PixelPlayerApp(
         backStack = backStack + next
         playerOnly = false
     }
-    LaunchedEffect(connectedMusic) {
-        val removed = (backStack + forwardStack).filter { it.page.isMusicService && it.page !in connectedMusic }
+    LaunchedEffect(connectedMusic, vkProfile?.handle) {
+        val removed = (backStack + forwardStack).filter {
+            it.page.isMusicService && it.page !in connectedMusic ||
+                it.page == Page.VkMusic && it.vkOwner != vkProfile?.handle
+        }
         removed.forEach { pageState.removeState(it.key) }
         backStack = backStack.filterNot { it in removed }.ifEmpty { listOf(PageEntry(Page.Home)) }
         forwardStack = forwardStack.filterNot { it in removed }
@@ -236,16 +261,27 @@ internal fun PixelPlayerApp(
     val grouping = model.libraryGroups
     val current = state.current
     val currentAlbum = current?.let { grouping.albumByPath[it.path] }?.let { LibraryDestination.Album(it) }
-    val yandexArtistLinks = current?.path?.takeIf(::isYandexTrack)?.let(model::yandexArtists)
+    val yandexPath = current?.path?.takeIf(::isYandexTrack)
+    val yandexTrack = key(model, yandexPath, yandexProfile?.uid) {
+        val metadata by produceState(yandexPath?.let(model::cachedYandexTrack)) {
+            if (value == null && yandexPath != null && yandexProfile != null) value = model.loadYandexTrack(yandexPath)
+        }
+        metadata
+    }
+    val yandexArtistLinks = yandexTrack?.artists.orEmpty()
     val vkTrack = current?.let { model.vkTrack(it.path) }
     val vkArtistLinks = vkTrack?.artists
-    val currentArtists = remember(current, grouping, yandexArtistLinks, vkArtistLinks) {
+    val currentArtists = remember(current, grouping, yandexPath, yandexArtistLinks, vkArtistLinks) {
         when {
-            vkArtistLinks != null -> vkArtistLinks.map { ArtistOption(it.name, it.key) }
-            yandexArtistLinks != null -> yandexArtistLinks.map { ArtistOption(it.title, it.id.toString()) }
+            vkArtistLinks != null -> vkArtistLinks.map { artist ->
+                ArtistOption(artist.name, artist.key) { VkArtistMenuArtwork(artist, model) }
+            }
+            yandexPath != null -> yandexArtistLinks.map { entry ->
+                ArtistOption(entry.title, entry.id.toString()) { YandexArtistMenuArtwork(entry, model) }
+            }
             else -> current?.artistCredits().orEmpty().mapNotNull { name ->
                 val key = name.lowercase(Locale.ROOT)
-                grouping.artists.firstOrNull { it.key == key }?.let { ArtistOption(it.name, key) }
+                grouping.artistsByKey[key]?.let { ArtistOption(it.name, key) }
             }
         }
     }
@@ -253,12 +289,13 @@ internal fun PixelPlayerApp(
         when {
             vkArtistLinks != null -> vkArtistLinks.firstOrNull { it.key == key }
                 ?.let { openVkDestination(VkDestination.Artist(it)) }
-            yandexArtistLinks != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexArtist)
+            yandexPath != null -> yandexArtistLinks.firstOrNull { it.id.toString() == key }?.let(::openYandexRelease)
             else -> openLibrary(LibraryDestination.Artist(key))
         }
     }
     val openCurrentAlbum: (() -> Unit)? = when {
         vkTrack != null -> vkTrack.release?.let { album -> { openVkDestination(VkDestination.Release(album)) } }
+        yandexPath != null -> yandexTrack?.album?.let { album -> { openYandexRelease(album) } }
         else -> currentAlbum?.let { album -> { openLibrary(album) } }
     }
 
@@ -269,28 +306,64 @@ internal fun PixelPlayerApp(
         }
     }
 
-    val animated = state.appearance.animations && motionEnabled
+    val animated = state.appearance.animations && motionEnabled &&
+        (fullscreen || !state.desktop.game || androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused)
+    var keyboardFocus by remember { mutableStateOf(false) }
+    val inputMode = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) keyboardFocus = false
+            }
+        }
+    }.onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) keyboardFocus = true
+        false
+    }
+    val hue = cover?.hue.takeIf { state.appearance.albumColors }
+    val accent = if (state.appearance.albumColors && cover != null && hue == null) 0x808080
+        else state.appearance.activeCustomAccentRgb
     CompositionLocalProvider(
+        LocalKeyboardFocus provides keyboardFocus,
+        LocalQuickSearch provides onQuickSearch,
+        LocalOpenJournal provides { route ->
+            push(PageEntry(Page.Stats, "journal-" + nextRoute++, returnToPlayer = playerOnly, journal = route))
+            playerOnly = false
+        },
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
         LocalDownloadedPaths provides state.downloadedPaths,
         LocalPixelMotion provides animated,
     ) {
+        val journal = LocalOpenJournal.current
+        LaunchedEffect(quickTargets, page) {
+            quickTargets.collect { target ->
+                when (target) {
+                    is QuickTarget.Library -> openLibrary(target.destination)
+                    is QuickTarget.Settings -> { selectPage(Page.Settings); settingsStart = target.section }
+                    is QuickTarget.Player -> { stage = target.stage; playerOnly = !windowUsesDock }
+                    is QuickTarget.Journal -> journal(target.route)
+                    QuickTarget.Fullscreen -> Unit
+                }
+            }
+        }
         if (fullscreen) {
-            PixelTheme(true, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
-                Box(Modifier.fillMaxSize()) {
-                    ImmersivePlayer(state, model, cover, onExitFullscreen)
+            PixelTheme(true, hue, accent) {
+                Box(Modifier.fillMaxSize().then(inputMode)) {
+                    ImmersivePlayer(
+                        state, model, cover, onExitFullscreen, openCurrentAlbum, currentArtists, openCurrentArtist,
+                    )
+                    if (state.appearance.scene.brand) AppBrand(logo, fullscreen = true)
                     PlayerNotice(state, model)
                 }
             }
             return@CompositionLocalProvider
         }
-        PixelTheme(state.dark, cover?.hue.takeIf { state.appearance.albumColors }, state.appearance.activeCustomAccentRgb) {
+        PixelTheme(state.dark, hue, accent) {
         if (preparing) {
             PreparePlayerEffects(state, model, cover)
         }
         Surface(
-            Modifier.fillMaxSize().onPreviewKeyEvent {
+            Modifier.fillMaxSize().then(inputMode).onPreviewKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     it.isCtrlPressed && it.key == Key.F -> { selectPage(Page.Search); true }
@@ -307,7 +380,7 @@ internal fun PixelPlayerApp(
                 val wide = isDockedPlayer(maxWidth.value, maxHeight.value)
                 SideEffect { windowUsesDock = wide }
                 val narrowWindow = maxWidth < 850.dp
-                val compact = narrowWindow || (connectedMusic.isNotEmpty() && maxWidth < 950.dp)
+                val compact = maxWidth < if (connectedMusic.isNotEmpty()) 1080.dp else 900.dp
                 val expansion by animateFloatAsState(
                     if (playerOnly) 1f else 0f, spatialMotion(animated), label = "Expand player",
                 )
@@ -321,7 +394,8 @@ internal fun PixelPlayerApp(
                 )
                 Column(Modifier.fillMaxSize().padding(horizontal = if (maxWidth < 750.dp) 15.dp else 24.dp)) {
                     Header(
-                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly },
+                        page.page, ::selectPage, compact, playerOnly, { playerOnly = !playerOnly }, onEnterFullscreen,
+                        miniVisible, toggleMini,
                         state.busy, state.serverBusy, state.serverSyncError, state.serverNeedsLogin, {
                             if (state.serverNeedsLogin) {
                                 selectPage(Page.Settings)
@@ -380,11 +454,20 @@ internal fun PixelPlayerApp(
                                                 openLibrary = ::openLibrary, onHeroArtworkReady = onInitialArtworkReady.takeUnless { motionEnabled })
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
-                                            Page.Stats -> ListeningInsightsPage(state, model, ::openLibrary)
-                                            Page.YandexMusic -> YandexMusicPage(model, state, selected.yandexRelease, ::back)
-                                            Page.VkMusic -> VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
-                                                selectPage(Page.Settings)
-                                                settingsStart = SettingsSection.MUSIC_INTEGRATIONS
+                                            Page.Stats -> if (selected.journal != null) {
+                                                JournalPage(selected.journal, state, model, ::back)
+                                            } else ListeningInsightsPage(state, model, ::openLibrary)
+                                            Page.YandexMusic -> YandexMusicPage(
+                                                model, state, requireNotNull(selected.yandexMemory), selected.yandexRelease,
+                                                ::back, ::openYandexRelease,
+                                            )
+                                            Page.VkMusic -> {
+                                                if (selected.vkOwner == vkProfile?.handle) {
+                                                    VkMusicPage(vkMusic, model, state, selected.vkDestination, ::openVkDestination, ::back) {
+                                                        selectPage(Page.Settings)
+                                                        settingsStart = SettingsSection.MUSIC_INTEGRATIONS
+                                                    }
+                                                }
                                             }
                                             Page.Settings -> SettingsPage(state, model, updates, onInstallerStarted,
                                                 resetKey = settingsReset, initialSection = settingsStart,
@@ -506,6 +589,24 @@ private fun ContentVisibility(
     AnimatedVisibility(visible, modifier, enter, exit, content = content)
 }
 
+@Composable
+internal fun AppBrand(logo: Painter?, compact: Boolean = false, fullscreen: Boolean = false) {
+    Row(
+        if (fullscreen) Modifier.padding(start = 24.dp, top = 18.dp) else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        if (logo != null) {
+            Image(logo, contentDescription = null, modifier = Modifier.size(if (fullscreen) 42.dp else 37.dp))
+        }
+        if (!compact) {
+            Text(BuildInfo.NAME, color = MaterialTheme.colorScheme.onSurface,
+                style = if (fullscreen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Header(
@@ -514,6 +615,9 @@ private fun Header(
     compact: Boolean,
     playerOnly: Boolean,
     openPlayer: () -> Unit,
+    openFullscreen: () -> Unit,
+    miniVisible: Boolean,
+    toggleMini: () -> Unit,
     busy: Boolean,
     serverBusy: Boolean,
     serverError: String?,
@@ -529,22 +633,11 @@ private fun Header(
     val motion = LocalPixelMotion.current
     val selectPage by rememberUpdatedState(onPage)
     Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            if (logo != null) {
-                Image(logo, contentDescription = null, modifier = Modifier.size(37.dp))
-            }
-            if (!compact) {
-                Text(BuildInfo.NAME, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        AppBrand(logo, compact = compact)
         val musicMode = activePage.isMusicService
         val backSpace = 108.dp
         val navigationSize = tween<IntSize>(300, easing = FastOutSlowInEasing)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(
                 visible = musicMode,
                 enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.End) +
@@ -588,7 +681,7 @@ private fun Header(
                             connectedMusic.forEach { service ->
                                 key(service) {
                                     HeaderTab(service.label, service.glyph, activePage == service && !playerOnly,
-                                        compact = false, enabled = interactive) { selectPage(service) }
+                                        compact = compact, enabled = interactive) { selectPage(service) }
                                 }
                             }
                         } else {
@@ -610,9 +703,9 @@ private fun Header(
                 visible = musicMode,
                 enter = if (motion) expandHorizontally(navigationSize, expandFrom = Alignment.Start) else EnterTransition.None,
                 exit = if (motion) shrinkHorizontally(navigationSize, shrinkTowards = Alignment.Start) else ExitTransition.None,
-            ) { Spacer(Modifier.width(backSpace)) }
+            ) { Spacer(Modifier.width(if (compact) 0.dp else backSpace)) }
         }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             if (serverBusy) {
                 val label = tr("Обновление серверной медиатеки")
@@ -635,11 +728,29 @@ private fun Header(
             if (onMinimizeToTray != null) {
                 ToolIcon(Glyph.Tray, tr("Свернуть в трей (Ctrl+M)"), onClick = onMinimizeToTray)
             }
+            val miniLabel = if (miniVisible) tr("Закрыть мини-плеер") else tr("Плавающий мини-плеер")
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(miniLabel) } },
+                state = rememberTooltipState(),
+            ) {
+                ToolIcon(Glyph.MiniWindow, miniLabel, Modifier.size(40.dp),
+                    tint = if (miniVisible) colors.primary else colors.onSurface, onClick = toggleMini)
+            }
             ToolIcon(
                 if (playerOnly) Glyph.Close else Glyph.Music,
                 if (playerOnly) tr("Свернуть плеер") else tr("Развернуть плеер"),
+                Modifier.size(40.dp),
                 onClick = openPlayer,
             )
+            val fullscreenLabel = tr("На весь экран (F11)")
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(fullscreenLabel) } },
+                state = rememberTooltipState(),
+            ) {
+                ToolIcon(Glyph.Fullscreen, fullscreenLabel, Modifier.size(40.dp), onClick = openFullscreen)
+            }
         }
     }
 }
@@ -652,19 +763,31 @@ private fun HeaderTab(
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val container by animateColorAsState(
-        if (selected) colors.primary else colors.primary.copy(alpha = 0f), spatialMotion(motion), label = "Selected tab",
+        when {
+            selected && enabled && (pressed || focused) -> lerp(colors.primary, colors.onPrimary, .14f)
+            selected -> colors.primary
+            enabled && (pressed || focused) -> colors.surfaceContainerHighest
+            enabled && hovered -> colors.secondaryContainer
+            else -> colors.surfaceContainer.copy(alpha = 0f)
+        },
+        animationSpec = if (motion) tween(150) else snap(), label = "Navigation fill",
     )
     val color by animateColorAsState(
-        if (selected) colors.onPrimary else colors.onSurfaceVariant, spatialMotion(motion), label = "Tab text",
+        if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        animationSpec = if (motion) tween(150) else snap(), label = "Navigation label",
     )
     val action = if (enabled) {
-        Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = label, onClick = onClick)
+        Modifier.semantics { this.selected = selected }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab,
+                onClickLabel = label, onClick = onClick)
     } else Modifier.clearAndSetSemantics {}
     Box(Modifier.height(40.dp).clip(CircleShape).then(action)) {
         Row(
-            Modifier.fillMaxHeight().pressMotion(interaction).clip(CircleShape).background(container)
-                .padding(horizontal = if (compact) 11.dp else 13.dp),
+            Modifier.fillMaxHeight().background(container).padding(horizontal = if (compact) 11.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             val iconSize = if (glyph == Glyph.VkMusic || glyph == Glyph.YandexMusic) 20.dp else 17.dp
@@ -681,26 +804,24 @@ private fun MusicServicesBack(onClick: () -> Unit, enabled: Boolean) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val expanded = enabled && (hovered || focused)
+    val pressed by interaction.collectIsPressedAsState()
     val backLabel = tr("Назад")
+    val fill by animateColorAsState(
+        if (enabled && (hovered || focused || pressed)) colors.secondary else colors.secondaryContainer,
+        if (motion) tween(150) else snap(), label = "Navigation back fill",
+    )
+    val tint by animateColorAsState(
+        if (enabled && (hovered || focused || pressed)) colors.onSecondary else colors.onSecondaryContainer,
+        if (motion) tween(150) else snap(), label = "Navigation back label",
+    )
     val action = if (enabled) {
-        Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = LocalIndication.current,
+        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button,
             onClickLabel = backLabel, onClick = onClick)
     } else Modifier.clearAndSetSemantics {}
-    Row(
-        Modifier.height(44.dp).clip(CircleShape).background(colors.secondaryContainer)
-            .then(action).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PixelIcon(Glyph.Back, if (expanded) null else backLabel, Modifier.size(20.dp), colors.onSecondaryContainer)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = if (motion) expandHorizontally(expandFrom = Alignment.Start) + fadeIn() else EnterTransition.None,
-            exit = if (motion) shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut() else ExitTransition.None,
-        ) {
-            Text(backLabel, Modifier.padding(start = 7.dp, end = 2.dp), color = colors.onSecondaryContainer,
-                style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
+    Row(Modifier.height(44.dp).clip(CircleShape).background(fill).then(action).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        PixelIcon(Glyph.Back, null, Modifier.size(20.dp), tint)
+        Text(backLabel, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -713,7 +834,15 @@ internal fun ToolIcon(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, modifier, enabled = enabled) { PixelIcon(icon, label, tint = if (enabled) tint else tint.copy(alpha = .35f)) }
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val size by animateDpAsState(if (enabled && (hovered || focused)) 25.dp else 22.dp,
+        spatialMotion(LocalPixelMotion.current), label = "Tool icon")
+    IconButton(onClick, modifier,
+        enabled = enabled, interactionSource = source) {
+        PixelIcon(icon, label, Modifier.size(size), tint = if (enabled) tint else tint.copy(alpha = .35f))
+    }
 }
 
 @Composable
@@ -725,11 +854,26 @@ internal fun Pill(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    val motion = LocalPixelMotion.current
+    val source = remember { MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    val focus by source.collectIsFocusedAsState()
+    val tint by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant,
+        spatialMotion(motion), label = "Chip label")
+    val fill by animateColorAsState(when {
+        selected && focus -> lerp(colors.primary, colors.onPrimary, .12f)
+        selected -> colors.primary
+        focus -> colors.surfaceContainerHighest
+        hover -> colors.secondaryContainer
+        else -> colors.surfaceContainerHigh
+    }, spatialMotion(motion), label = "Chip surface")
+    val corner by animateDpAsState(if (selected || hover || focus) 22.dp else 12.dp,
+        spatialMotion(motion), label = "Chip shape")
+    val shape = RoundedCornerShape(corner)
     Row(
-        Modifier.height(if (compact) 34.dp else 40.dp).clip(CircleShape)
-            .background(if (selected) colors.primary else colors.surfaceContainerHigh)
-            .clickable(onClickLabel = label) { onClick() }.padding(horizontal = if (compact) 12.dp else 15.dp),
+        Modifier.height(if (compact) 34.dp else 40.dp).clip(shape).background(fill)
+            .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button,
+                onClickLabel = label, onClick = onClick).padding(horizontal = if (compact) 12.dp else 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -739,14 +883,19 @@ internal fun Pill(
 }
 
 @Composable
-internal fun ScreenTitle(title: String, detail: String? = null, action: @Composable RowScope.() -> Unit = {}) {
+internal fun ScreenTitle(title: String, glyph: Glyph, detail: String? = null, action: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val colors = MaterialTheme.colorScheme
+        Box(Modifier.size(48.dp).clip(Blossom).background(colors.primaryContainer), Alignment.Center) {
+            PixelIcon(glyph, null, Modifier.size(24.dp), colors.onPrimaryContainer)
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = if (detail == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
+                color = colors.onBackground)
             detail?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         }
         action()
@@ -767,7 +916,7 @@ internal fun Hint(
         }
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         action?.let { Spacer(Modifier.height(16.dp)); it() }
     }
 }
@@ -781,11 +930,21 @@ internal fun selectAudio(): Path? =
 internal fun choosePath(
     title: String, mode: Int = JFileChooser.FILES_ONLY, save: Boolean = false,
     defaultName: String? = null, filter: FileNameExtensionFilter? = null,
+    extension: String? = null,
 ): Path? {
     val parent = Frame.getFrames().firstOrNull { it.isActive }
+    fun output(file: java.io.File, native: Boolean): Path? {
+        val selected = if (save && extension != null && !file.name.endsWith(".$extension", ignoreCase = true))
+            java.io.File(file.parentFile, "${file.name}.$extension") else file
+        if (save && (!native || selected != file) && selected.exists() &&
+            javax.swing.JOptionPane.showConfirmDialog(parent, tr("Заменить файл «{0}»?", selected.name), title, javax.swing.JOptionPane.YES_NO_OPTION)
+            != javax.swing.JOptionPane.YES_OPTION
+        ) return null
+        return selected.toPath()
+    }
     if (Platform.isLinux()) {
         val selection = chooseLinuxPath(parent, title, mode == JFileChooser.DIRECTORIES_ONLY, save, defaultName, filter)
-        if (selection.isSuccess) return selection.getOrNull()
+        if (selection.isSuccess) return selection.getOrNull()?.let { output(it.toFile(), native = true) }
     }
     val chooser = JFileChooser().apply {
         locale = currentLocale
@@ -796,12 +955,7 @@ internal fun choosePath(
     }
     val result = if (save) chooser.showSaveDialog(parent) else chooser.showOpenDialog(parent)
     if (result != JFileChooser.APPROVE_OPTION) return null
-    val selected = chooser.selectedFile
-    if (save && selected.exists() &&
-        javax.swing.JOptionPane.showConfirmDialog(parent, tr("Заменить файл «{0}»?", selected.name), title, javax.swing.JOptionPane.YES_NO_OPTION)
-        != javax.swing.JOptionPane.YES_OPTION
-    ) return null
-    return selected.toPath()
+    return output(chooser.selectedFile, native = false)
 }
 
 internal fun formatClock(ms: Long): String {

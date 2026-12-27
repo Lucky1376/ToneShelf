@@ -69,6 +69,7 @@ internal data class VkPlaylist(
     val edition: String = "",
     val officialAlbum: Boolean = false,
     val artists: List<VkArtist> = emptyList(),
+    val year: Long? = null,
 )
 
 internal data class VkLibraryPage(val items: List<VkTrack>, val cursor: String?)
@@ -96,26 +97,28 @@ internal class VkApiException(val code: Int, message: String) : IOException(mess
  * with track URLs fetched through reload_audio and decoded by [VkUrlUnmask].
  */
 internal class VkAudioClient(private val account: VkMusicAccount) {
-    private val libraryPages = VkCatalogCache<String?, VkLibraryPage>()
-    private val playlistPages = VkCatalogCache<Int, List<VkPlaylist>>()
-    private val playlistContents = VkCatalogCache<String, List<VkTrack>>()
-    private val artistPages = VkCatalogCache<VkArtist, VkArtistPage>()
-    private val searchPages = VkCatalogCache<Pair<String, Boolean>, VkSearchPage>()
-    private val continuationPages = VkCatalogCache<Pair<Boolean, String>, VkSearchPage>()
+    private val libraryPages = CatalogCache<String?, VkLibraryPage>()
+    private val playlistPages = CatalogCache<Int, List<VkPlaylist>>()
+    private val playlistContents = CatalogCache<Pair<String, String?>, List<VkTrack>>()
+    private val recommendations = CatalogCache<Unit, VkPlaylist>()
+    private val artistPages = CatalogCache<VkArtist, VkArtistPage>()
+    private val searchPages = CatalogCache<String, VkSearchPage>()
+    private val continuationPages = CatalogCache<String, VkSearchPage>()
 
-    fun cachedSearchContinuation(ownLibrary: Boolean, cursor: String) = continuationPages.peek(ownLibrary to cursor)
+    fun cachedSearchContinuation(cursor: String) = continuationPages.peek(cursor)
 
-    suspend fun searchContinuation(ownLibrary: Boolean, cursor: String) =
-        continuationPages.load(ownLibrary to cursor, 60) { search("", ownLibrary, cursor) }
+    suspend fun searchContinuation(cursor: String) =
+        continuationPages.load(cursor, 60) { search("", cursor) }
 
-    fun cachedSearch(query: String, ownLibrary: Boolean) = searchPages.peek(query to ownLibrary)
+    fun cachedSearch(query: String) = searchPages.peek(query)
 
-    suspend fun searchOverview(query: String, ownLibrary: Boolean) =
-        searchPages.load(query to ownLibrary, 60) { search(query, ownLibrary) }
+    suspend fun searchOverview(query: String, refreshSeconds: Int = 60) =
+        searchPages.load(query, refreshSeconds) { search(query) }
 
     fun cachedLibrary() = libraryPages.peek(null)
     fun cachedPlaylists() = playlistPages.peek(0)
-    fun cachedPlaylist(playlist: VkPlaylist) = playlistContents.peek(playlist.key)
+    fun cachedPlaylist(playlist: VkPlaylist, section: String? = null) = playlistContents.peek(playlist.key to section)
+    fun cachedRecommendations() = recommendations.peek(Unit)
 
     suspend fun libraryPage(cursor: String?, refreshSeconds: Int) =
         libraryPages.load(cursor, refreshSeconds) { library(cursor) }
@@ -123,16 +126,31 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
     suspend fun playlistPage(offset: Int, refreshSeconds: Int) =
         playlistPages.load(offset, refreshSeconds) { playlists(offset) }
 
-    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int) =
-        playlistContents.load(playlist.key, refreshSeconds) { playlistTracks(playlist) }
+    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int, section: String? = null) =
+        playlistContents.load(playlist.key to section, refreshSeconds) { playlistTracks(playlist, section) }
+
+    suspend fun recommendationPlaylist(refreshSeconds: Int): VkPlaylist = recommendations.load(Unit, refreshSeconds) {
+        val userId = account.ensureSession()
+        val response = runInterruptible(Dispatchers.IO) {
+            callBlocking(linkedMapOf(
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "general",
+            ))
+        }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
+        val playlists = response.vkPayloadPair()?.second.asVkObject()?.arrayAt("playlists").orEmpty()
+        parseVkForYouPlaylist(playlists) ?: throw IOException(tr("В VK пока нет подборки «Для вас»."))
+    }
 
     suspend fun library(cursor: String?): VkLibraryPage = runInterruptible(Dispatchers.IO) { libraryBlocking(cursor) }
 
     internal fun libraryBlocking(cursor: String?): VkLibraryPage {
-        runBlocking { account.ensureSession() }
+        val userId = runBlocking { account.ensureSession() }
         val response = if (cursor == null) {
             callBlocking(linkedMapOf(
-                "act" to "section", "is_layer" to "0", "owner_id" to (account.cachedUserId ?: 0).toString(), "section" to "all",
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "all",
             ))
         } else {
             val separator = cursor.indexOf('|')
@@ -143,10 +161,14 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
                 "start_from" to cursor.substring(separator + 1),
             ))
         }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")?.takeIf { it >= 1000 }
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
         val (items, more) = parseSectionPage(response)
         if (items.isEmpty() && more == null && cursor == null) {
             // Диагностика: показываем, какие куки уходили и что вернул VK.
-            val cookieNames = vkSharedJar.header("https://vk.ru/al_audio.php")
+            val cookieNames = account.sessionCookies.header("https://vk.ru/al_audio.php")
                 .split("; ").mapNotNull { c -> c.substringBefore("=").takeIf { it.isNotBlank() } }
             throw IOException(tr(
                 "al_audio без списка треков. Куки: {0}. Ответ VK: {1}",
@@ -157,10 +179,10 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return VkLibraryPage(items, more)
     }
 
-    suspend fun search(query: String, ownLibrary: Boolean, cursor: String? = null, block: String? = null): VkSearchPage =
-        runInterruptible(Dispatchers.IO) { searchBlocking(query, ownLibrary, cursor, block) }
+    suspend fun search(query: String, cursor: String? = null, block: String? = null): VkSearchPage =
+        runInterruptible(Dispatchers.IO) { searchBlocking(query, cursor, block) }
 
-    internal fun searchBlocking(query: String, ownLibrary: Boolean, cursor: String?, block: String? = null): VkSearchPage {
+    private fun searchBlocking(query: String, cursor: String?, block: String? = null): VkSearchPage {
         val userId = runBlocking { account.ensureSession() }
         val fields = when {
             cursor != null -> {
@@ -192,7 +214,6 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             else -> emptyList()
         }
         val next = parseVkSectionCursor(html) ?: jsonCursor
-        if (ownLibrary) return VkSearchPage(tracks.filter { it.ownerId == userId }, next)
         val artists = parseVkHtmlArtists(html)
         val creditsByName = artists.groupBy { it.name.lowercase(Locale.ROOT) }
         val metadata = structured?.arrayAt("playlists").orEmpty().mapNotNull(::parsePlaylist)
@@ -209,7 +230,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
     }
 
     fun cachedArtistPage(artist: VkArtist): VkArtistPage? =
-        artistPages.peek(artist) ?: cachedSearch(artist.name, ownLibrary = false)?.let { overview ->
+        artistPages.peek(artist) ?: cachedSearch(artist.name)?.let { overview ->
             assembleArtistPage(artist, overview)
         }
 
@@ -218,19 +239,25 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         refreshSeconds: Int,
         onPreview: (VkArtistPage) -> Unit = {},
     ): VkArtistPage = artistPages.load(artist, refreshSeconds) {
-        val overview = searchOverview(artist.name, ownLibrary = false)
+        val overview = searchOverview(artist.name)
         val preview = assembleArtistPage(artist, overview)
         onPreview(preview)
-        coroutineScope {
+        val page = coroutineScope {
             val tracks = async { artistSearchSection(artist, overview, VkSearchKind.Tracks).items }
             val releases = async { artistSearchSection(artist, overview, VkSearchKind.Albums).releases }
             assembleArtistPage(artist, overview, tracks.await(), releases.await())
         }
+        page.withAlbumTracks(requireArtistIdentity = overview.hasAmbiguousArtist(artist)) { album ->
+            cachedPlaylist(album) ?: playlistTracks(album, section = null)
+        }
     }
+
+    private fun VkSearchPage.hasAmbiguousArtist(artist: VkArtist) =
+        artists.count { it.name.equals(artist.name, ignoreCase = true) } > 1
 
     private suspend fun artistSearchSection(artist: VkArtist, overview: VkSearchPage, kind: VkSearchKind): VkSearchPage {
         val block = overview.blocks[kind] ?: return VkSearchPage()
-        return cachedSearchContinuation(false, "$block|0") ?: search(artist.name, ownLibrary = false, block = block)
+        return cachedSearchContinuation("$block|0") ?: search(artist.name, block = block)
     }
 
     private fun assembleArtistPage(
@@ -240,7 +267,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         moreReleases: List<VkPlaylist> = emptyList(),
     ): VkArtistPage {
         val profile = vkArtistProfile(artist, overview.copy(items = overview.items + moreTracks))
-        val ambiguous = overview.artists.count { it.name.equals(artist.name, ignoreCase = true) } > 1
+        val ambiguous = overview.hasAmbiguousArtist(artist)
         val tracks = (overview.items + moreTracks).filter { vkArtistMatches(it, profile, requireSlug = ambiguous) }
             .distinctBy(VkTrack::key)
         val releases = vkArtistAlbums(profile, tracks, overview.releases + moreReleases, requireTrackMatch = ambiguous)
@@ -331,9 +358,9 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             ?: emptyList()
     }
 
-    suspend fun playlistTracks(playlist: VkPlaylist): List<VkTrack> = runInterruptible(Dispatchers.IO) {
+    private suspend fun playlistTracks(playlist: VkPlaylist, section: String?): List<VkTrack> = runInterruptible(Dispatchers.IO) {
         val userId = runBlocking { account.ensureSession() }
-        val context = when {
+        val context = section ?: when {
             playlist.ownerId == userId -> "my"
             playlist.ownerId < 0 -> "group_list"
             else -> "user_playlists"
@@ -351,8 +378,15 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             "playlist_id" to playlist.id.toString(),
             "type" to "playlist",
         ))
+        if (section == "general") {
+            val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+            if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+                throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+            }
+        }
         val (first, _) = response.vkPayloadPair() ?: return@runInterruptible emptyList()
         val rawPlaylist = first.asVkObject()
+        val year = playlist.year ?: rawPlaylist?.albumYear()
         val list = rawPlaylist?.getOrNull("list")?.asVkArray() ?: emptyList()
         list.mapNotNull { parseTrackArray(it, userId) }.distinctBy(VkTrack::key).map { track ->
             if (playlist.officialAlbum) {
@@ -360,7 +394,10 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
                     val catalogArtist = playlist.artists.singleOrNull { it.name.equals(credit.name, ignoreCase = true) }
                     if (catalogArtist == null || credit.slug.isNotBlank()) credit else credit.copy(slug = catalogArtist.slug)
                 }
-                track.copy(credits = credits, release = track.release ?: playlist,
+                val release = track.release ?: playlist
+                track.copy(credits = credits,
+                    release = if (release.key == playlist.key && year != null && release.year == null) release.copy(year = year) else release,
+                    thumb = track.thumb.ifBlank { playlist.cover },
                     album = track.album.ifBlank { playlist.title })
             } else track
         }
@@ -386,7 +423,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         val text = postForm("https://vk.ru/al_audio.php", LinkedHashMap(fields).apply {
             putIfAbsent("al", "1")
             putIfAbsent("claim", "0")
-        }, mapOf("X-Requested-With" to "XMLHttpRequest"))
+        }, mapOf("X-Requested-With" to "XMLHttpRequest"), account.sessionCookies)
         val cleaned = if (text.startsWith("<!--")) text.removePrefix("<!--") else text
         val parsed = runCatching { Json.parseToJsonElement(cleaned) }.getOrNull().asVkObject()
             ?: throw IOException(tr("Не удалось прочитать ответ VK."))
@@ -396,18 +433,11 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return parsed
     }
 
-    private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
-        val payload = this["payload"]?.asVkArray() ?: return null
-        val body = payload.getOrNull(1)?.asVkArray() ?: return null
-        val first = body.getOrNull(0) ?: return null
-        return first to (body.getOrNull(1) ?: JsonObject(emptyMap()))
-    }
-
     /** Tracks + pagination cursor ("sectionId|nextFrom") of a section/load_catalog_section response. */
     private fun parseSectionPage(response: JsonObject): Pair<List<VkTrack>, String?> {
         val (_, data) = response.vkPayloadPair() ?: return emptyList<VkTrack>() to null
         val dataObject = data.asVkObject() ?: return emptyList<VkTrack>() to null
-        val playlist = dataObject.objectAt("playlist") ?: dataObject.objectAt("playlistData")
+        val playlist = dataObject.sectionPlaylist()
         val trackUserId = account.cachedUserId ?: 0
         val items = playlist?.arrayAt("list").orEmpty().mapNotNull { parseTrackArray(it, trackUserId) }
         val sectionId = dataObject.stringAt("section_id") ?: dataObject.stringAt("sectionId") ?: return items to null
@@ -425,6 +455,23 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
 }
 
 // ---------------------------------- parsing ----------------------------------
+
+private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
+    val body = this["payload"].asVkArray()?.getOrNull(1).asVkArray() ?: return null
+    return (body.firstOrNull() ?: return null) to (body.getOrNull(1) ?: JsonObject(emptyMap()))
+}
+
+private fun JsonObject.sectionPlaylist() = objectAt("playlist") ?: objectAt("playlistData")
+
+internal fun JsonObject.vkLibraryPreview(): List<String> =
+    vkPayloadPair()?.second.asVkObject()?.sectionPlaylist()?.arrayAt("list").orEmpty()
+        .asSequence().mapNotNull { item ->
+            fun field(key: String, index: Int) = vkUnescape(item.asVkObject()?.stringAt(key)
+                ?: (item.asVkArray()?.getOrNull(index) as? JsonPrimitive)?.content.orEmpty()).trim()
+            val title = field("title", 3).ifBlank { return@mapNotNull null }
+            val artist = field("artist", 4)
+            if (artist.isBlank()) title else "$title — $artist"
+        }.take(3).toList()
 
 /** Parses an al_audio track array (indices fixed by the web client layout). */
 internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
@@ -489,6 +536,9 @@ internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
     )
 }
 
+private fun JsonObject.albumYear(): Long? =
+    (longAt("year") ?: longAt("release_year") ?: longAt("releaseYear"))?.takeIf { it in 1000L..9999L }
+
 internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
     val obj = element.asVkObject() ?: return null
     val id = obj.longAt("playlist_id") ?: obj.longAt("id") ?: return null
@@ -507,6 +557,7 @@ internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
         accessHash = obj.stringAt("access_hash") ?: obj.stringAt("accessHash").orEmpty(),
         author = obj.stringAt("authorName")?.let(::vkUnescape).orEmpty(),
         edition = obj.stringAt("subTitle")?.let(::vkUnescape).orEmpty(),
+        year = obj.albumYear(),
         officialAlbum = obj.stringAt("isOfficial") in setOf("1", "true"),
     )
 }

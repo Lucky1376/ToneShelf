@@ -22,6 +22,39 @@ class StandaloneDownloadsTest {
     lateinit var root: Path
 
     @Test
+    fun `VK download cover is available offline and matched by the whole id`() = runBlocking {
+        val directory = root.resolve("vk-artwork")
+        val bytes = java.io.ByteArrayOutputStream().also {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(8, 8, 1), "png", it)
+        }.toByteArray()
+        assertEquals(null, savedVkArtwork(directory, "-10_25") { null })
+        savedVkArtwork(directory, "-10_25") { bytes }
+        assertEquals(null, savedVkArtwork(directory, "10_25") { null })
+        val file = Files.write(root.resolve("Artist - Track [VK -10_25] (2).m4a"), ByteArray(9))
+        withContext(Dispatchers.Swing) {
+            PlayerModel(root).use { model ->
+                withTimeout(10_000) { model.startupReady.first { it } }
+                val local = pixelplayer.desktop.library.Track(file.toString(), "Track")
+                kotlin.test.assertContentEquals(bytes, model.artwork(local))
+            }
+        }
+    }
+
+    @Test
+    fun `missing JioSaavn folder prompts without recording a failed transfer`() = runBlocking {
+        withContext(Dispatchers.Swing) {
+            PlayerModel(root).use { model ->
+                withTimeout(10_000) { model.startupReady.first { it } }
+                val match = JioSaavnMatch("example", pixelplayer.desktop.library.Track("local", "Test"), null)
+                model.downloadJioSaavn(match)
+                assertTrue(model.state.value.error.orEmpty().contains("JioSaavn"))
+                assertEquals(null, model.failedJioSaavnDownload.value)
+                assertEquals(null, model.jioSaavnDownload.value)
+            }
+        }
+    }
+
+    @Test
     fun `counts completed files from each service once and omits partial files`() {
         val shared = Files.createDirectory(root.resolve("Shared")).toRealPath()
         val vk = Files.createDirectory(root.resolve("VK")).toRealPath()

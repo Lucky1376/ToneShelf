@@ -16,7 +16,7 @@ import pixelplayer.desktop.online.OfflineFile
 import pixelplayer.desktop.online.OfflinePlaylist
 import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.online.StandaloneDownload
-import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
+import pixelplayer.desktop.online.DEFAULT_LIBRARY_REFRESH_SECONDS
 import pixelplayer.desktop.i18n.AppLanguage
 
 data class PlayerState(
@@ -32,6 +32,7 @@ data class PlayerState(
     val current: Track? = null,
     val audio: AudioState = AudioState(),
     val volume: Float = 0.8f,
+    val separateSound: Boolean = false,
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
     val lyrics: List<LyricLine> = emptyList(),
@@ -69,7 +70,15 @@ data class PlayerState(
     val artistArtworkOnline: Boolean = false,
     val artistPhotoSource: ArtistPhotoSource = ArtistPhotoSource.DEEZER,
     val artworkRevision: Long = 0,
-    val appearance: AppearanceSettings = AppearanceSettings(),
+    val appearance: AppearanceSettings = AppearanceSettings.Default,
+    val desktop: DesktopSettings = DesktopSettings(),
+    val moments: List<SongMoment> = emptyList(),
+    val smartRules: List<pixelplayer.desktop.library.SmartRule> = emptyList(),
+    val section: pixelplayer.desktop.audio.RepeatSection? = null,
+    val presenting: Boolean = false,
+    val lyricWindow: Boolean = false,
+    val searchShortcutUnavailable: Boolean = false,
+    val styles: List<PlayerStyle> = emptyList(),
     val playback: PlaybackSettings = PlaybackSettings(),
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val lyricsOffsetMs: Long = 0,
@@ -97,7 +106,8 @@ data class PlayerState(
     val jioSaavnDownloaded: Set<String> = emptySet(),
     val jioSaavnDownloadFolder: String? = null,
     val vkDownloadFolder: String? = null,
-    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
+    val yandexRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
+    val vkRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
     val vkDownloaded: Set<String> = emptySet(),
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",

@@ -93,6 +93,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Выбрать исполнителя	Select artist	选择艺术家
 Выбрать обложку	Select cover	选择封面
 Выбрать фото…	Select photo...	选择照片...
+На весь экран (F11)	Full screen (F11)	全屏 (F11)
 Выйти из полноэкранного режима	Exit full screen mode	退出全屏模式
 Выравнивание строк	Lyrics alignment	歌词对齐
 Высокие	Treble	高音
@@ -136,7 +137,7 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Закрыть	Close	关闭
 Заменить файл «{0}»?	Replace “{0}”?	替换“{0}”？
 Запоминать позицию	Remember position	记住位置
-Запрос отправляется, когда ты запускаешь поиск в окне текста.	Sends a request when you start a lyrics search.	仅在你发起歌词搜索时发送请求。
+Плеер ищет текст для треков Яндекс Музыки автоматически. Для других треков поиск можно запустить вручную.	Looks up lyrics automatically for Yandex Music tracks. For other tracks, start a search manually.	自动查找 Yandex 音乐歌曲的歌词。其他歌曲可以手动搜索。
 Звезда	Star	星形
 Звуковые эффекты	Sound effects	音效
 Здесь будут плейлисты	Playlists will be here	播放列表将在这里
@@ -330,6 +331,8 @@ Navidrome / Subsonic и Jellyfin	Navidrome / Subsonic and Jellyfin	Navidrome / S
 Развернуть плеер	Expand player	展开播放器
 Размер плейлиста превышает 5 МБ.	Playlist exceeds the 5 MiB limit	播放列表大小超过 5 MB。
 Размер текста	Lyrics font size	歌词字号
+Непрозрачность соседних строк	Inactive line opacity	非当前行不透明度
+Свернуть текст	Collapse lyrics	收起歌词
 Размер текста песни превышает 1 МБ.	Lyrics exceed the 1 MiB limit	歌词大小超过 1 MB。
 Размер текста, автопрокрутка и LRCLIB	Text size, autoscroll and LRCLIB	文本大小、自动滚动和 LRCLIB
 Размытие соседних строк	Blur nearby lines	模糊相邻歌词
@@ -437,6 +440,8 @@ ToneShelf пока не записывает теги в файлы {0}.	ToneShe
 Толщина шкалы перемотки	Seek bar thickness	进度条粗细
 Трек добавлен в локальную библиотеку	Track added to local library	曲目已添加到本地库
 Треки	Tracks	曲目
+Треки из альбомов	Tracks from albums	专辑曲目
+Не удалось загрузить треки исполнителя.	Could not load the artist's tracks.	无法加载该艺人的曲目。
 Треки появятся здесь после добавления.	Tracks will appear here after adding.	添加后曲目将出现在此处。
 Треков · {0}	Tracks · {0}	曲目 · {0}
 Треков · {0}  •  Релизов · {1}	Tracks · {0} • Releases · {1}	曲目 · {0} · 发行作品 · {1}
@@ -469,6 +474,7 @@ ToneShelf пока не записывает теги в файлы {0}.	ToneShe
 Источник фотографий	Photo source	照片来源
 Открыть источник фото	Open photo source	打开照片来源
 Вращать диск в тексте	Spin the disc in lyrics	在歌词中旋转唱片
+Вращает круглую обложку во время воспроизведения.	Spins the circular cover during playback.	播放时旋转圆形封面。
 Найти синхронизированный текст	Find synced lyrics	搜索同步歌词
 Сторона плеера	Player side	播放器位置
 Строки дальше от текущей размываются сильнее.	Lines farther from the current line are blurred more.	离当前行越远，歌词越模糊。
@@ -967,7 +973,8 @@ VK: {0}	VK: {0}	VK：{0}
 Chromium будет удалён при следующем запуске ToneShelf.	Chromium will be removed the next time ToneShelf starts.	Chromium 将在 ToneShelf 下次启动时移除。
 Не удалось удалить Chromium.	Could not remove Chromium.	无法移除 Chromium。
 Повторить удаление	Retry removal	重试移除
-Войти через браузер (QR)	Sign in through the browser (QR)	通过浏览器登录（二维码）
+Войти по QR или номеру	Sign in by QR or phone number	通过二维码或手机号登录
+Если QR открывает другой аккаунт, войди по номеру телефона.	If the QR code opens a different account, sign in with your phone number.	如果扫码打开了其他账户，请使用手机号登录。
 Войди в VK через браузер в настройках.	Sign in to VK through the browser in Settings.	请在设置中通过浏览器登录 VK。
 Не удалось войти через браузер.	Could not sign in through the browser.	无法通过浏览器登录。
 Введите код двухфакторной проверки.	Enter the two-factor code.	请输入两步验证码。
@@ -1073,3 +1080,266 @@ Chromium установлен	Chromium is installed	Chromium 已安装
 Источник · {0}	Source · {0}	来源 · {0}
 Собираем очередь…	Preparing the queue…	正在准备播放队列…
 Нет доступных треков для воспроизведения.	No tracks available to play.	没有可播放的曲目。
+Подключить аккаунт VK	Connect VK account	连接 VK 账户
+Этот аккаунт уже подключён	This account is already connected	此账户已连接
+Выбери другой аккаунт VK.	Choose a different VK account.	请选择其他 VK 账户。
+Выбрать другой	Choose another	选择其他账户
+Проверить выбранный аккаунт VK	Check the selected VK account	检查所选 VK 账户
+VK вернул другую медиатеку. Повтори вход в нужный аккаунт.	VK returned a different library. Sign in to the intended account again.	VK 返回了其他账户的音乐库。请重新登录所需账户。
+Сменить аккаунт	Switch account	切换账户
+Рекомендации	Recommendations	推荐
+Загружаем рекомендации VK…	Loading VK recommendations…	正在加载 VK 推荐…
+В VK пока нет подборки «Для вас».	VK has no For You playlist yet.	VK 暂无为你推荐的歌单。
+VK Музыка	VK Music	VK 音乐
+В моей музыке	In my music	我的音乐中
+Введите хотя бы два символа	Type at least two characters	请至少输入两个字符
+Всегда	Always	始终
+Для вас	For you	为你推荐
+Добавить в плейлист	Add to playlist	添加到歌单
+Добавить трек	Add track	添加歌曲
+Здесь появятся ваши плейлисты	Your playlists will appear here	你的歌单会显示在这里
+Моя музыка	My music	我的音乐
+Не подключено	Not connected	未连接
+Обновить медиатеку	Refresh library	刷新音乐库
+Обновление медиатеки	Library refresh	音乐库刷新
+Отключить {0}?	Disconnect {0}?	断开与 {0} 的连接？
+Плейлист	Playlist	歌单
+Плейлист будет виден только вам.	Only you can see this playlist.	仅你可见此歌单。
+Подключено	Connected	已连接
+Поиск в VK Музыке	Search VK Music	在 VK 音乐中搜索
+Слушать	Play	播放
+Сначала создайте плейлист	Create a playlist first	请先创建歌单
+Трек добавлен	Track added	已添加歌曲
+Трек уже в плейлисте	Already in this playlist	歌曲已在歌单中
+Удалить Chromium?	Remove Chromium?	删除 Chromium？
+Участие	Featured on	参与作品
+Чтобы слушать музыку в ToneShelf, потребуется снова войти в аккаунт.	Sign in again to listen in ToneShelf.	需要重新登录才能在 ToneShelf 中听歌。
+Яндекс Плюс	Yandex Plus	Yandex Plus
+Загрузки из VK Музыки	VK Music downloads	VK 音乐下载
+Трек VK	VK track	VK 歌曲
+Треки из истории сейчас недоступны.	The tracks in this history are currently unavailable.	当前无法播放这些历史歌曲。
+Недоступных треков пропущено · {0}	Unavailable tracks skipped · {0}	已跳过不可用歌曲 · {0}
+История прослушиваний	Listening history	听歌记录
+Машина времени	Time machine	时光机
+Итоги месяца и года	Your month and year in music	月度和年度音乐回顾
+Календарь	Calendar	日历
+Карта вкуса	Taste map	音乐偏好地图
+Рекорды и рейтинги	Records and rankings	纪录与排行
+Не удалось загрузить историю	Could not load listening history	无法加载听歌记录
+Здесь будет твоя история	Your music story starts here	你的音乐故事从这里开始
+Послушай несколько треков, чтобы увидеть статистику.	Play a few tracks to see your stats.	播放几首歌曲即可查看统计数据。
+Пока нет прослушиваний.	No listens yet.	暂无听歌记录。
+Предыдущий месяц	Previous month	上个月
+Следующий месяц	Next month	下个月
+За месяц · {0}	This month · {0}	本月 · {0}
+Самый музыкальный день	Your biggest listening day	听歌最多的一天
+Весь день по порядку	Replay the day in order	顺序回放当天歌曲
+Пропуск	Skipped	已跳过
+Серия сейчас	Current streak	当前连续听歌
+Лучшая серия	Longest streak	最长连续听歌
+Дней · {0}	Days · {0}	天数 · {0}
+Рекорд за день	Daily record	单日纪录
+Первый день	First day	第一天
+Пропуски	Skips	跳过
+Учитываются ручные переключения до половины песни или первых 30 секунд, что наступит раньше.	A skip counts when you switch tracks before halfway or 30 seconds, whichever comes first.	在歌曲播放过半或达到 30 秒之前手动切歌才计为跳过，以较早者为准。
+Пока нет пропусков.	No skips yet.	暂无跳过记录。
+С {0}	Since {0}	始于 {0}
+Первое знакомство · {0}	First listen · {0}	初听 · {0}
+Последний раз	Last listen	最近收听
+Ровно год назад	A year ago today	去年的今天
+Этот месяц год назад	This month last year	去年的这个月
+Не слышались 100 дней	Rediscover after 100 days	百日未听
+Саундтрек лета {0}	Summer soundtrack · {0}	夏日原声 · {0}
+После полуночи	After midnight	午夜过后
+Знакомые голоса	Familiar voices	熟悉的声音
+С чего всё началось	Where it all began	故事的开始
+В прослушанных треках пока нет имён исполнителей.	Your listening history has no artist names yet.	听歌记录中还没有艺人姓名。
+Найти исполнителя на карте	Find an artist on the map	在地图上查找艺人
+Чем больше прослушиваний, тем крупнее портрет. Линии соединяют участников одного трека.	More plays make a portrait larger. Lines connect artists who appear on the same track.	播放次数越多，头像越大。连线表示共同参与同一首歌曲。
+Совместные треки	Collaborations	合作歌曲
+Трек на повторе	Most listened track	收听时间最长的歌曲
+Главный исполнитель	Top artist	最常听的艺人
+Любимый альбом	Top album	最常听的专辑
+Открытия	New discoveries	新发现
+Твой саундтрек	Your soundtrack	你的专属原声
+Раньше	Earlier	更早
+Далее	Next	下一步
+Только локальная музыка и личные медиасерверы	Local music and personal media servers only	仅本地音乐和个人媒体服务器
+Звуковая волна	Audio waveform	音频波形
+Громкость по ходу трека. Для потоков волна появляется по мере прослушивания.	Shows the volume along the track. For streams, the waveform fills as you listen.	显示整首歌曲的音量变化。流媒体波形会随播放逐渐显示。
+Визуализатор	Visualizer	可视化效果
+Выкл.	Off	关闭
+Волны	Waves	波浪
+Кольца	Rings	圆环
+Живая обложка	Live cover	动态封面
+Лучи	Rays	光线
+Живой фон	Live background	动态背景
+Плавное движение оттенков обложки.	Subtle movement in the colors of the cover.	让封面色彩轻柔流动。
+Реакция фона на ритм	Beat response	背景节奏响应
+Для движения включи анимацию в оформлении.	Turn on animations in Appearance to enable motion.	在外观设置中开启动画即可显示动态效果。
+Фон и визуализатор	Background and visualizer	背景和可视化
+Полноэкранный плеер · F11	Fullscreen player · F11	全屏播放器 · F11
+Закрыть мини-плеер	Close mini player	关闭迷你播放器
+Плавающий мини-плеер	Floating mini player	悬浮迷你播放器
+Вернуться в ToneShelf	Return to ToneShelf	返回 ToneShelf
+Ширина окна	Window width	窗口宽度
+Непрозрачность	Opacity	不透明度
+Мои стили	My styles	我的样式
+Сохрани тему, форму плеера, эффекты и вид текста песни вместе.	Save the theme, player shape, effects and lyrics appearance together.	将主题、播放器形状、效果和歌词样式一起保存。
+Сохранить текущий	Save current style	保存当前样式
+Импортировать стиль	Import style	导入样式
+Экспортировать стиль	Export style	导出样式
+Применить стиль «{0}»	Apply “{0}”	应用“{0}”
+Действия со стилем	Style options	样式选项
+Выбрано	Selected	已选中
+Сохранить стиль	Save style	保存样式
+Название стиля	Style name	样式名称
+Такое имя уже занято	This name is already in use	此名称已被使用
+Удалить стиль «{0}»?	Delete “{0}”?	删除样式“{0}”？
+Не удалось прочитать стиль. Выбери файл оформления ToneShelf.	Could not read the style. Choose a ToneShelf style file.	无法读取样式，请选择 ToneShelf 样式文件。
+Стиль сохранён в файл	Style exported	样式已导出
+Карточка трека	Track card	歌曲卡片
+Не удалось создать карточку	Could not create the card	无法创建卡片
+Текст не помещается. Выбери меньше строк.	Text does not fit. Select fewer lines.	文字放不下，请减少所选行数。
+Тёмная карточка	Dark card	深色卡片
+Строки песни · {0} из 4	Lyrics · {0} of 4	歌词 · 已选 {0}/4 行
+Без текста	No lyrics	不含歌词
+Не удалось сохранить PNG	Could not save PNG	无法保存 PNG
+Сохранить PNG	Save PNG	保存 PNG
+Подробнее	Details	详情
+Пик прослушиваний в {0}	Peak listening hour · {0}	收听高峰时段 · {0}
+Больше всего времени	Most time spent listening	收听时间最长
+Послушай музыку из файлов или с личного медиасервера.	Listen to music from your files or your personal media server.	播放本地文件或个人媒体服务器中的音乐。
+Выбранный монитор недоступен. Выбери другой в настройках оформления.	The selected display is unavailable. Choose another in Appearance.	所选显示器不可用。请在外观设置中选择其他显示器。
+Не удалось включить пропуск нажатий.	Could not enable click-through.	无法启用鼠标穿透。
+Второй экран	Second screen	第二屏幕
+Отдельный плеер на выбранном мониторе. Esc закроет его.	A separate player on the selected display. Press Esc to close it.	在所选显示器打开独立播放器。按 Esc 关闭。
+Экран {0} · {1} × {2}	Display {0} · {1} × {2}	屏幕 {0} · {1} × {2}
+Открывать при запуске музыки	Open when music starts	开始播放时打开
+Один раз после начала воспроизведения.	Once per session when playback starts.	每次会话首次播放时打开。
+Закрыть второй экран	Close second screen	关闭第二屏幕
+Открыть второй экран	Open second screen	打开第二屏幕
+Текст поверх окон	Floating lyrics	悬浮歌词
+Показывать строку песни	Show floating lyrics	显示悬浮歌词
+Перетащи строку мышью на любой монитор.	Drag the lyrics to any display.	将歌词拖到任意屏幕。
+Пропускать нажатия	Click through	鼠标穿透
+Мышь управляет окном под текстом. Выключи здесь, чтобы снова перетаскивать строку.	Send clicks to the window underneath. Turn this off here to move the lyrics again.	点击将传递给下方窗口。在此关闭后可以重新拖动歌词。
+Непрозрачность фона	Background opacity	背景不透明度
+Размытие обложки	Cover blur	封面模糊
+Вернуть строку вниз экрана	Reset to bottom of screen	恢复到屏幕底部
+Игровой режим	Game mode	游戏模式
+Снизить нагрузку	Reduce resource use	降低资源占用
+Ограничить частоту эффектов F11 и отключить фоновую анимацию плеера.	Limit F11 effect frame rate and pause background player animations.	限制全屏效果帧率，暂停后台播放器动画。
+Чернила	Ink	墨迹
+Орбита	Orbit	轨道
+Струны	Strings	琴弦
+Эхо	Echo	回声
+Сияние	Glow	辉光
+Интенсивность	Intensity	强度
+Размер обложки	Cover size	封面大小
+Положение обложки	Cover position	封面位置
+Текст и управление	Lyrics and controls	歌词和控制
+Логотип ToneShelf	ToneShelf logo	ToneShelf 标志
+Название и исполнитель	Title and artist	歌曲和艺人
+Шкала перемотки	Seek bar	进度条
+Время трека	Track times	歌曲时间
+Скрывать кнопки без текста	Hide controls without lyrics	无歌词时隐藏控制
+Верни их движением мыши.	Move the mouse to bring them back.	移动鼠标重新显示。
+Сбросить вид F11	Reset F11 layout	重置全屏布局
+Назад к эффектам	Back to effects	返回效果
+Настроить вид F11	Customize F11	自定义全屏布局
+Строки · {0}/4	Lines · {0}/4	歌词 · {0}/4
+Макет	Layout	布局
+Фотофон	Backdrop	封面背景
+Палитра	Palette	调色板
+Дуэт	Duet	双色
+Моно	Mono	单色
+Кавычки	Quotation marks	引号
+Формат	Format	格式
+Моменты	Moments	精彩片段
+Любимые моменты	Favorite moments	收藏的片段
+Нажми закладку в плеере, чтобы сохранить время или повторять фрагмент.	Use the bookmark in the player to save a position or loop a section.	点击播放器的书签可以保存时间或循环播放片段。
+Трек недоступен	Track unavailable	曲目不可用
+Выключить повтор A–B	Stop A–B loop	停止 A–B 循环
+Удалить момент?	Delete moment?	删除片段？
+Любимый момент	Favorite moment	收藏片段
+Название момента	Moment name	片段名称
+Закладка	Bookmark	书签
+Повтор A–B	A–B loop	A–B 循环
+Включить повтор A–B	Start A–B loop	开始 A–B 循环
+Послушать отсюда	Play from here	从此处播放
+Сохранить и повторять	Save and loop	保存并循环
+Для потока доступен временный повтор без сохранения.	Streams support temporary loops only.	流媒体只支持临时循环。
+Начало A	Start A	起点 A
+Конец B	End B	终点 B
+Позиция	Position	位置
+Фрагмент выходит за пределы трека.	This section extends beyond the track.	片段超出曲目时长。
+Музыкальные эпохи	Music eras	音乐时代
+Открытия · {0}	Discoveries · {0}	新发现 · {0}
+Знакомые исполнители	Familiar artists	熟悉的艺人
+Все треки	All tracks	所有曲目
+Умные плейлисты	Smart playlists	智能播放列表
+Умный плейлист	Smart playlist	智能播放列表
+Давно не звучали	Haven’t heard in a while	久未听过
+Почти без пропусков	Rarely skipped	很少跳过
+Новые и непрослушанные	New and unplayed	尚未听过的新曲
+Выбрать плейлист	Choose playlist	选择播放列表
+Пока нет совпадений	No matches yet	暂无匹配曲目
+Подборка обновляется по твоим файлам и личным серверам.	This mix updates from your files and personal servers.	此歌单会根据本地文件和个人服务器自动更新。
+Удалить умный плейлист?	Delete smart playlist?	删除智能播放列表？
+Слушал от двух раз, последний раз не меньше 30 дней назад	Played at least twice and last heard at least 30 days ago	已播放至少两次且最近 30 天未播放
+От трёх прослушиваний, до 10% пропусков	At least three plays, up to 10% skips	播放至少三次，跳过率不超过 10%
+Добавлены за 30 дней	Added in the last 30 days	最近 30 天内添加
+Без прослушиваний	Unplayed	从未播放
+Прослушиваний от {0}	At least {0} plays	至少播放 {0} 次
+Вся личная коллекция	Entire personal collection	全部个人曲库
+Это название уже занято.	That name is already in use.	该名称已存在。
+Минимум прослушиваний	Minimum plays	最少播放次数
+Действие	Action	操作
+Музыка и действия	Music and actions	音乐和操作
+Попробуй другое название или действие.	Try another title or action.	试试其他名称或操作。
+Плавающая строка	Floating lyric line	悬浮歌词
+Звук по устройствам	Sound per device	设备音效
+Отдельное звучание	Use device profiles	独立设备配置
+При смене выхода возвращать его громкость, эквалайзер и эффекты. Громкость может увеличиться.	Restore each output’s volume, EQ and effects when switching. Volume may increase.	切换设备时恢复各自的音量、均衡器和音效。音量可能会增大。
+Проверка	Checkup	检查
+Дубликаты	Duplicates	重复文件
+Без обложки	Missing artwork	无封面
+Теги	Tags	标签
+Недоступные файлы	Unavailable files	不可用的文件
+Проверка файлов	Checking files	正在检查文件
+Не удалось проверить файлы	Couldn’t check files	无法检查文件
+Проверь доступ к папкам с музыкой.	Check access to your music folders.	检查音乐文件夹权限。
+Проверка медиатеки	Library checkup	曲库检查
+Найди дубликаты, пропавшие файлы, недостающие обложки и ошибки в тегах. Проверка не меняет файлы.	Find duplicates, unavailable files, missing covers and tag issues. The scan leaves your files untouched.	查找重复文件、丢失文件、缺失封面和标签问题。不会修改文件。
+Проверить файлы	Check files	检查文件
+Проверено файлов · {0}	Files checked · {0}	已检查的文件 · {0}
+Нет локальных файлов	No local files	没有本地文件
+Проблем не найдено	No issues found	未发现问题
+Проверить снова	Check again	重新检查
+Файлы совпадают	Identical files	文件相同
+Похожи по тегам и длительности	Similar tags and duration	标签和时长相似
+Номер трека	Track number	曲目编号
+Разделы медиатеки	Library sections	曲库分类
+Здесь уже есть закладка.	There is already a bookmark here.	该时间已有书签。
+Второй монитор	Second monitor	第二台显示器
+Профили звука	Sound profiles	音效配置
+Включить	Enable	开启
+Выключить	Disable	关闭
+Оставлять развёрнутым	Keep expanded	保持展开
+Показывать управление, даже когда курсор вне окна.	Keep controls visible when the pointer leaves the window.	鼠标离开窗口时仍显示控制按钮。
+Высота свёрнутого окна	Compact height	收起时的高度
+Высота развёрнутого окна	Expanded height	展开时的高度
+Снять закрепление	Unpin	取消固定
+Высота окна	Window height	窗口高度
+Фон строки	Lyric background	歌词背景
+Обложка	Cover	封面
+Цвет обложки	Cover color	封面颜色
+Быстрый поиск	Quick search	快速搜索
+Сочетание клавиш	Keyboard shortcut	快捷键
+Изменить	Edit	编辑
+Вызывать из других приложений	Open from other apps	允许从其他应用唤起
+Работает и в трее. Пока ToneShelf запущен, Windows передаёт ему это сочетание клавиш.	Also works from the system tray. Windows reserves this shortcut while ToneShelf is running.	在系统托盘中也可使用。ToneShelf 运行期间，Windows 会为其保留此快捷键。
+Сочетание недоступно в Windows. Выбери другое. Внутри ToneShelf поиск по-прежнему работает.	This shortcut is unavailable in Windows. Choose another. You can still search within ToneShelf.	此快捷键在 Windows 中不可用，请换一个。仍可在 ToneShelf 内使用快速搜索。
+Нажми Ctrl или Alt вместе с буквой, цифрой или F1–F11. Можно добавить Shift.	Press Ctrl or Alt with a letter, digit, or F1–F11. You can include Shift.	请按 Ctrl 或 Alt 加字母、数字或 F1–F11，也可加上 Shift。
+Попробуй другое сочетание клавиш.	Try a different shortcut.	请尝试其他快捷键。

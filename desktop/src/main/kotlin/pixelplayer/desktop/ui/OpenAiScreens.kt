@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -367,6 +366,6 @@ private fun AiSlider(label: String, value: Float, range: ClosedFloatingPointRang
         Text(label, style = MaterialTheme.typography.titleSmall)
         Text(format(value), style = MaterialTheme.typography.labelLarge)
     }
-    Slider(value, onChange, valueRange = range, steps = steps,
+    ExpressiveSlider(value, onChange, valueRange = range, steps = steps,
         modifier = Modifier.semantics { contentDescription = label })
 }

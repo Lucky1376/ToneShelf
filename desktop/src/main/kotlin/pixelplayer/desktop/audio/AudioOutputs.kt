@@ -32,6 +32,11 @@ data class AudioOutputSelection(
 
 internal data class AudioOutputInventory(val devices: List<AudioOutputDevice>, val defaultId: String?)
 
+@kotlinx.serialization.Serializable
+internal data class DeviceSound(val volume: Float, val effects: AudioEffectsSettings = AudioEffectsSettings()) {
+    fun normalized() = DeviceSound(if (volume.isFinite()) volume.coerceIn(0f, 1f) else 0f, effects.normalized())
+}
+
 internal interface AudioOutputProvider {
     fun inventory(): AudioOutputInventory?
     fun open(id: String?): PcmOutput

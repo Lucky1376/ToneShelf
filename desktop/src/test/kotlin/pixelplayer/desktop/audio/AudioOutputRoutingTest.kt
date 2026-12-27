@@ -11,6 +11,50 @@ import pixelplayer.desktop.PreferencesStore
 
 class AudioOutputRoutingTest {
     @Test
+    fun `sound follows the actual endpoint without boosting a fallback or unmuting`() {
+        val store = PreferencesStore(Path.of("preferences.json"))
+        val provider = FakeOutputs()
+        val boosted = AudioEffectsSettings(equalizerEnabled = true, bandLevelsDb = List(10) { 4 })
+        val saved = AudioEngine(decoder(LinkedBlockingQueue()), provider).use { engine ->
+            engine.refreshOutputs()
+            engine.configureProfiles(true, initial = DeviceSound(.65f, boosted))
+            engine.play("one")
+            await { engine.audioOutputs.value.activeId == "a" }
+            engine.setOutputDevice("b")
+            await { engine.audioOutputs.value.activeId == "b" }
+            assertEquals(DeviceSound(.65f), engine.sound.value)
+            engine.setVolume(.21f)
+            provider.inventory = AudioOutputInventory(listOf(FakeOutputs.A), "a")
+            engine.refreshOutputs()
+            await { engine.sound.value.effects.equalizerEnabled }
+            assertEquals(.21f, engine.sound.value.volume)
+            provider.inventory = FakeOutputs.BOTH
+            engine.refreshOutputs()
+            await { !engine.sound.value.effects.equalizerEnabled }
+            assertEquals(.21f, engine.sound.value.volume)
+            engine.setOutputDevice(null)
+            await { engine.sound.value.volume == .65f }
+            engine.profiles
+        }
+        val prefs = store.decode(store.encode(store.decode("{}").copy(deviceSounds = saved, separateSound = true)))
+        AudioEngine(decoder(LinkedBlockingQueue()), provider).use { engine ->
+            engine.configureProfiles(prefs.separateSound, prefs.deviceSounds)
+            engine.refreshOutputs()
+            assertEquals(DeviceSound(.65f, boosted), engine.sound.value)
+            provider.inventory = FakeOutputs.BOTH.copy(defaultId = "b")
+            engine.refreshOutputs()
+            assertEquals(DeviceSound(.21f), engine.sound.value)
+            engine.setVolume(0f)
+            engine.setOutputDevice("a")
+            assertEquals(0f, engine.sound.value.volume)
+            engine.configureProfiles(false)
+            engine.setVolume(.1f)
+            engine.setOutputDevice("b")
+            assertEquals(.1f, engine.sound.value.volume)
+        }
+    }
+
+    @Test
     fun `old profiles follow the system and an explicit endpoint round trips`() {
         val store = PreferencesStore(Path.of("preferences.json"))
         val upcoming = store.decode("""{"volume":0.6}""")

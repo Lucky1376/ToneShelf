@@ -14,6 +14,54 @@ import kotlin.test.assertTrue
 
 class AudioEngineTest {
     @Test
+    fun `section loops on the exact PCM boundary and clearing it resumes the same track`() = runBlocking {
+        val openings = LinkedBlockingQueue<Long>()
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val segment = RepeatSection(435L, 1146L)
+        val length = (segment.endMs - segment.startMs) * PCM_RATE / 1000
+        val tracks = DecoderFactory { _, offset, _ ->
+            openings.add(offset)
+            object : PcmStream {
+                override val durationMs = 2_000L
+                private var frames = (durationMs - offset) * PCM_RATE / 1000
+                override fun read(buffer: ByteArray, limit: Int): Int {
+                    val count = minOf(frames, (limit / PCM_FRAME_BYTES).toLong())
+                    frames -= count
+                    return count.toInt() * PCM_FRAME_BYTES
+                }
+                override fun close() = Unit
+            }
+        }
+        val output = object : PcmOutput {
+            override var playedFrames = 0L
+            override fun start() = Unit
+            override fun pause() = Unit
+            override fun write(buffer: ByteArray, count: Int) {
+                playedFrames += count / PCM_FRAME_BYTES
+                if (playedFrames >= length * 2 && reached.count > 0) {
+                    reached.countDown()
+                    check(resume.await(5, TimeUnit.SECONDS))
+                }
+            }
+            override fun close() = Unit
+        }
+        AudioEngine(tracks) { output }.use { engine ->
+            engine.setCrossfade(500)
+            engine.play("one", segment.startMs, segment)
+            try {
+                assertTrue(reached.await(5, TimeUnit.SECONDS))
+                assertEquals(length * 2, output.playedFrames)
+                assertEquals(segment.startMs, openings.poll())
+                assertEquals(segment.startMs, openings.poll())
+                engine.setNext(null)
+            } finally { resume.countDown() }
+            assertTrue(withTimeout(5000) { engine.events.first() } is AudioEvent.Ended)
+            assertEquals(length + (2000 - segment.startMs) * PCM_RATE / 1000, output.playedFrames)
+        }
+    }
+
+    @Test
     fun `network audio stays buffering until the output receives samples`() = runBlocking {
         val release = java.util.concurrent.CountDownLatch(1)
         val tracks = DecoderFactory { _, _, _ ->

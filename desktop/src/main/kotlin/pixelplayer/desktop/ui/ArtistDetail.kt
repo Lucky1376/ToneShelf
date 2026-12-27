@@ -45,7 +45,7 @@ private val ArtistTrackSorts = listOf(LibrarySort.Original, LibrarySort.Title, L
 @Composable
 internal fun ArtistDetail(
     artist: ArtistGroup,
-    albums: List<AlbumGroup>,
+    albums: Map<AlbumKey, AlbumGroup>,
     state: PlayerState,
     model: PlayerModel,
     edit: (Track) -> Unit,
@@ -134,6 +134,10 @@ internal fun ArtistDetail(
                             Text(artist.name, Modifier.padding(horizontal = 3.dp), style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
+                    val journal = LocalOpenJournal.current
+                    ToolIcon(Glyph.Stats, tr("История прослушиваний"), Modifier.size(36.dp)) {
+                        journal(JournalRoute.Details(artist.key))
                     }
                     if (years.isNotEmpty()) ArtistYearSelect(years, selectedYear) { year ->
                         if (year != selectedYear) { resetResults(); selectedYear = year }

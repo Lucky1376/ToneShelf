@@ -192,6 +192,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
     ) {
         itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
             val track = entry.track
+            val title = track.displayTitle()
             val lifted = drag?.id == entry.id || settling?.id == entry.id
             val shape = RoundedCornerShape(15.dp)
             val hover = remember { MutableInteractionSource() }
@@ -225,12 +226,12 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                     horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                 ) {
                     Row(
-                        Modifier.weight(1f).fillMaxHeight().pointerHoverIcon(PointerIcon.Hand)
+                        Modifier.weight(1f).fillMaxHeight().pressMotion(playInteraction, .975f).pointerHoverIcon(PointerIcon.Hand)
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = null,
                                 role = Role.Button,
-                                onClickLabel = tr("Воспроизвести {0}", track.displayTitle()),
+                                onClickLabel = tr("Воспроизвести {0}", title),
                             ) {
                                 model.playFromQueue(entry.id)
                             },
@@ -239,7 +240,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                     ) {
                         Cover(rememberArtwork(model, track), Modifier.size(37.dp), track = track)
                         Column(Modifier.weight(1f)) {
-                            Text(track.displayTitle(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.displayArtist(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TrackDownloadBadge(track)

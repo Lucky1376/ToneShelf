@@ -83,6 +83,13 @@ class PlayerVisualsTest {
     }
 
     @Test
+    fun `sparse red details on white artwork do not select a red palette`() {
+        val drawing = BufferedImage(36, 36, BufferedImage.TYPE_INT_RGB)
+        for (x in 0..35) for (y in 0..35) drawing.setRGB(x, y, if (y == 0) 0xFF2244 else 0xFAFAFA)
+        assertNull(artworkHue(drawing))
+    }
+
+    @Test
     fun `color extraction ignores transparent pixels and honors a saturated cover`() {
         val empty = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB)
         assertNull(artworkHue(empty))
