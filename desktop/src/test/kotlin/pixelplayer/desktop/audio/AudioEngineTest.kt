@@ -39,7 +39,7 @@ class AudioEngineTest {
             override fun pause() = Unit
             override fun write(buffer: ByteArray, count: Int) {
                 playedFrames += count / PCM_FRAME_BYTES
-                if (playedFrames >= length * 2 && reached.count > 0) {
+                if (playedFrames >= length * 3 && reached.count > 0) {
                     reached.countDown()
                     check(resume.await(5, TimeUnit.SECONDS))
                 }
@@ -51,13 +51,16 @@ class AudioEngineTest {
             engine.play("one", segment.startMs, segment)
             try {
                 assertTrue(reached.await(5, TimeUnit.SECONDS))
-                assertEquals(length * 2, output.playedFrames)
+                assertEquals(length * 3, output.playedFrames)
                 assertEquals(segment.startMs, openings.poll())
-                assertEquals(segment.startMs, openings.poll())
+                repeat(2) {
+                    assertEquals(segment.startMs, openings.poll())
+                    assertEquals(AudioEvent.SectionRepeated("one", segment), withTimeout(2000) { engine.events.first() })
+                }
                 engine.setNext(null)
             } finally { resume.countDown() }
             assertTrue(withTimeout(5000) { engine.events.first() } is AudioEvent.Ended)
-            assertEquals(length + (2000 - segment.startMs) * PCM_RATE / 1000, output.playedFrames)
+            assertEquals(length * 2 + (2000 - segment.startMs) * PCM_RATE / 1000, output.playedFrames)
         }
     }
 

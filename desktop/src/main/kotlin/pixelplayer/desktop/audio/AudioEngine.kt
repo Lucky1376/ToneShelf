@@ -34,6 +34,7 @@ sealed interface AudioEvent {
     val source: String
 
     data class Ended(override val source: String) : AudioEvent
+    data class SectionRepeated(override val source: String, val section: RepeatSection) : AudioEvent
     data class Transitioned(override val source: String, val nextSource: String) : AudioEvent
     data class Failed(override val source: String, val message: String) : AudioEvent
 }
@@ -458,7 +459,8 @@ class AudioEngine internal constructor(
             // Buffered audio may still be playing the previous track for at most one device buffer.
             mutableState.value = mutableState.value.copy(source = track.source, positionMs = track.offsetMs,
                 durationMs = track.durationMs, buffering = false)
-            if (next.section == null) eventChannel.trySend(AudioEvent.Transitioned(from, track.source))
+            eventChannel.trySend(if (next.section == null) AudioEvent.Transitioned(from, track.source)
+                else AudioEvent.SectionRepeated(from, next.section))
             true
         }
 

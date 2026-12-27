@@ -377,6 +377,9 @@ class PlayerModel internal constructor(
             engine.events.collect { event ->
                 when (event) {
                     is AudioEvent.Ended -> if (ui.current?.path == event.source) nextTrack(true)
+                    is AudioEvent.SectionRepeated -> if (ui.current?.path == event.source && ui.section == event.section) {
+                        seeks.tryEmit(event.section.startMs)
+                    }
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
                         error(if (isJioSaavnStream(event.source)) tr("Не удалось воспроизвести аудио JioSaavn.")
                             else if (isVkStream(event.source)) tr("Не удалось воспроизвести трек VK.")
