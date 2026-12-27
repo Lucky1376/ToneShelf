@@ -191,6 +191,7 @@ internal fun QuickSearch(
                 it.offset >= 0 && it.offset + it.size <= scroll.layoutInfo.viewportEndOffset }) scroll.scrollToItem(current)
     }
     Surface(Modifier.widthIn(max = 610.dp).fillMaxWidth().height(520.dp)
+        .overlayFallback(colors.surfaceContainerHigh)
         .onPreviewKeyEvent {
             if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (it.key) {

@@ -325,6 +325,14 @@ private fun runPlayer(
         },
     ) {
         fun restoreWindow() = restoreFrame(window)
+        if (Platform.isLinux() && placement == WindowPlacement.Floating) {
+            LaunchedEffect(window) {
+                // X11 only reports the real frame insets after mapping the window.
+                while (!window.isShowing) delay(16)
+                if (window.insets.top > 0 && window.extendedState == Frame.NORMAL)
+                    window.setSize(saved.width, saved.height)
+            }
+        }
         LaunchedEffect(window) {
             for (activation in instance.activations) {
                 restoreWindow()

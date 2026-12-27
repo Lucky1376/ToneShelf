@@ -46,6 +46,40 @@ import pixelplayer.desktop.platform.setLyricClickThrough
 
 internal data class Display(val id: String, val bounds: Rectangle)
 
+// Some X11 servers advertise transparency but reject Compose's drop target on a transparent window.
+private val linuxTransparency by lazy {
+    if (GraphicsEnvironment.isHeadless()) return@lazy false
+    val probe = java.awt.Window(null as java.awt.Window?)
+    try {
+        probe.background = java.awt.Color(0, true)
+        probe.dropTarget = java.awt.dnd.DropTarget()
+        probe.pack()
+        true
+    } catch (_: RuntimeException) {
+        false
+    } finally {
+        probe.dispose()
+    }
+}
+
+internal fun Modifier.overlayFallback(color: Color) =
+    if (Platform.isLinux() && !linuxTransparency) background(color) else this
+
+@Composable
+internal fun overlayTransparency(): Boolean {
+    if (!Platform.isLinux()) return true
+    if (!linuxTransparency) return false
+    // Transparent OpenGL layers can be invisible on X11. Limit software rendering to overlay creation.
+    DisposableEffect(Unit) {
+        val properties = System.getProperties()
+        if (properties.putIfAbsent("skiko.renderApi", "SOFTWARE") == null) {
+            java.awt.EventQueue.invokeLater { properties.remove("skiko.renderApi", "SOFTWARE") }
+        }
+        onDispose {}
+    }
+    return true
+}
+
 private fun attachedDisplays() = runCatching {
     val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
     env.screenDevices.sortedByDescending { it == env.defaultScreenDevice }
@@ -233,14 +267,15 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
         }
     }
     val close = { model.showLyricWindow(false) }
+    val clickThrough = Platform.isWindows() && settings.clickThrough
     Window(onCloseRequest = close, state = bounds, icon = icon, title = tr("Текст поверх окон"),
-        transparent = true, undecorated = true, resizable = !settings.clickThrough, alwaysOnTop = true,
-        focusable = !settings.clickThrough, onPreviewKeyEvent = {
+        transparent = overlayTransparency(), undecorated = true, resizable = !clickThrough, alwaysOnTop = true,
+        focusable = !clickThrough, onPreviewKeyEvent = {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
         }) {
         LaunchedEffect(window) { window.minimumSize = java.awt.Dimension(320, 60) }
-        LaunchedEffect(window, settings.clickThrough) {
-            if (!settings.clickThrough) return@LaunchedEffect
+        LaunchedEffect(window, clickThrough) {
+            if (!clickThrough) return@LaunchedEffect
             while (!window.isDisplayable) delay(25)
             if (!setLyricClickThrough(window, true)) {
                 model.lyricPassThroughUnavailable()
@@ -255,9 +290,9 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
                 size = if (settings.lyricBackground == LyricBackground.TINT) ArtworkSize.HERO else ArtworkSize.CARD)
         CompositionLocalProvider(LocalPixelMotion provides (state.appearance.animations && !state.desktop.game && !bounds.isMinimized)) {
             PixelTheme(true, cover?.hue, if (cover != null && cover.hue == null) 0x808080 else null) {
-                Box(Modifier.background(overlayHitArea)) {
+                Box(Modifier.background(overlayHitArea).overlayFallback(MaterialTheme.colorScheme.surface)) {
                     WindowDraggableArea { FloatingLyrics(state, model, cover) }
-                    if (!settings.clickThrough) ToolIcon(Glyph.Close, tr("Закрыть"),
+                    if (!clickThrough) ToolIcon(Glyph.Close, tr("Закрыть"),
                         Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp), tint = lyricInk(settings), onClick = close)
                 }
             }

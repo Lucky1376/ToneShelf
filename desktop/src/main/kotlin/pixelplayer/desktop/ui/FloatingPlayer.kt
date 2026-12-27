@@ -81,7 +81,7 @@ internal fun FloatingPlayerWindow(
     val hovered by input.collectIsHoveredAsState()
     var keyboard by remember { mutableStateOf(false) }
     Window(onCloseRequest = close, state = bounds, visible = visible, icon = icon, title = tr("Плавающий мини-плеер"),
-        transparent = true, undecorated = true, resizable = true, alwaysOnTop = true,
+        transparent = overlayTransparency(), undecorated = true, resizable = true, alwaysOnTop = true,
         onPreviewKeyEvent = {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Tab) keyboard = true
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
@@ -136,7 +136,8 @@ internal fun FloatingPlayerWindow(
             val accent = if (settings.albumColors && art != null && art.hue == null) 0x808080 else settings.activeCustomAccentRgb
             PixelTheme(state.dark, art?.hue.takeIf { settings.albumColors }, accent) {
                 FloatingPlayer(state, model, art, large, restore, close,
-                    Modifier.fillMaxSize().hoverable(input), lift.dp, { reveal.value }) { content ->
+                    Modifier.fillMaxSize().hoverable(input).overlayFallback(MaterialTheme.colorScheme.primaryContainer),
+                    lift.dp, { reveal.value }) { content ->
                     WindowDraggableArea(content = content)
                 }
             }

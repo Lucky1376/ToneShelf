@@ -47,7 +47,7 @@ internal fun QuickSearchWindow(
     val bounds = rememberWindowState(position = WindowPosition.Absolute(area.x.dp, area.y.dp),
         width = area.width.dp, height = area.height.dp)
     Window(close, state = bounds, title = "ToneShelf · " + tr("Быстрый поиск"), icon = icon,
-        undecorated = true, transparent = true, resizable = false, alwaysOnTop = true) {
+        undecorated = true, transparent = overlayTransparency(), resizable = false, alwaysOnTop = true) {
         LaunchedEffect(window) {
             while (!window.isShowing) delay(16)
             activateWindow(window)
