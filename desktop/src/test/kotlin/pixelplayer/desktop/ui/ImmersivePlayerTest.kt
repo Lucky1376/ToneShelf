@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -36,6 +39,7 @@ import org.junit.jupiter.api.io.TempDir
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.Visualizer
 import pixelplayer.desktop.audio.SoundFrame
+import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.library.Track
 
 class ImmersivePlayerTest {
@@ -127,8 +131,12 @@ class ImmersivePlayerTest {
                         scene.render(time).close()
                     }
                 }
-                suspend fun click(x: Float, y: Float) {
-                    val point = Offset(x, y)
+                suspend fun click(label: String) {
+                    val title = tr(label)
+                    val point = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = true) }.single { node ->
+                        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.replace('\u00a0', ' ') == title } == true ||
+                            node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(title) == true
+                    }.boundsInWindow.center
                     scene.sendPointerEvent(PointerEventType.Move, point)
                     scene.sendPointerEvent(PointerEventType.Press, point, button = PointerButton.Primary)
                     scene.sendPointerEvent(PointerEventType.Release, point, button = PointerButton.Primary)
@@ -147,16 +155,16 @@ class ImmersivePlayerTest {
                 scene.sendPointerEvent(PointerEventType.Press, art, button = PointerButton.Secondary)
                 scene.sendPointerEvent(PointerEventType.Release, art, button = PointerButton.Secondary)
                 settle()
-                click(404f, 311f)
+                click("Круг")
                 assertEquals(pixelplayer.desktop.ArtworkShape.CIRCLE, model.state.value.appearance.artworkShape)
                 assertEquals(original.artworkCornerRadiusDp, model.state.value.appearance.artworkCornerRadiusDp)
                 // Exercise the real popup. Rendering its content alone skips menu measurement.
-                click(1150f, 40f)
-                click(1007f, 128f)
+                click("Фон и визуализатор")
+                click("Волны")
                 assertEquals(Visualizer.WAVES, model.state.value.appearance.visualizer)
-                click(1007f, 173f)
+                click("Живая обложка")
                 assertEquals(Visualizer.LIVE_COVER, model.state.value.appearance.visualizer)
-                click(1120f, 173f)
+                click("Лучи")
                 assertEquals(Visualizer.RAYS, model.state.value.appearance.visualizer)
             } finally {
                 scene.close()
