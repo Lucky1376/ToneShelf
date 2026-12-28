@@ -40,6 +40,8 @@ import pixelplayer.desktop.ui.QuickTarget
 import pixelplayer.desktop.platform.WindowsSearchShortcut
 import pixelplayer.desktop.platform.listenForLinuxSearch
 import pixelplayer.desktop.ui.FloatingPlayerWindow
+import pixelplayer.desktop.ui.LinuxResizeBackground
+import pixelplayer.desktop.ui.prepareWindowGrowth
 import pixelplayer.desktop.ui.DesktopWindows
 import pixelplayer.desktop.ui.DesktopTitleBar
 import pixelplayer.desktop.ui.PixelTheme
@@ -223,6 +225,10 @@ private fun runPlayer(
         windowChrome?.fullscreen = enabled
         if (enabled) {
             beforeFullscreen = windowState.placement
+            if (Platform.isLinux()) mainFrame?.let { frame ->
+                val screen = frame.graphicsConfiguration.bounds
+                frame.prepareWindowGrowth(screen.width, screen.height)
+            }
             windowState.placement = WindowPlacement.Fullscreen
         } else {
             windowState.placement = beforeFullscreen
@@ -351,6 +357,7 @@ private fun runPlayer(
         },
     ) {
         fun restoreWindow() = restoreFrame(window)
+        LinuxResizeBackground(window, chromeColors.surface)
         if (Platform.isLinux() && placement == WindowPlacement.Floating) {
             LaunchedEffect(window) {
                 // X11 only reports the real frame insets after mapping the window.

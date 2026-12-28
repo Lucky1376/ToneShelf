@@ -136,11 +136,16 @@ internal fun FloatingPlayerWindow(
             } else reveal.snapTo(target)
         }
         LaunchedEffect(bounds, width, height, large) {
-            val range = if (large) AppearanceSettings.miniExpandedHeights else AppearanceSettings.miniHeights
             val previousLift = if (window.height >= AppearanceSettings.miniExpandedHeights.start) lift else 0
-            // Raising AWT's minimum first emits a spurious resize to the minimum height.
-            if (large && window.height < range.start) window.setSize(width.value.toInt(), height.value.toInt())
-            window.minimumSize = java.awt.Dimension(AppearanceSettings.miniWidths.start.toInt(), range.start.toInt())
+            if (Platform.isLinux()) {
+                // Grips enforce the limits. Raising the native minimum adds a visible intermediate resize.
+                window.prepareWindowGrowth(width.value.toInt(), height.value.toInt())
+            } else {
+                val range = if (large) AppearanceSettings.miniExpandedHeights else AppearanceSettings.miniHeights
+                // Raising AWT's minimum first emits a spurious resize to the minimum height.
+                if (large && window.height < range.start) window.setSize(width.value.toInt(), height.value.toInt())
+                window.minimumSize = java.awt.Dimension(AppearanceSettings.miniWidths.start.toInt(), range.start.toInt())
+            }
             val at = bounds.position as? WindowPosition.Absolute
             if (at != null) {
                 val rect = Rectangle(at.x.value.toInt(), at.y.value.toInt() + previousLift, width.value.toInt(), height.value.toInt())
@@ -165,6 +170,7 @@ internal fun FloatingPlayerWindow(
             val art = rememberArtwork(model, state.current, size = ArtworkSize.HERO, quality = ArtworkQuality.ORIGINAL)
             val accent = if (settings.albumColors && art != null && art.hue == null) 0x808080 else settings.activeCustomAccentRgb
             PixelTheme(state.dark, art?.hue.takeIf { settings.albumColors }, accent) {
+                LinuxResizeBackground(window, MaterialTheme.colorScheme.primaryContainer)
                 Box(Modifier.fillMaxSize()) {
                     FloatingPlayer(state, model, art, large, restore, close,
                         Modifier.fillMaxSize().hoverable(input).overlayFallback(MaterialTheme.colorScheme.primaryContainer),

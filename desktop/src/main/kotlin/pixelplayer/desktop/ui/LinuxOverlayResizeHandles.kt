@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -15,6 +18,12 @@ import java.awt.Cursor
 import java.awt.MouseInfo
 import java.awt.Rectangle
 import java.awt.Window
+
+// Entering from another window with a button held synthesizes a Press with no changed button.
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal suspend fun AwaitPointerEventScope.awaitResizePress() = awaitFirstDown().takeIf {
+    currentEvent.type == PointerEventType.Press && currentEvent.button == PointerButton.Primary
+}
 
 internal fun Rectangle.dragOverlayEdge(
     horizontal: Int, vertical: Int, dx: Int, dy: Int,
@@ -37,8 +46,7 @@ internal fun BoxScope.LinuxOverlayResizeHandles(
             .then(if (vertical == 0) Modifier.fillMaxHeight() else Modifier.height(8.dp))
         Spacer(edge.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(cursor))).pointerInput(window, widths, heights) {
             awaitEachGesture {
-                val down = awaitFirstDown()
-                if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                val down = awaitResizePress() ?: return@awaitEachGesture
                 val start = MouseInfo.getPointerInfo()?.location ?: return@awaitEachGesture
                 val original = window.bounds
                 var target = original
@@ -50,7 +58,10 @@ internal fun BoxScope.LinuxOverlayResizeHandles(
                         val point = MouseInfo.getPointerInfo()?.location ?: break
                         target = original.dragOverlayEdge(horizontal, vertical, point.x - start.x, point.y - start.y,
                             widths, heights)
-                        if (target != window.bounds) window.bounds = target
+                        if (target != window.bounds) {
+                            window.prepareWindowGrowth(target.width, target.height)
+                            window.bounds = target
+                        }
                     } while (event.buttons.isPrimaryPressed)
                     if (target != original) onResize(original, target)
                 } finally {

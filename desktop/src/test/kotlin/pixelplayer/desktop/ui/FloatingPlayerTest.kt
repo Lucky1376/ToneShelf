@@ -5,12 +5,19 @@ package pixelplayer.desktop.ui
 
 import java.awt.Rectangle
 import java.nio.file.Path
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -27,6 +34,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class FloatingPlayerTest {
+    @Test fun draggingIntoAnOverlayFromAnotherWindowDoesNotStartResizing() = runBlocking(Dispatchers.Swing) {
+        var starts = 0
+        val scene = ImageComposeScene(8, 24, coroutineContext = Dispatchers.Swing) {
+            Spacer(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture { if (awaitResizePress() != null) starts++ }
+            })
+        }
+        try {
+            scene.render().close()
+            val edge = Offset(3f, 10f)
+            scene.sendPointerEvent(PointerEventType.Enter, edge, buttons = PointerButtons(isPrimaryPressed = true))
+            scene.sendPointerEvent(PointerEventType.Move, edge, buttons = PointerButtons())
+            scene.sendPointerEvent(PointerEventType.Press, edge, button = PointerButton.Secondary)
+            scene.sendPointerEvent(PointerEventType.Release, edge, button = PointerButton.Secondary)
+            assertEquals(0, starts)
+            scene.sendPointerEvent(PointerEventType.Press, edge, button = PointerButton.Primary)
+            scene.sendPointerEvent(PointerEventType.Release, edge, button = PointerButton.Primary)
+            assertEquals(1, starts)
+        } finally { scene.close() }
+    }
+
     @Test fun disclosureKeepsOpacityAndReversesWithoutJumping(@TempDir profile: Path) = runBlocking(Dispatchers.Swing) {
         PlayerModel(profile).use { model ->
             withTimeout(10_000) { model.startupReady.first { it } }

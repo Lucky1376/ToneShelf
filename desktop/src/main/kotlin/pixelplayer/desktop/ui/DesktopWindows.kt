@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -31,8 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
 import com.sun.jna.Platform
+import java.awt.Canvas
+import java.awt.Container
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
+import javax.swing.RootPaneContainer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -44,9 +48,37 @@ import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.LyricLine
 import pixelplayer.desktop.platform.Hyprland
+import pixelplayer.desktop.platform.X11Display
 import pixelplayer.desktop.platform.setLyricClickThrough
 
 internal data class Display(val id: String, val bounds: Rectangle)
+
+// Lay out the canvas before X11 exposes the new area, including intermediate drag sizes.
+internal fun java.awt.Window.prepareWindowGrowth(width: Int, height: Int) {
+    if (!isShowing || (width <= this.width && height <= this.height)) return
+    val root = (this as? RootPaneContainer)?.rootPane ?: return
+    root.setSize(width, height)
+    root.validate()
+}
+
+private fun Container.renderCanvas(): Canvas? = components.firstNotNullOfOrNull {
+    when (it) {
+        is Canvas -> it
+        is Container -> it.renderCanvas()
+        else -> null
+    }
+}
+
+@Composable
+internal fun LinuxResizeBackground(window: java.awt.Window, color: Color) {
+    if (!Platform.isLinux() || window.toolkit.javaClass.name != "sun.awt.X11.XToolkit") return
+    val argb = if (window.isOpaque) color.toArgb() else 0
+    LaunchedEffect(window, argb) {
+        delay(100) // Skip intermediate colors during an animated theme change.
+        val canvas = window.renderCanvas()?.takeIf { it.isDisplayable } ?: return@LaunchedEffect
+        runCatching { X11Display().use { it.setResizeBackground(canvas, argb) } }
+    }
+}
 
 // Some X11 servers advertise transparency but reject Compose's drop target on a transparent window.
 private val linuxTransparency by lazy {
@@ -367,6 +399,7 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
                 size = if (settings.lyricBackground == LyricBackground.TINT) ArtworkSize.HERO else ArtworkSize.CARD)
         CompositionLocalProvider(LocalPixelMotion provides (state.appearance.animations && !state.desktop.game && !bounds.isMinimized)) {
             PixelTheme(true, cover?.hue, if (cover != null && cover.hue == null) 0x808080 else null) {
+                LinuxResizeBackground(window, MaterialTheme.colorScheme.surface)
                 Box(Modifier.background(overlayHitArea).overlayFallback(MaterialTheme.colorScheme.surface)) {
                     WindowDraggableArea { FloatingLyrics(state, model, cover) }
                     if (!clickThrough) ToolIcon(Glyph.Close, tr("Закрыть"),
