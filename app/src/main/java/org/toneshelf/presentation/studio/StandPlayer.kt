@@ -66,6 +66,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import org.toneshelf.data.model.Lyrics
 import org.toneshelf.data.preferences.*
 import org.toneshelf.presentation.components.SyncedLyricsList
+import org.toneshelf.presentation.components.rememberInterpolatedPlaybackPosition
 import org.toneshelf.presentation.components.timedLyricsWithInstrumentalRows
 import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import kotlin.math.*
@@ -79,6 +80,7 @@ internal fun StandPlayer(
     val scheme = MaterialTheme.colorScheme
     val (a, b) = look.accents(scheme)
     val motion = rememberMotion(song.id, playing && (look.background || look.standEffect != 0))
+    val playbackSpeed by player.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
     val showLyrics = look.textMode != 0 && (!lyrics?.synced.isNullOrEmpty() || !lyrics?.plain.isNullOrEmpty())
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -162,8 +164,7 @@ internal fun StandPlayer(
             val words: @Composable (Modifier) -> Unit = { modifier ->
                 if (showLyrics) key(song.id) {
                     StandLyrics(lyrics, look, player.currentPlaybackPosition, offset, playing, ink,
-                        player.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f).value,
-                        song.duration, player::seekTo, modifier)
+                        playbackSpeed, song.duration, player::seekTo, modifier)
                 }
             }
             val bounds = Modifier.fillMaxSize().displayCutoutPadding().padding(horizontal = 18.dp)
@@ -213,10 +214,11 @@ internal fun StandPlayer(
                     Row(dock.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         AnimatedVisibility(controls) { Box(Modifier.padding(end = 16.dp)) { transport() } }
-                        StandTimeline(player.currentPlaybackPosition, song.duration, ink, player::seekTo, Modifier.weight(1f))
+                        StandTimeline(song, player.currentPlaybackPosition, playing, playbackSpeed, ink,
+                            player::seekTo, Modifier.weight(1f))
                     }
                 } else {
-                    StandTimeline(player.currentPlaybackPosition, song.duration, ink, player::seekTo,
+                    StandTimeline(song, player.currentPlaybackPosition, playing, playbackSpeed, ink, player::seekTo,
                         dock.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 8.dp))
                     AnimatedVisibility(controls, dock.padding(bottom = 56.dp),
                         enter = fadeIn(), exit = fadeOut()) { transport() }
@@ -227,13 +229,28 @@ internal fun StandPlayer(
 }
 
 @Composable
-private fun StandTimeline(position: StateFlow<Long>, duration: Long, ink: Color, seek: (Long) -> Unit, modifier: Modifier) {
+private fun StandTimeline(
+    song: Song, position: StateFlow<Long>, playing: Boolean, playbackSpeed: Float,
+    ink: Color, seek: (Long) -> Unit, modifier: Modifier,
+) {
+    val duration = song.duration
     if (duration <= 0L) return
-    val now by position.collectAsStateWithLifecycle()
-    var drag by remember { mutableStateOf<Float?>(null) }
-    Slider(drag ?: (now.toFloat() / duration).coerceIn(0f, 1f), { drag = it }, modifier,
-        onValueChangeFinished = { drag?.let { seek((duration * it).toLong()) }; drag = null },
-        colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = ink.copy(.22f)))
+    key(song.id) {
+        val sampled = position.collectAsStateWithLifecycle()
+        var drag by remember { mutableStateOf<Float?>(null) }
+        val now by rememberInterpolatedPlaybackPosition(
+            sampledPosition = sampled,
+            isPlaying = playing && drag == null,
+            playbackSpeed = playbackSpeed,
+            positionOverrideMs = null,
+        )
+        Slider(drag ?: (now.toFloat() / duration).coerceIn(0f, 1f), { drag = it }, modifier,
+            onValueChangeFinished = {
+                drag?.let { seek((duration * it).roundToLong()) }
+                drag = null
+            },
+            colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = ink.copy(.22f)))
+    }
 }
 
 @Composable
