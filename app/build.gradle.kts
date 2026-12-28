@@ -79,10 +79,20 @@ android {
 
     defaultConfig {
         val pixelQa = providers.gradleProperty("toneshelf.pixelQa").orNull == "true"
-        val installedApplicationId = if (pixelQa) "org.toneshelf.qa" else "org.toneshelf"
+        // A separate QA channel can coexist with installs signed on a different workstation.
+        val studioQa = pixelQa && providers.gradleProperty("toneshelf.studioQa").orNull == "true"
+        val installedApplicationId = when {
+            studioQa -> "org.toneshelf.qa.studio"
+            pixelQa -> "org.toneshelf.qa"
+            else -> "org.toneshelf"
+        }
         applicationId = installedApplicationId
         resValue("string", "installed_application_id", installedApplicationId)
-        manifestPlaceholders["launcherLabel"] = if (pixelQa) "ToneShelf QA" else "@string/app_name"
+        manifestPlaceholders["launcherLabel"] = when {
+            studioQa -> "ToneShelf QA Studio"
+            pixelQa -> "ToneShelf QA"
+            else -> "@string/app_name"
+        }
         minSdk = 30
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
