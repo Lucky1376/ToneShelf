@@ -147,6 +147,7 @@ import pixelplayer.desktop.online.vkImageUri
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.nameWithoutExtension
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -232,6 +233,7 @@ class PlayerModel internal constructor(
     internal val vkDownload = vkTransfer.asStateFlow()
     private var vkDownloadJob: Job? = null
     private var standaloneScanJob: Job? = null
+    private var standaloneFilenameTracks = emptyMap<String, Track>()
     @Volatile private var lastVkSource: String? = null
     private var vkPrefetchJob: Job? = null
     private var vkPrefetchTargets = emptyList<String>()
@@ -419,15 +421,19 @@ class PlayerModel internal constructor(
                     offlineStoreReadable = false
                     error(tr("Не удалось прочитать очередь загрузок."))
                 }
+                val prefs = withContext(disk) { storage.read() }
                 withContext(disk) { syncListeningSources(offline) }
+                val downloads = scanStandaloneLibrary(standaloneFolders(
+                    prefs.soulseekDownloadFolder, prefs.jioSaavnDownloadFolder, prefs.vkDownloadFolder,
+                ))
                 refreshOfflineLibrary(cleanOrphans = true)
                 val associated = offline.singles + offline.playlists.flatMap { it.keys } + offline.queue.map { it.key } +
                     offline.catalogDownloads.values.flatten()
                 val oldDownloads = offlineFiles.keys - associated
                 if (offlineStoreReadable && oldDownloads.isNotEmpty()) editOffline { it.copy(singles = it.singles + oldDownloads) }
-                val prefs = withContext(disk) { storage.read() }
                 mutable.update { it.copy(navidromeRemembered = prefs.navidromeRemembered) }
                 applyPreferences(prefs)
+                publishStandaloneDownloads(downloads)
                 refreshVkDownloads()
                 ready = true
                 if (prefs.navidromeRemembered) restoreNavidrome()
@@ -776,8 +782,10 @@ class PlayerModel internal constructor(
     }
 
     fun rescan() = libraryAction {
+        val downloads = scanStandaloneLibrary(standaloneFolders())
         withContext(disk) { library.rescan() }
         refreshLibrary()
+        publishStandaloneDownloads(downloads)
         mutable.update { it.copy(artworkRevision = it.artworkRevision + 1) }
     }
 
@@ -1028,10 +1036,29 @@ class PlayerModel internal constructor(
     }
 
     fun updateTags(track: Track, changes: TrackEdits) = libraryAction {
-        val updated = withContext(disk) { library.updateTags(track, changes) }
+        val registered = offline.standaloneFiles[track.path]
+        val (updated, newRecord) = withContext(disk) {
+            val before = registered?.let { downloadAttributes(Path.of(track.path)) }
+            val updated = library.updateTags(track, changes)
+            val record = registered?.takeIf {
+                before != null && before.size() == it.size && before.lastModifiedTime().toMillis() == it.modifiedAt
+            }?.let {
+                downloadAttributes(Path.of(updated.path))?.let { attrs ->
+                    it.copy(size = attrs.size(), modifiedAt = attrs.lastModifiedTime().toMillis())
+                }
+            }
+            updated to record
+        }
+        if (newRecord != null && offlineStoreReadable) {
+            editOffline { data ->
+                if (data.standaloneFiles[track.path] != registered) data
+                else data.copy(standaloneFiles = data.standaloneFiles + (updated.path to newRecord))
+            }
+        }
         if (track.path in external) external[track.path] = updated
         known[updated.path] = updated
         refreshLibrary()
+        if (standaloneFolders().isNotEmpty()) refreshStandaloneDownloads()
         mutable.update { it.copy(artworkRevision = it.artworkRevision + 1) }
     }
 
@@ -1690,7 +1717,6 @@ class PlayerModel internal constructor(
                 }
                 notify(tr("Трек сохранён: {0}", saved.fileName.toString()))
                 scope.launch { downloadedVkArtwork(track) }
-                refreshStandaloneDownloads()
                 indexOnlineDownload(saved)
             } catch (_: TimeoutCancellationException) {
                 error(tr("Не удалось скачать аудио VK Music."))
@@ -1749,28 +1775,54 @@ class PlayerModel internal constructor(
 
     private suspend fun indexOnlineDownload(file: Path) {
         val libraryFolder = ui.folders.asSequence().map(Path::of)
-            .filter { file.startsWith(it) }.maxByOrNull { it.nameCount } ?: return
-        withContext(disk) { library.scan(libraryFolder) }
-        refreshLibrary()
+            .filter { file.startsWith(it) }.maxByOrNull { it.nameCount }
+        if (libraryFolder != null) withContext(disk) { library.scan(libraryFolder) }
+        refreshStandaloneDownloads()
     }
 
-    private fun standaloneFolders() = mapOf(
-        DownloadService.Soulseek to ui.soulseekDownloadFolder,
-        DownloadService.JioSaavn to ui.jioSaavnDownloadFolder,
-        DownloadService.VkMusic to ui.vkDownloadFolder,
-    ).mapNotNull { (service, folder) -> folder?.let { service to Path.of(it) } }.toMap()
+    private fun standaloneFolders(
+        soulseek: String? = ui.soulseekDownloadFolder,
+        jioSaavn: String? = ui.jioSaavnDownloadFolder,
+        vk: String? = ui.vkDownloadFolder,
+    ) = mapOf(DownloadService.Soulseek to soulseek, DownloadService.JioSaavn to jioSaavn, DownloadService.VkMusic to vk)
+        .mapNotNull { (service, folder) ->
+            folder?.takeIf(String::isNotBlank)?.let { path ->
+                runCatching { Path.of(path) }.getOrNull()?.let { service to it }
+            }
+        }.toMap()
 
     internal fun refreshStandaloneDownloads() {
         standaloneScanJob?.cancel()
         val folders = standaloneFolders()
-        val registered = offline.standaloneFiles
         standaloneScanJob = scope.launch {
-            val files = withContext(disk) { scanStandaloneDownloads(folders, registered) }.map { download ->
-                val track = known[download.file.track.path]
-                if (track == null) download else download.copy(file = download.file.copy(track = track))
+            try {
+                val files = scanStandaloneLibrary(folders)
+                refreshLibrary()
+                if (folders == standaloneFolders()) publishStandaloneDownloads(files)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error(e.message ?: tr("Не удалось выполнить операцию с библиотекой."))
             }
-            mutable.update { it.copy(standaloneDownloads = files) }
         }
+    }
+
+    private suspend fun scanStandaloneLibrary(folders: Map<DownloadService, Path>): List<StandaloneDownload> {
+        val registered = offline.standaloneFiles
+        val files = runInterruptible(disk) {
+            library.scanDownloadFolders(folders.values)
+            scanStandaloneDownloads(folders, registered)
+        }
+        standaloneFilenameTracks = files.associate { it.file.track.path to it.file.track }
+        return files
+    }
+
+    private fun publishStandaloneDownloads(files: List<StandaloneDownload>) {
+        val indexed = files.map { download ->
+            val track = known[download.file.track.path] ?: return@map download
+            download.copy(file = download.file.copy(track = track))
+        }
+        mutable.update { it.copy(standaloneDownloads = indexed) }
     }
 
     private suspend fun registerStandaloneDownload(path: Path, service: DownloadService) {
@@ -1782,7 +1834,6 @@ class PlayerModel internal constructor(
         if (entry != null && offlineStoreReadable) {
             editOffline { it.copy(standaloneFiles = it.standaloneFiles + entry) }
         }
-        refreshStandaloneDownloads()
     }
 
     internal fun removeVkDownload(track: VkTrack) = libraryAction(false) {
@@ -2121,8 +2172,13 @@ class PlayerModel internal constructor(
         }
         engine.stop()
         listeningMs = 0L
+        standaloneScanJob?.cancel()
+        val downloads = scanStandaloneLibrary(standaloneFolders(
+            prefs.soulseekDownloadFolder, prefs.jioSaavnDownloadFolder, prefs.vkDownloadFolder,
+        ))
         refreshLibrary()
         applyPreferences(prefs)
+        publishStandaloneDownloads(downloads)
         refreshDailyMix()
         persistAsync()
         notify(tr("Резервная копия восстановлена"))
@@ -2925,12 +2981,18 @@ class PlayerModel internal constructor(
 
     private suspend fun refreshLibrary() {
         val data = offline
+        val downloadNames = standaloneFilenameTracks
         val (tracks, folders, groups) = withContext(disk) {
             val roots = downloadRoots(data)
             val managed = data.singles + data.playlists.flatMap { it.keys } + data.queue.map { it.key } +
                 data.catalogDownloads.values.flatten()
             val files = linkedMapOf<String, OfflineFile>()
-            val catalog = library.tracks().map { track ->
+            val catalog = library.tracks().map { tags ->
+                val fallback = downloadNames[tags.path]
+                val track = if (fallback == null) tags else tags.copy(
+                    title = tags.title.takeUnless { it == Path.of(tags.path).nameWithoutExtension } ?: fallback.title,
+                    artist = tags.artist.ifBlank { fallback.artist },
+                )
                 val path = Path.of(track.path)
                 if (path.parent !in roots) return@map track
                 val key = MusicServer.managedDownloadKey(path) ?: return@map track

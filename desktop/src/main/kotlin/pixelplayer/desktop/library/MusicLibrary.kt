@@ -1,6 +1,7 @@
 package pixelplayer.desktop.library
 
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.online.MusicServer
 
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -54,6 +55,7 @@ class MusicLibrary(
                 execute(artistArtworkSchema)
                 execute("PRAGMA user_version = $SCHEMA_VERSION")
             }
+            execute("CREATE TEMP TABLE download_tracks(track TEXT PRIMARY KEY NOT NULL)")
             // Optional extension of v3. Older desktop builds can still open the same profile.
             execute("CREATE TABLE IF NOT EXISTS collection_seen(path TEXT PRIMARY KEY NOT NULL, since INTEGER NOT NULL)")
             // Existing files have no reliable import date. Do not mark the entire collection as new.
@@ -74,6 +76,7 @@ class MusicLibrary(
     @Synchronized
     fun tracks(): List<Track> = query(
         """SELECT t.* FROM tracks t WHERE EXISTS (SELECT 1 FROM folder_tracks ft WHERE ft.track = t.path)
+           OR EXISTS (SELECT 1 FROM download_tracks dt WHERE dt.track = t.path)
            ORDER BY t.title COLLATE NOCASE, t.path""",
         map = ResultSet::track,
     )
@@ -85,11 +88,77 @@ class MusicLibrary(
     fun scan(folder: Path): ScanResult {
         val root = folder.toRealPath()
         require(Files.isDirectory(root) && root != profile) { tr("Выбери папку с музыкой вне профиля приложения.") }
-        val known = query("SELECT * FROM tracks") {
-            CachedTrack(it.track(), it.getLong("size"), it.getLong("modified"))
-        }.associateBy { it.track.path }
+        val known = cachedTracks()
         val discovered = linkedMapOf<String, CachedTrack>()
         val warnings = mutableListOf<String>()
+        discoverTracks(root, known, discovered, warnings)
+        val rootKey = root.toString()
+        transaction {
+            execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", rootKey)
+            if (warnings.isEmpty()) execute("DELETE FROM folder_tracks WHERE folder = ?", rootKey)
+            persistTracks(discovered.values.filter { known[it.track.path] != it })
+            db.prepareStatement("INSERT OR IGNORE INTO folder_tracks(folder, track) VALUES (?, ?)").use { stmt ->
+                stmt.setString(1, rootKey)
+                for (key in discovered.keys) {
+                    stmt.setString(2, key)
+                    stmt.addBatch()
+                }
+                stmt.executeBatch()
+            }
+            execute("""INSERT OR IGNORE INTO collection_seen SELECT track, ? FROM folder_tracks
+                WHERE folder = ?""", System.currentTimeMillis(), rootKey)
+            pruneTracks()
+        }
+        return ScanResult(rootKey, discovered.size, warnings)
+    }
+
+    @Synchronized
+    internal fun scanDownloadFolders(folders: Collection<Path>) {
+        val roots = folders.mapNotNull { folder ->
+            try {
+                folder.toRealPath().takeIf { Files.isDirectory(it) && !it.startsWith(profile) }
+            } catch (_: IOException) {
+                null
+            }
+        }.distinct().sortedBy(Path::getNameCount)
+        val known = if (roots.isEmpty()) emptyMap() else cachedTracks()
+        val discovered = linkedMapOf<String, CachedTrack>()
+        val warnings = mutableListOf<String>()
+        roots.forEachIndexed { index, root ->
+            if (roots.take(index).none(root::startsWith)) {
+                discoverTracks(root, known, discovered, warnings, downloads = true)
+            }
+        }
+        val previous = query("SELECT track FROM download_tracks") { it.getString(1) }.toSet()
+        val changed = discovered.values.filter { known[it.track.path] != it }
+        if (previous == discovered.keys && changed.isEmpty()) return
+        transaction {
+            persistTracks(changed)
+            execute("DELETE FROM download_tracks")
+            db.prepareStatement("INSERT INTO download_tracks(track) VALUES (?)").use { stmt ->
+                for (path in discovered.keys) {
+                    stmt.setString(1, path)
+                    stmt.addBatch()
+                }
+                stmt.executeBatch()
+            }
+            execute("""INSERT OR IGNORE INTO collection_seen SELECT track, ? FROM download_tracks""",
+                System.currentTimeMillis())
+            pruneTracks()
+        }
+    }
+
+    private fun cachedTracks(): Map<String, CachedTrack> = query("SELECT * FROM tracks") {
+        CachedTrack(it.track(), it.getLong("size"), it.getLong("modified"))
+    }.associateBy { it.track.path }
+
+    private fun discoverTracks(
+        root: Path,
+        known: Map<String, CachedTrack>,
+        discovered: MutableMap<String, CachedTrack>,
+        warnings: MutableList<String>,
+        downloads: Boolean = false,
+    ) {
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (dir == profile || attrs.isOther || Files.isSymbolicLink(dir)) return FileVisitResult.SKIP_SUBTREE
@@ -106,6 +175,10 @@ class MusicLibrary(
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 if (attrs.isRegularFile && file.extension.lowercase(Locale.ROOT) in audioExtensions) {
+                    if (downloads && (attrs.size() == 0L || file.fileName.toString().startsWith(".pixelplayer-") ||
+                            MusicServer.managedDownloadKey(file, requireComplete = false) != null)) {
+                        return FileVisitResult.CONTINUE
+                    }
                     val path = file.toString()
                     val modified = attrs.lastModifiedTime().toMillis()
                     val size = attrs.size()
@@ -129,24 +202,6 @@ class MusicLibrary(
                 if (warnings.size < 20) warnings.add("Cannot read $path")
             }
         })
-        val rootKey = root.toString()
-        transaction {
-            execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", rootKey)
-            if (warnings.isEmpty()) execute("DELETE FROM folder_tracks WHERE folder = ?", rootKey)
-            persistTracks(discovered.values.filter { known[it.track.path] != it })
-            db.prepareStatement("INSERT OR IGNORE INTO folder_tracks(folder, track) VALUES (?, ?)").use { stmt ->
-                stmt.setString(1, rootKey)
-                for (key in discovered.keys) {
-                    stmt.setString(2, key)
-                    stmt.addBatch()
-                }
-                stmt.executeBatch()
-            }
-            execute("""INSERT OR IGNORE INTO collection_seen SELECT track, ? FROM folder_tracks
-                WHERE folder = ?""", System.currentTimeMillis(), rootKey)
-            pruneTracks()
-        }
-        return ScanResult(rootKey, discovered.size, warnings)
     }
 
     @Synchronized
@@ -607,6 +662,7 @@ class MusicLibrary(
     private fun pruneTracks() {
         execute(
             """DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM folder_tracks WHERE track = tracks.path)
+               AND NOT EXISTS (SELECT 1 FROM download_tracks WHERE track = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM favorites WHERE path = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM playlist_tracks WHERE path = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM listening WHERE path = tracks.path)
