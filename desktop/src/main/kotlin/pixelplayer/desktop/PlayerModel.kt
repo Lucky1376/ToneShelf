@@ -873,7 +873,7 @@ class PlayerModel internal constructor(
         return saved.mapNotNull { track ->
             if (track.path.startsWith(SERVER_TRACK_PREFIX)) {
                 connected[track.path] ?: downloadedTrack(track.path.removePrefix(SERVER_TRACK_PREFIX))
-            } else track
+            } else known[track.path] ?: track
         }
     }
 
@@ -908,17 +908,13 @@ class PlayerModel internal constructor(
                 when {
                     isJioSaavnStream(track.path) -> onlineArtwork?.let { jioSaavn.artwork(it, serviceProxy) }
                     isYandexTrack(track.path) -> yandexCovers[track.path]?.let(ArtworkFetch::read)
-                    // VK играет и прокси-URL, и локальную копию — обложка в обоих случаях
-                    // из VK-метаданных (в скачанном файле тегов нет)
                     vkPlayingMatches[track.path]?.thumb != null -> vkPlayingMatches[track.path]?.thumb
                         ?.takeIf { vkImageUri(it) != null }?.let(ArtworkFetch::read)
                     remoteTrack != null -> downloadedTrack(remoteTrack.downloadKey)?.let(library::artwork)
                         ?: remoteTrack.artworkUrl?.let(ArtworkFetch::read)
                     serverKey != null -> downloadedTrack(serverKey)?.let(library::artwork)
-                    else -> {
-                        val id = if (" [VK " in track.path) vkSavedDownloadMatch(Path.of(track.path))?.groupValues?.get(1) else null
-                        if (id == null) library.artwork(track)
-                        else savedVkArtwork(vkArtworkDir, id) { null } ?: library.artwork(track)
+                    else -> library.artwork(track) { file ->
+                        vkSavedDownloadMatch(file)?.groupValues?.get(1)?.let { savedVkArtwork(vkArtworkDir, it) { null } }
                     }
                 }
             } catch (e: CancellationException) {
@@ -1032,26 +1028,40 @@ class PlayerModel internal constructor(
         }
     }
 
-    fun updateTags(track: Track, changes: TrackEdits) = libraryAction {
+    private suspend fun <T> writeMetadata(track: Track, toFile: Boolean = true, write: () -> T): T {
         val registered = offline.standaloneFiles[track.path]
-        val (updated, newRecord) = withContext(disk) {
-            val before = registered?.let { downloadAttributes(Path.of(track.path)) }
-            val updated = library.updateTags(track, changes)
-            val record = registered?.takeIf {
+        if (!toFile || registered == null) return withContext(disk) { write() }
+        val (result, newRecord) = withContext(disk) {
+            val file = Path.of(track.path)
+            val before = downloadAttributes(file)
+            val result = write()
+            val record = registered.takeIf {
                 before != null && before.size() == it.size && before.lastModifiedTime().toMillis() == it.modifiedAt
             }?.let {
-                downloadAttributes(Path.of(updated.path))?.let { attrs ->
+                downloadAttributes(file)?.let { attrs ->
                     it.copy(size = attrs.size(), modifiedAt = attrs.lastModifiedTime().toMillis())
                 }
             }
-            updated to record
+            result to record
         }
-        if (newRecord != null && offlineStoreReadable) {
+        if (newRecord != null && newRecord != registered && offlineStoreReadable) {
             editOffline { data ->
                 if (data.standaloneFiles[track.path] != registered) data
-                else data.copy(standaloneFiles = data.standaloneFiles + (updated.path to newRecord))
+                else data.copy(standaloneFiles = data.standaloneFiles + (track.path to newRecord))
+            }
+            if (offline.standaloneFiles[track.path] == newRecord) mutable.update { state ->
+                state.copy(standaloneDownloads = state.standaloneDownloads.map { download ->
+                    val file = download.file
+                    if (file.track.path != track.path) download
+                    else download.copy(file = file.copy(bytes = newRecord.size, modifiedAt = newRecord.modifiedAt))
+                })
             }
         }
+        return result
+    }
+
+    fun updateTags(track: Track, changes: TrackEdits) = libraryAction {
+        val updated = writeMetadata(track) { library.updateTags(track, changes) }
         if (track.path in external) external[track.path] = updated
         known[updated.path] = updated
         refreshLibrary()
@@ -2092,14 +2102,12 @@ class PlayerModel internal constructor(
                 var skipped = 0
                 mutable.update { it.copy(lyricsWriteProgress = 0 to pending.size) }
                 pending.forEachIndexed { index, (track, text) ->
-                    val written = withContext(disk) {
-                        try {
-                            library.embedSavedLyrics(track, text)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            false
-                        }
+                    val written = try {
+                        writeMetadata(track) { library.embedSavedLyrics(track, text) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
                     }
                     if (written) {
                         saved++
@@ -2126,7 +2134,7 @@ class PlayerModel internal constructor(
 
     internal suspend fun removeLyrics(track: Track, locations: Set<LyricsLocation>) {
         val source = lyricsSource(track)
-        val remaining = withContext(disk) {
+        val remaining = writeMetadata(source, toFile = LyricsLocation.AUDIO_FILE in locations) {
             library.removeLyrics(source, locations)
             library.lyrics(source).orEmpty()
         }
@@ -2136,7 +2144,7 @@ class PlayerModel internal constructor(
 
     suspend fun storeSearchedLyrics(track: Track, text: String, embed: Boolean) {
         val source = lyricsSource(track)
-        withContext(disk) {
+        writeMetadata(track, toFile = embed) {
             if (embed) {
                 library.embedLyrics(track, text)
                 library.saveLyrics(source, null)

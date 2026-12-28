@@ -232,9 +232,9 @@ class MusicLibrary(
         return readLocalTags(path)
     }
 
-    fun artwork(track: Track): ByteArray? {
+    fun artwork(track: Track, serviceCover: (Path) -> ByteArray? = { null }): ByteArray? {
         val file = localPath(track) ?: return null
-        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: readFolderArtwork(file)
+        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: serviceCover(file) ?: readFolderArtwork(file)
     }
 
     fun lyrics(track: Track): String? {

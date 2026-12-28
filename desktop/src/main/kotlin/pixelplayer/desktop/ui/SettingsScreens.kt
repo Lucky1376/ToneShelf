@@ -200,7 +200,10 @@ internal fun SettingsPage(
                             }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Pill(tr("Добавить"), false, Glyph.FolderAdd, compact = true) { selectFolder()?.let(model::addFolder) }
-                                if (state.folders.isNotEmpty()) Pill(tr("Пересканировать"), false, compact = true) { model.rescan() }
+                                if (state.folders.isNotEmpty() || state.soulseekDownloadFolder != null ||
+                                    state.jioSaavnDownloadFolder != null || state.vkDownloadFolder != null) {
+                                    Pill(tr("Пересканировать"), false, compact = true) { model.rescan() }
+                                }
                             }
                         }
                     }
@@ -1269,8 +1272,10 @@ internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) 
         },
         confirmButton = {
             Button(enabled = title.isNotBlank() && (picture == null || preview.value.second != null), onClick = {
+                // An older index can show an empty album artist even when the FLAC has an ALBUM_ARTIST tag.
+                val changedAlbumArtist = albumArtist.trim().takeUnless { it == track.albumArtist }
                 model.updateTags(track, TrackEdits(title.trim(), artist.trim(), album.trim(), genre.trim(), disc.toIntOrNull() ?: 0,
-                    number.toIntOrNull() ?: 0, albumArtist.trim(), year.trim(), composer.trim(), comment.trim(), picture, removePicture))
+                    number.toIntOrNull() ?: 0, changedAlbumArtist, year.trim(), composer.trim(), comment.trim(), picture, removePicture))
                 dismiss()
             }) { Text(tr("Сохранить")) }
         },
