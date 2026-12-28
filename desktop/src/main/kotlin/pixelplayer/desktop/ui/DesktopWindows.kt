@@ -36,6 +36,7 @@ import java.awt.Canvas
 import java.awt.Container
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
+import java.util.concurrent.TimeUnit
 import javax.swing.RootPaneContainer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -49,6 +50,7 @@ import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.LyricLine
 import pixelplayer.desktop.platform.Hyprland
 import pixelplayer.desktop.platform.X11Display
+import pixelplayer.desktop.platform.linuxWayland
 import pixelplayer.desktop.platform.setLyricClickThrough
 
 internal data class Display(val id: String, val bounds: Rectangle)
@@ -101,20 +103,21 @@ private val linuxTransparency by lazy {
 internal fun Modifier.overlayFallback(color: Color) =
     if (Platform.isLinux() && LocalAwtWindow.current?.isOpaque == true) background(color) else this
 
+// Bracket Compose's native window creation. Other windows can be restored in the same AWT event.
 @Composable
-private fun overlayTransparency(): Boolean {
-    if (!Platform.isLinux()) return true
-    // X11 recreates the native peer when a translucent window crosses displays, freezing Compose.
-    if (!linuxTransparency || rememberDisplays().size != 1) return false
-    // Transparent OpenGL layers can be invisible on X11. Limit software rendering to overlay creation.
-    DisposableEffect(Unit) {
-        val properties = System.getProperties()
-        if (properties.putIfAbsent("skiko.renderApi", "SOFTWARE") == null) {
-            java.awt.EventQueue.invokeLater { properties.remove("skiko.renderApi", "SOFTWARE") }
-        }
+internal fun WindowRenderDefault(name: String, value: String?, content: @Composable () -> Unit) {
+    if (value == null) return content()
+    val properties = System.getProperties()
+    var added = false
+    DisposableEffect(name, value) {
+        added = properties.putIfAbsent(name, value) == null
         onDispose {}
     }
-    return true
+    content()
+    DisposableEffect(name, value) {
+        if (added) properties.remove(name, value)
+        onDispose {}
+    }
 }
 
 private fun attachedDisplays() = runCatching {
@@ -154,7 +157,13 @@ internal fun DesktopWindows(model: PlayerModel, icon: Painter?, fullscreen: Bool
         val screen = displays.find { it.id == desktop.displayId }
         if (presenting) {
             if (screen == null) LaunchedEffect(Unit) { model.displayUnavailable() }
-            else if (!fullscreen) key(screen) { PresentationWindow(model, icon, screen.bounds, displays.size > 1) }
+            else if (!fullscreen) key(screen) {
+                // Only one OpenGL window should drive Skiko's shared vsync on XWayland.
+                val secondary = linuxWayland && displays.size > 1 && System.getProperty("skiko.vsync.enabled") == null
+                WindowRenderDefault("skiko.vsync.enabled", if (secondary) "false" else null) {
+                    PresentationWindow(model, icon, screen.bounds, displays.size > 1, paceFrames = secondary && owner == null)
+                }
+            }
         }
         if (lyrics && displays.isNotEmpty()) LyricWindow(model, icon, desktop, displays, owner)
     }
@@ -243,7 +252,9 @@ internal fun DesktopWindowOptions(state: PlayerState, model: PlayerModel) {
 }
 
 @Composable
-private fun PresentationWindow(model: PlayerModel, icon: Painter?, screen: Rectangle, multipleDisplays: Boolean) {
+private fun PresentationWindow(
+    model: PlayerModel, icon: Painter?, screen: Rectangle, multipleDisplays: Boolean, paceFrames: Boolean,
+) {
     val title = "ToneShelf · " + tr("Второй экран")
     // X11 expands a 1px AWT frame to 800px. Use Hyprland's minimum until the output is assigned.
     var placed by remember { mutableStateOf(!Hyprland.available) }
@@ -272,10 +283,22 @@ private fun PresentationWindow(model: PlayerModel, icon: Painter?, screen: Recta
         if (!placed) return@Window
         val state by model.displayState.collectAsState(model.state.value)
         val options = state.appearance
+        val motion = options.animations && !bounds.isMinimized
+        // The shared clock stops in the tray. Pace the remaining animation without remapping the window.
+        if (paceFrames && motion && state.audio.playing) LaunchedEffect(window) {
+            val hz = window.graphicsConfiguration.device.displayMode.refreshRate.coerceIn(60, 240)
+            val period = 1_000_000_000L / hz
+            var next = 0L
+            while (true) withFrameNanos {
+                val remaining = next - System.nanoTime()
+                if (remaining in 1..period) TimeUnit.NANOSECONDS.sleep(remaining)
+                next = System.nanoTime() + period
+            }
+        }
         val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
             quality = ArtworkQuality.ORIGINAL, size = ArtworkSize.HERO)
         var keyboard by remember { mutableStateOf(false) }
-        CompositionLocalProvider(LocalPixelMotion provides (options.animations && !bounds.isMinimized),
+        CompositionLocalProvider(LocalPixelMotion provides motion,
             LocalKeyboardFocus provides keyboard, LocalDownloadedPaths provides state.downloadedPaths) {
             PixelTheme(true, cover?.hue.takeIf { options.albumColors },
                 if (options.albumColors && cover != null && cover.hue == null) 0x808080 else options.activeCustomAccentRgb) {
@@ -328,26 +351,30 @@ internal fun OverlayWindow(
     onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     content: @Composable WindowScope.() -> Unit,
 ) {
-    // Entering or leaving the tray creates a fresh native window and needs the same renderer setup.
-    val transparent = key(owner) { overlayTransparency() }
-    key(transparent) {
-        // XWayland keeps a modeless child above its owner. A hidden owner would hide the overlay in the tray.
-        if (owner != null) {
-            val dialog = remember(state) {
-                object : DialogState {
-                    override var size by state::size
-                    override var position by state::position
+    // X11 recreates the native peer when a translucent window crosses displays, freezing Compose.
+    val transparent = !Platform.isLinux() || (linuxTransparency && rememberDisplays().size == 1)
+    // On XWayland even opaque overlays can flash black when two OpenGL windows redraw together.
+    val software = Platform.isLinux() && (transparent || linuxWayland)
+    key(transparent, owner) {
+        WindowRenderDefault("skiko.renderApi", if (software) "SOFTWARE" else null) {
+            // XWayland keeps a modeless child above its owner. A hidden owner would hide the overlay in the tray.
+            if (owner != null) {
+                val dialog = remember(state) {
+                    object : DialogState {
+                        override var size by state::size
+                        override var position by state::position
+                    }
                 }
+                CompositionLocalProvider(LocalAwtWindow provides owner) {
+                    DialogWindow(onCloseRequest, dialog, visible, title, icon, decoration = WindowDecoration.Undecorated(),
+                        transparent = transparent, resizable = false, alwaysOnTop = true,
+                        modalityType = DialogModalityType.Modeless, onPreviewKeyEvent = onPreviewKeyEvent, content = content)
+                }
+            } else {
+                Window(onCloseRequest, state, visible, title, icon, undecorated = true, transparent = transparent,
+                    resizable = resizable, alwaysOnTop = true, focusable = !clickThrough,
+                    onPreviewKeyEvent = onPreviewKeyEvent, content = content)
             }
-            CompositionLocalProvider(LocalAwtWindow provides owner) {
-                DialogWindow(onCloseRequest, dialog, visible, title, icon, decoration = WindowDecoration.Undecorated(),
-                    transparent = transparent, resizable = false, alwaysOnTop = true,
-                    modalityType = DialogModalityType.Modeless, onPreviewKeyEvent = onPreviewKeyEvent, content = content)
-            }
-        } else {
-            Window(onCloseRequest, state, visible, title, icon, undecorated = true, transparent = transparent,
-                resizable = resizable, alwaysOnTop = true, focusable = !clickThrough,
-                onPreviewKeyEvent = onPreviewKeyEvent, content = content)
         }
     }
 }

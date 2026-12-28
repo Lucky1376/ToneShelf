@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
@@ -34,6 +35,28 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class FloatingPlayerTest {
+    @Test fun restoringAnOverlayDoesNotInheritThePreviousWindowsRenderDefault() = runBlocking(Dispatchers.Swing) {
+        val name = "toneshelf.test.windowRenderer"
+        val observed = mutableListOf<String?>()
+        val scene = ImageComposeScene(8, 8, coroutineContext = Dispatchers.Swing) {
+            WindowRenderDefault(name, "first") {
+                DisposableEffect(Unit) { observed += System.getProperty(name); onDispose {} }
+            }
+            DisposableEffect(Unit) { observed += System.getProperty(name); onDispose {} }
+            WindowRenderDefault(name, "second") {
+                DisposableEffect(Unit) { observed += System.getProperty(name); onDispose {} }
+            }
+        }
+        try {
+            scene.render().close()
+            assertEquals(listOf("first", null, "second"), observed)
+            assertEquals(null, System.getProperty(name))
+        } finally {
+            scene.close()
+            System.clearProperty(name)
+        }
+    }
+
     @Test fun draggingIntoAnOverlayFromAnotherWindowDoesNotStartResizing() = runBlocking(Dispatchers.Swing) {
         var starts = 0
         val scene = ImageComposeScene(8, 24, coroutineContext = Dispatchers.Swing) {
