@@ -38,8 +38,11 @@ If you are using `0.5.0-linux.4`, download and install or extract the first comp
 ### Controls in Linux 1.1.0
 
 - Press **Ctrl+K** in ToneShelf to find a track, open settings or view **ToneShelf Wrapped**. You can change the search shortcut. **Ctrl+M** is reserved for the tray.
+- To search from another app or the tray, turn on **Settings → Appearance → Quick search → Open from other apps**. On X11 and Lua-based Hyprland, ToneShelf reserves the shortcut until you quit. Other Wayland desktops need a GlobalShortcuts portal and may ask you to confirm the binding.
 - During playback, type **Floating mini player** or **Floating lyric line** in Quick search. Press **F11** to open the full-screen player with its visualizer and **Esc** to return.
-- To sign in to VK Music and Yandex Music, install the embedded Chromium browser when prompted. Opening Quick search from other apps and clicking through floating lyrics are Windows-only options.
+- Drag an edge or corner to resize a floating window. If it saved an oversized layout, reset its size in **Settings → Appearance**. With multiple monitors, floating windows and Quick search use an opaque theme background so they stay responsive when moved between screens.
+- In **Settings → Appearance → Second screen**, choose a monitor and click **Open second screen**. On Hyprland, the list includes the connector names reported by XWayland. Press **Esc** to close the full-screen player.
+- To sign in to VK Music and Yandex Music, install the embedded Chromium browser when prompted. Clicking through floating lyrics is available only on Windows.
 
 ### Home and library
 
