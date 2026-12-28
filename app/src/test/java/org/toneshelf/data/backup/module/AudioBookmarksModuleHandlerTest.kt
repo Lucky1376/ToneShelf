@@ -49,8 +49,8 @@ class AudioBookmarksModuleHandlerTest {
     fun `bookmarks follow their songs to another device's ids and take its artwork`() = runTest {
         coEvery { sourceDao.getAllLocalSongSummaries() } returns listOf(summary(1, "One"), summary(2, "Two"))
         coEvery { bookmarks.getAllBookmarksOnce() } returns listOf(
-            bookmark(10, "1", "One", "Drop"),
-            bookmark(11, "2", "Two", "Chorus"),
+            bookmark(10, "1", "One", "Drop").copy(endMs = 42_000L),
+            bookmark(11, "2", "Two", "Chorus").copy(endMs = 15_000L),
         )
         val payload = AudioBookmarksModuleHandler(bookmarks, BackupSongResolver(sourceDao), gson).export()
 
@@ -63,6 +63,8 @@ class AudioBookmarksModuleHandlerTest {
         val restored = restoreOnTarget(payload).associateBy { it.title }
         assertEquals("41", restored.getValue("Drop").songId)
         assertEquals("art://41", restored.getValue("Drop").albumArtUri)
+        assertEquals(42_000L, restored.getValue("Drop").endMs)
+        assertNull(restored.getValue("Chorus").endMs)
         assertEquals("42", restored.getValue("Chorus").songId)
         assertEquals("art://42", restored.getValue("Chorus").albumArtUri)
     }
@@ -79,6 +81,7 @@ class AudioBookmarksModuleHandlerTest {
         assertEquals("Gone", restored.songTitle)
         assertEquals("Drop", restored.title)
         assertEquals(5000L, restored.timestampMs)
+        assertNull(restored.endMs)
         assertNull(restored.albumArtUri)
     }
 

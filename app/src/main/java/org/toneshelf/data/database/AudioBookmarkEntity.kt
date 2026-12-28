@@ -13,7 +13,8 @@ data class AudioBookmarkEntity(
     @ColumnInfo(name = "album_art_uri") val albumArtUri: String?,
     @ColumnInfo(name = "title") val title: String,
     @ColumnInfo(name = "timestamp_ms") val timestampMs: Long,
-    @ColumnInfo(name = "created_time") val createdTime: Long = System.currentTimeMillis()
+    @ColumnInfo(name = "created_time") val createdTime: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "end_ms") val endMs: Long? = null,
 )
 
 /**

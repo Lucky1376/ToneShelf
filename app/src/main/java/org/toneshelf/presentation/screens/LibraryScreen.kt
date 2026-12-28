@@ -866,12 +866,12 @@ fun LibraryScreen(
                         } else {
                             Text(
                                 modifier = Modifier.padding(start = 8.dp),
-                                text = stringResource(R.string.presentation_batch_d_library_title),
+                                text = stringResource(R.string.tab_library),
                                 fontFamily = RoundedSans,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontSize = 40.sp,
-                                letterSpacing = 1.sp
+                                fontSize = MaterialTheme.typography.headlineMedium.fontSize,
+                                letterSpacing = 0.sp
                             )
                         }
                     },
@@ -1263,6 +1263,9 @@ fun LibraryScreen(
                             }
                         }
 
+                        if (visibleCurrentTabId == LibraryTabId.PLAYLISTS && !hasSelectionInCurrentTab) {
+                            org.toneshelf.presentation.studio.LibraryTools(playerViewModel, playlistViewModel)
+                        }
                         LibraryInlineSyncIndicator(
                             visible = inlineSyncVisible && !isLibraryContentEmpty,
                             syncManager = syncManager

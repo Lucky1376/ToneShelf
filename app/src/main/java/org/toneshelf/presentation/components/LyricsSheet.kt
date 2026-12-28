@@ -444,7 +444,12 @@ fun LyricsSheet(
     val clipLabel = stringResource(R.string.lyrics)
     val lyricsCopiedMessage = stringResource(R.string.lyrics_copied)
     val lineCopiedMessage = stringResource(R.string.lyrics_line_copied)
-    val copyLineActionLabel = stringResource(R.string.lyrics_copy_line_action)
+    val copyLineActionLabel = stringResource(R.string.studio_line_actions)
+    var poster by remember { mutableStateOf<Triple<Song, Lyrics?, String>?>(null) }
+    fun shareLine(line: String) {
+        val track = currentSong ?: return
+        if (line.isNotBlank()) poster = Triple(track, lyrics, line)
+    }
 
     fun copyLyricsToClipboard(text: String, confirmation: String) {
         if (text.isBlank()) return
@@ -503,6 +508,11 @@ fun LyricsSheet(
     var showSyncControls by remember { mutableStateOf(false) }
     var previewSeekPositionMs by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
 
+    poster?.let { (track, words, selected) ->
+        org.toneshelf.presentation.studio.TrackPoster(track, words, { poster = null }, selected) {
+            copyLyricsToClipboard(selected, lineCopiedMessage)
+        }
+    }
     var showSyncedLyrics by remember(lyrics) {
         mutableStateOf(
             when {
@@ -866,13 +876,9 @@ fun LyricsSheet(
                                 },
                                 onLineLongClick = { syncedLine ->
                                     resetImmersiveTimer()
-                                    copyLyricsToClipboard(
-                                        LyricsClipboardText.syncedLine(
-                                            syncedLine,
-                                            includeBackground = showLyricsBackgroundVocals
-                                        ),
-                                        lineCopiedMessage
-                                    )
+                                    shareLine(LyricsClipboardText.syncedLine(
+                                        syncedLine, includeBackground = showLyricsBackgroundVocals
+                                    ))
                                 },
                                 lineLongClickLabel = copyLineActionLabel,
                                 highlightZoneFraction = highlightZoneFraction,
@@ -951,10 +957,7 @@ fun LyricsSheet(
                                         showRomanization = showLyricsRomanization,
                                         modifier = Modifier.fillMaxWidth(),
                                         onLongClick = {
-                                            copyLyricsToClipboard(
-                                                LyricsClipboardText.plainLine(line),
-                                                lineCopiedMessage
-                                            )
+                                            shareLine(LyricsClipboardText.plainLine(line))
                                         },
                                         onLongClickLabel = copyLineActionLabel
                                     )
@@ -1322,6 +1325,7 @@ fun SyncedLyricsList(
     highlightZoneFraction: Float,
     highlightOffsetDp: Dp,
     autoscrollAnimationSpec: AnimationSpec<Float>,
+    useLineDurationForScroll: Boolean = true,
     useAnimatedLyrics: Boolean = false,
     animatedLyricsBlurEnabled: Boolean = true,
     animatedLyricsBlurStrength: Float = 2.5f,
@@ -1425,7 +1429,7 @@ fun SyncedLyricsList(
                 0
             }
 
-            if (isPreviewSeeking) {
+            if (isPreviewSeeking || lineJumpDistance > 2) {
                 if (lineJumpDistance > 2) {
                     listState.scrollToItem(currentLineIndex)
                     snapToSnapIndex(
@@ -1445,7 +1449,7 @@ fun SyncedLyricsList(
                 return@LaunchedEffect
             }
 
-            val dynamicAnimationSpec = if (useAnimatedLyrics) {
+            val dynamicAnimationSpec = if (useAnimatedLyrics && useLineDurationForScroll) {
                 val currentLineTime = lines.getOrNull(currentLineIndex)?.time ?: 0
                 val nextLineTime = lines.getOrNull(currentLineIndex + 1)?.time ?: (currentLineTime + 1000)
                 val timeDiff = (nextLineTime - currentLineTime).coerceIn(250, 2000)

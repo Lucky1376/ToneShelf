@@ -99,6 +99,31 @@ class ListeningStatsTrackerTest {
         assertThat(expectedDurationMs).isGreaterThan(TimeUnit.SECONDS.toMillis(5))
     }
 
+    @Test
+    fun `a manual skip preserves the actual span once and excludes service tracks`() {
+        val tracker = ListeningStatsTracker(
+            dailyMixManager = dailyMixManager,
+            playbackStatsRepository = playbackStatsRepository,
+            scrobbleManager = scrobbleManager
+        )
+        var elapsed = 1_000L
+        every { SystemClock.elapsedRealtime() } answers { elapsed }
+        fun skip(id: String, excluded: Boolean = false) {
+            tracker.onTrackChanged(id, 0L, 180_000L, true)
+            if (excluded) tracker.excludeCurrentFromHistory()
+            elapsed += 6_000L
+            tracker.onManualSkip(id)
+            tracker.finalizeCurrentSession()
+        }
+        skip("vk:4:8")
+        skip("900", excluded = true)
+        skip("15")
+        coVerify(timeout = 2_000) { playbackStatsRepository.recordSkip("15", any()) }
+        coVerify(timeout = 2_000) { playbackStatsRepository.recordPlayback("15", 6_000L, any()) }
+        coVerify(exactly = 1) { playbackStatsRepository.recordSkip(any(), any()) }
+        coVerify(exactly = 1) { dailyMixManager.recordPlay(any(), any(), any()) }
+    }
+
     private fun song(songId: String, durationMs: Long = 5 * 60 * 1000L): Song = Song(
         id = songId,
         title = "Song $songId",

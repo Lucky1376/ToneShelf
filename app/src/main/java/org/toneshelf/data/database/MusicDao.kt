@@ -513,6 +513,13 @@ interface MusicDao {
     )
     suspend fun getSongByIdOnce(songId: Long): SongEntity?
 
+    @Query("""SELECT id FROM songs WHERE source_type = 0 AND
+        (file_path LIKE '%/Music/ToneShelf/VK/%' OR file_path LIKE '%/Music/ToneShelf/JioSaavn/%')""")
+    suspend fun serviceAudioIds(): List<Long>
+
+    @Query("SELECT id FROM songs WHERE source_type = 0 AND file_path IN (:paths)")
+    suspend fun songIdsAtPaths(paths: List<String>): List<Long>
+
     @Query(
         "SELECT " + SONG_DETAIL_PROJECTION + """
         FROM songs

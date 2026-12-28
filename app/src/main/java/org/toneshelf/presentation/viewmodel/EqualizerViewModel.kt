@@ -73,6 +73,12 @@ class EqualizerViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(EqualizerUiState())
     val uiState: StateFlow<EqualizerUiState> = _uiState.asStateFlow()
+    val soundOutput = equalizerManager.output.asStateFlow()
+    val outputPresets = equalizerPreferencesRepository.outputPresets
+
+    fun setOutputPreset(output: org.toneshelf.data.equalizer.SoundOutput, name: String?) {
+        viewModelScope.launch { equalizerPreferencesRepository.setOutputPreset(output, name) }
+    }
 
     private var persistBandLevelsJob: Job? = null
     private var persistBassBoostJob: Job? = null

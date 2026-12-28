@@ -200,7 +200,7 @@ fun PlaylistDetailScreen(
     val fallbackPlaylistName = stringResource(R.string.shortcut_playlist_short)
     val sortSongsLabel = stringResource(R.string.presentation_batch_b_sort_songs)
     val moreOptionsLabel = stringResource(R.string.presentation_batch_b_more_options)
-    val playItLabel = stringResource(R.string.presentation_batch_b_play_it)
+    val playItLabel = stringResource(R.string.studio_play)
     val shuffleLabel = stringResource(R.string.shortcut_shuffle_short)
     val addSongsCd = stringResource(R.string.presentation_batch_b_add_songs)
     val addLabel = stringResource(R.string.presentation_batch_b_add)
@@ -226,6 +226,10 @@ fun PlaylistDetailScreen(
     val currentPlaylist = uiState.currentPlaylistDetails
     val isFolderPlaylist = currentPlaylist?.id?.startsWith(FOLDER_PLAYLIST_PREFIX) == true
     val isSmartPlaylist = currentPlaylist?.isSmartPlaylist == true
+    val libraryRule = remember(currentPlaylist?.source) {
+        currentPlaylist?.let { org.toneshelf.data.playlist.LibraryRule.decode(it.source) }
+    }
+    var showConditions by remember(currentPlaylist?.id) { mutableStateOf(false) }
     val isEditablePlaylist = !isFolderPlaylist && !isSmartPlaylist
     val songsInPlaylist = uiState.currentPlaylistSongs
     val cloudSongsInPlaylist = remember(songsInPlaylist) {
@@ -1003,7 +1007,7 @@ fun PlaylistDetailScreen(
                     }
                 }
                 // One segmented group: 4dp apart, only the group's outer corners round.
-                val optionCount = if (cloudSongsInPlaylist.isNotEmpty()) 5 else 4
+                val optionCount = (if (cloudSongsInPlaylist.isNotEmpty()) 5 else 4) + (if (libraryRule != null) 1 else 0)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1057,6 +1061,17 @@ fun PlaylistDetailScreen(
                             },
                         )
                     }
+                    if (libraryRule != null) {
+                        PlaylistActionItem(
+                            icon = painterResource(R.drawable.rounded_settings_24),
+                            label = stringResource(R.string.studio_rules_title),
+                            shape = getSegmentedItemShape(optionCount - 2, optionCount),
+                            onClick = {
+                                showPlaylistOptionsSheet = false
+                                showConditions = true
+                            }
+                        )
+                    }
                     PlaylistActionItem(
                         icon = painterResource(R.drawable.rounded_attach_file_24),
                         label = exportPlaylistLabel,
@@ -1074,6 +1089,11 @@ fun PlaylistDetailScreen(
         }
     }
     
+    if (showConditions && currentPlaylist != null && libraryRule != null) {
+        org.toneshelf.presentation.studio.EditLibraryRule(currentPlaylist, libraryRule, playerViewModel, playlistViewModel) {
+            showConditions = false
+        }
+    }
     if (showEditPlaylistDialog && currentPlaylist != null) {
         val initialShapeType = try {
             currentPlaylist.coverShapeType?.let { PlaylistShapeType.valueOf(it) } ?: PlaylistShapeType.Circle

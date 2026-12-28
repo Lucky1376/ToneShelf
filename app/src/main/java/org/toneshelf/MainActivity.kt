@@ -1337,7 +1337,9 @@ class MainActivity : ComponentActivity() {
     // configChanges keeps this activity alive across fold/unfold, so re-check the phone lock here.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        PhoneOrientationPolicy.apply(this)
+        if (requestedOrientation != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER) {
+            PhoneOrientationPolicy.apply(this)
+        }
     }
 
 

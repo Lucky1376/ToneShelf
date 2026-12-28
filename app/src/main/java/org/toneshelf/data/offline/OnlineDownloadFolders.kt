@@ -18,6 +18,7 @@ import java.io.IOException
 import java.io.OutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.toneshelf.data.stats.noteServiceDownload
 
 enum class OnlineDownloadSource(val label: String) {
     JIOSAAVN("JioSaavn"),
@@ -101,6 +102,7 @@ class OnlineDownloadFolders @Inject constructor(
             }
             output.buffered().use { write(it) }
             complete = true
+            if (source != OnlineDownloadSource.SOULSEEK) context.noteServiceDownload(document)
             document
         } finally {
             if (!complete) runCatching { DocumentsContract.deleteDocument(resolver, document) }

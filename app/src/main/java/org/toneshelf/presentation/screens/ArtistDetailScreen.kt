@@ -502,6 +502,7 @@ fun ArtistDetailScreen(
                         }
                         if (songs.isNotEmpty()) {
                             item(key = "artist_songs_summary", contentType = "detail_songs_summary") {
+                                org.toneshelf.presentation.studio.ListeningMemory(songs)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

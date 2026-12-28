@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -532,23 +533,23 @@ fun AudioBookmarkFolderScreen(
                             key = { it.id },
                             contentType = { "bookmark_moment" }
                         ) { bookmark ->
+                            fun play(endMs: Long?) {
+                                if (isSelecting) {
+                                    selectedIds = selection.toggled(bookmark.id)
+                                } else if (song.id.isNotBlank() && song.id != "-1" &&
+                                    backupSongIdOfRestoredBookmark(song.id) == null
+                                ) {
+                                    playerViewModel.playSongAtPosition(song, bookmark.timestampMs, endMs)
+                                } else {
+                                    Toast.makeText(context, R.string.audio_bookmarks_audio_missing, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             BookmarkMomentCard(
                                 bookmark = bookmark,
                                 selectionMode = isSelecting,
                                 selected = bookmark.id in selection,
-                                onPlay = {
-                                    if (isSelecting) {
-                                        selectedIds = selection.toggled(bookmark.id)
-                                    } else if (
-                                        song.id.isNotBlank() && song.id != "-1" &&
-                                        // A restored bookmark whose song wasn't found names none.
-                                        backupSongIdOfRestoredBookmark(song.id) == null
-                                    ) {
-                                        playerViewModel.playSongAtPosition(song, bookmark.timestampMs)
-                                    } else {
-                                        Toast.makeText(context, R.string.audio_bookmarks_audio_missing, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
+                                onPlay = { play(null) },
+                                onLoop = { play(bookmark.endMs) },
                                 onLongClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     selectedIds = selection.toggled(bookmark.id)
@@ -616,7 +617,7 @@ fun AudioBookmarkFolderScreen(
                         renamingBookmark = bookmark
                     },
                     onCopyCue = {
-                        val cueText = "${bookmark.title} - ${formatBookmarkTime(bookmark.timestampMs)}"
+                        val cueText = "${bookmark.title} - ${bookmark.cueLabel()}"
                         coroutineScope.launch {
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(context.getString(R.string.audio_bookmarks_cue), cueText)))
                         }
@@ -1847,14 +1848,14 @@ private fun BookmarkFolderCueChips(
 private fun BookmarkMomentCard(
     bookmark: AudioBookmarkEntity,
     onPlay: () -> Unit,
+    onLoop: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onLongClick: () -> Unit = {}
 ) {
-    val formattedTime = remember(bookmark.timestampMs) { formatBookmarkTime(bookmark.timestampMs) }
-    val cueLabel = remember(formattedTime) { formattedTime }
+    val cueLabel = remember(bookmark.timestampMs, bookmark.endMs) { bookmark.cueLabel() }
     val cardShape = RoundedCornerShape(26.dp)
 
     Surface(
@@ -1947,6 +1948,11 @@ private fun BookmarkMomentCard(
                     }
                 }
             } else {
+                if (bookmark.endMs != null) {
+                    IconButton(onClick = onLoop) {
+                        Icon(Icons.Rounded.RepeatOne, stringResource(R.string.studio_loop))
+                    }
+                }
                 Surface(
                     modifier = Modifier
                         .width(30.dp)
@@ -1979,7 +1985,7 @@ private fun BookmarkMomentActionsBottomSheet(
     onDelete: () -> Unit
 ) {
     val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
-    val formattedTime = remember(bookmark.timestampMs) { formatBookmarkTime(bookmark.timestampMs) }
+    val formattedTime = remember(bookmark.timestampMs, bookmark.endMs) { bookmark.cueLabel() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2037,7 +2043,7 @@ private fun BookmarkMomentActionsBottomSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Cue $formattedTime",
+                            text = formattedTime,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -2120,7 +2126,7 @@ private fun BookmarkMomentPrimaryActions(
                 .weight(renameWeight)
                 .fillMaxHeight(),
             icon = Icons.Rounded.Edit,
-            label = stringResource(R.string.action_rename),
+            label = stringResource(R.string.studio_name),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             interactionSource = renameInteractionSource,
@@ -2141,7 +2147,7 @@ private fun BookmarkMomentPrimaryActions(
                 .weight(copyWeight)
                 .fillMaxHeight(),
             icon = Icons.Rounded.ContentCopy,
-            label = stringResource(R.string.audio_bookmarks_copy_cue),
+            label = stringResource(R.string.action_copy),
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             interactionSource = copyInteractionSource,
@@ -2255,13 +2261,14 @@ private fun BookmarkMomentExpressiveActionButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = null,
                 modifier = Modifier.size(30.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 fontFamily = RoundedSans,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -2426,6 +2433,12 @@ private fun AudioBookmarkEntity.toFallbackSong(): Song =
         artist = artistName,
         albumArtUriString = albumArtUri
     )
+
+internal fun AudioBookmarkEntity.cueLabel(): String {
+    val end = endMs ?: return formatBookmarkTime(timestampMs)
+    fun boundary(ms: Long) = formatBookmarkTime(ms) + "." + (ms / 100 % 10)
+    return boundary(timestampMs) + " – " + boundary(end)
+}
 
 private fun formatBookmarkTime(timestampMs: Long): String {
     val totalSeconds = timestampMs / 1000

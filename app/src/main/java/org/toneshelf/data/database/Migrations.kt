@@ -154,6 +154,12 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing("audio_bookmarks", "end_ms", "end_ms INTEGER")
+    }
+}
+
 /**
  * v5 -> v6: playlist positions are unique, while song ids may repeat.
  *

@@ -29,6 +29,8 @@ class EqualizerAudioSink(
 ) : ForwardingAudioSink(sink) {
 
     private val dsp = EqualizerDsp()
+    private val pulse = PlaybackPulse()
+    private var rate = 0
     private var encoding = C.ENCODING_INVALID // ENCODING_INVALID: pass input through
     private var channelCount = 0
     private var samples = DoubleArray(0)
@@ -44,12 +46,14 @@ class EqualizerAudioSink(
             inputFormat.channelCount > 0
         encoding = if (isPcm) inputFormat.pcmEncoding else C.ENCODING_INVALID
         channelCount = inputFormat.channelCount
+        rate = inputFormat.sampleRate
+        pulse.reset()
         if (isPcm) dsp.configure(inputFormat.sampleRate, channelCount)
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val forwarded = if (buffer === pendingInput) pendingForwarded!! else prepare(buffer)
+        val forwarded = if (buffer === pendingInput) pendingForwarded!! else prepare(buffer, presentationTimeUs)
         pendingInput = buffer
         pendingForwarded = forwarded
         if (!super.handleBuffer(forwarded, presentationTimeUs, encodedAccessUnitCount)) return false
@@ -57,6 +61,12 @@ class EqualizerAudioSink(
         pendingForwarded = null
         if (forwarded !== buffer) buffer.position(buffer.limit())
         return true
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val position = super.getCurrentPositionUs(sourceEnded)
+        if (PlaybackPulse.observers.get() > 0) pulse.present(position)
+        return position
     }
 
     override fun flush() {
@@ -73,10 +83,15 @@ class EqualizerAudioSink(
         pendingInput = null
         pendingForwarded = null
         dsp.reset()
+        pulse.reset()
     }
 
-    private fun prepare(input: ByteBuffer): ByteBuffer {
+    private fun prepare(input: ByteBuffer, presentationTimeUs: Long): ByteBuffer {
         if (encoding == C.ENCODING_INVALID) return input
+        if (PlaybackPulse.observers.get() > 0) {
+            pulse.sample(input, presentationTimeUs, rate, channelCount, bytesPerSample(encoding),
+                encoding == C.ENCODING_PCM_FLOAT || encoding == C.ENCODING_PCM_DOUBLE, isBigEndian(encoding))
+        }
         dsp.update(settings.value)
         if (dsp.isBypassed) return input
 

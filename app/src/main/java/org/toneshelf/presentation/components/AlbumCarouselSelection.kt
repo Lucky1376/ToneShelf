@@ -27,6 +27,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.first
 
 import org.toneshelf.data.preferences.AlbumArtQuality
+import org.toneshelf.presentation.studio.*
 import kotlin.math.abs
 
 private const val SETTLED_PAGE_OFFSET_EPSILON = 0.001f
@@ -159,10 +160,21 @@ fun AlbumCarouselSection(
             }
     }
 
-    val corner = 24.dp
+    val look = LocalLook.current
+    val motion = LocalMotion.current
+    val corner = if (look.shape == 0) look.corner.dp else 0.dp
+    val tint = look.accents(LocalMaterialTheme.current).first
 
     BoxWithConstraints(modifier = modifier) {
         val availableWidth = this.maxWidth
+        if (currentSong != null && look.effect != 0 && !pagerState.isScrollInProgress &&
+            pagerState.currentPage == currentSongIndex) {
+            val align = if (carouselStyle == CarouselStyle.ONE_PEEK && pagerState.pageCount > 1)
+                Alignment.CenterStart else Alignment.Center
+            androidx.compose.material3.MaterialTheme(colorScheme = LocalMaterialTheme.current) {
+                CoverAtmosphere(currentSong, look, motion, false, Modifier.align(align).fillMaxHeight().aspectRatio(1f))
+            }
+        }
 
         ParallaxAlbumPager(
             state = pagerState,
@@ -185,7 +197,11 @@ fun AlbumCarouselSection(
                     Box(
                         Modifier
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(corner))
+                            .then(
+                                if (index == currentSongIndex && !pagerState.isScrollInProgress)
+                                    Modifier.livingCover(look, motion, false, tint)
+                                else Modifier.clip(look.coverShape())
+                            )
                             .clickable(
                                 enabled = isFocusedItem && song.albumId != -1L,
                                 interactionSource = remember { MutableInteractionSource() },

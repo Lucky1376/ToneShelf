@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import org.toneshelf.data.DailyMixManager
 import org.toneshelf.data.model.Playlist
 import org.toneshelf.data.model.SmartPlaylistRule
+import org.toneshelf.data.playlist.LibraryRule
 import org.toneshelf.data.model.Song
 import org.toneshelf.data.model.SortOption
 import org.toneshelf.data.model.fromPlaylistSource
@@ -336,11 +337,16 @@ class PlaylistViewModel @Inject constructor(
     }
 
     private suspend fun refreshSmartPlaylistIfNeeded(playlist: Playlist): Playlist {
-        val smartRule = SmartPlaylistRule.fromPlaylistSource(playlist.source) ?: return playlist
-        val refreshedSongIds = buildSmartPlaylistSongIds(
-            rule = smartRule,
-            limit = SMART_PLAYLIST_MAX_ITEMS
-        )
+        val filter = LibraryRule.decode(playlist.source)
+        val refreshedSongIds = if (filter != null) {
+            withContext(Dispatchers.IO) {
+                filter.select(musicRepository.getAllSongsOnce(), musicRepository.getFavoriteSongIdsOnce(),
+                    dailyMixManager.getAllEngagementStats()).map { it.id }
+            }
+        } else {
+            val smartRule = SmartPlaylistRule.fromPlaylistSource(playlist.source) ?: return playlist
+            buildSmartPlaylistSongIds(smartRule, SMART_PLAYLIST_MAX_ITEMS)
+        }
 
         if (refreshedSongIds == playlist.songIds) return playlist
 
@@ -551,6 +557,28 @@ class PlaylistViewModel @Inject constructor(
             }
 
             playlistPreferencesRepository.updatePlaylist(updatedPlaylist)
+        }
+    }
+
+    internal fun updateLibraryRule(
+        id: String, name: String, ids: List<String>, rule: LibraryRule, onSaved: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val current = playlistPreferencesRepository.getPlaylistsOnce().firstOrNull { it.id == id }
+                if (current == null || LibraryRule.decode(current.source) == null || name.isBlank()) {
+                    onSaved(false)
+                    return@launch
+                }
+                playlistPreferencesRepository.updatePlaylist(current.copy(name = name, songIds = ids, source = rule.encode()))
+                if (_uiState.value.currentPlaylistDetails?.id == id) loadPlaylistDetails(id)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                onSaved(false)
+                return@launch
+            }
+            onSaved(true)
         }
     }
 

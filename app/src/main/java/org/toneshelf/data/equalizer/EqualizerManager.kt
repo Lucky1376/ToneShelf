@@ -10,19 +10,37 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.toneshelf.di.AppScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+
+enum class SoundOutput { Speaker, Bluetooth, Wired }
 
 /**
- * Live effect settings for the software DSP. Every player's [EqualizerAudioSink] reads [settings]
+ * Live effect settings for the software DSP. Every player's [EqualizerAudioSink] reads [playbackSettings]
  * on its playback thread, so changes apply to both crossfade players in any output mode, with no
  * audio session or device effect support involved.
  */
 @Singleton
 class EqualizerManager @Inject constructor(
-    private val preferences: EqualizerPreferencesRepository
+    private val preferences: EqualizerPreferencesRepository,
+    @param:AppScope appScope: CoroutineScope
 ) {
 
     private val _settings = MutableStateFlow(AudioEffectsSettings())
     val settings: StateFlow<AudioEffectsSettings> = _settings.asStateFlow()
+    val output = MutableStateFlow(SoundOutput.Speaker)
+    val playbackSettings = combine(
+        settings, output, preferences.outputPresets.distinctUntilChanged(), preferences.customPresetsFlow.distinctUntilChanged()
+    ) { base, route, choices, custom ->
+        val name = choices[route]
+        val preset = if (name == null) null else custom.find { it.name == name }
+            ?: EqualizerPreset.ALL_PRESETS.find { it.name == name }
+        if (preset == null) base else base.copy(bandLevelsDb = preset.bandLevels.toBands())
+    }.stateIn(appScope, SharingStarted.Eagerly, settings.value)
 
     private val restoreLock = Mutex()
     private var restored = false

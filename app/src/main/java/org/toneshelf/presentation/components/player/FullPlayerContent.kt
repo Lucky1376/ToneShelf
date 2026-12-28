@@ -125,6 +125,8 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.RepeatOne
+import org.toneshelf.data.service.player.MomentLoop
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -142,6 +144,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import org.toneshelf.R
+import org.toneshelf.presentation.studio.*
+import androidx.compose.material.icons.rounded.GraphicEq
 import org.toneshelf.data.model.Artist
 import org.toneshelf.data.model.Song
 import org.toneshelf.data.preferences.AlbumArtQuality
@@ -275,6 +279,7 @@ fun FullPlayerContent(
     var showLyricsSheet by rememberSaveable { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showSaveBookmarkDialog by rememberSaveable { mutableStateOf(false) }
+    val activeLoop by MomentLoop.active.collectAsStateWithLifecycle()
     var showAudioOutputSheet by rememberSaveable { mutableStateOf(false) }
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     val jioTrack = currentSong?.takeIf { it.id.startsWith("jiosaavn:") }
@@ -379,15 +384,17 @@ fun FullPlayerContent(
     }
     val totalDurationValue = totalDurationProvider()
 
-    val playerOnBaseColor = LocalMaterialTheme.current.onPrimaryContainer
-    val playerAccentColor = LocalMaterialTheme.current.primary
-    val playerOnAccentColor = LocalMaterialTheme.current.onPrimary
-    val transportPlayPauseColors = expressivePlayPauseButtonColors(LocalMaterialTheme.current)
-    val transportSkipColors = expressiveSkipButtonColors(LocalMaterialTheme.current)
-    val transportSkipButtonColors = TransportButtonColors(
-        container = playerAccentColor,
-        content = playerOnAccentColor
-    )
+    val studio = rememberPlayerStudio()
+    val look = studio.look
+    val scheme = LocalMaterialTheme.current
+    val playerOnBaseColor = scheme.onPrimaryContainer
+    val playerAccentColor = scheme.primary
+    val playerOnAccentColor = scheme.onPrimary
+    val palette = look.accents(scheme)
+    val transportPlayPauseColors = if (look.palette == 0) expressivePlayPauseButtonColors(scheme)
+        else TransportButtonColors(palette.second, Color(0xFF1B1820))
+    val transportSkipButtonColors = if (look.palette == 0) TransportButtonColors(playerAccentColor, playerOnAccentColor)
+        else TransportButtonColors(palette.first, Color(0xFF1B1820))
     val progressActiveColor = playerOnBaseColor
 
     val placeholderColor = playerOnBaseColor.copy(alpha = 0.1f)
@@ -644,7 +651,7 @@ fun FullPlayerContent(
             currentSheetState = currentSheetState,
             progressActiveColor = progressActiveColor,
             playerOnBaseColor = playerOnBaseColor,
-            allowRealtimeUpdates = allowRealtimeUpdates,
+            allowRealtimeUpdates = allowRealtimeUpdates && studio.page == null && !showLyricsSheet,
             isSheetDragGestureActive = isSheetDragGestureActive,
             loadingTweaks = loadingTweaks
         )
@@ -727,6 +734,11 @@ fun FullPlayerContent(
         )
     }
 
+    val studioVisible = currentSheetState == PlayerSheetState.EXPANDED && !showLyricsSheet &&
+        !showSaveBookmarkDialog && !showAudioOutputSheet && !showArtistPicker && !isSheetDragGestureActive
+    val motion = rememberMotion(song.id, studioVisible && studio.page == null && look.effect != 0 &&
+        look.amount > 0f && allowRealtimeUpdates && isPlayingProvider())
+    CompositionLocalProvider(LocalLook provides look, LocalMotion provides motion) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -812,8 +824,9 @@ fun FullPlayerContent(
                                 AnimatedVisibility(visible = (!isExternalOutputActive)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            modifier = Modifier.padding(start = 18.dp),
-                                            text = stringResource(R.string.setcat_now_playing),
+                                            modifier = Modifier.padding(start = 4.dp),
+                                            text = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 420 && !showLyricsCapsule)
+                                                stringResource(R.string.studio_player) else stringResource(R.string.setcat_now_playing),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.labelLargeEmphasized,
@@ -862,6 +875,10 @@ fun FullPlayerContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(Modifier.size(42.dp).clip(CircleShape).background(playerOnAccentColor.copy(alpha = .7f))
+                                    .clickable { studio.page = StudioPage.Home }, contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.GraphicEq, stringResource(R.string.studio_studio), tint = playerAccentColor)
+                                }
                                 if (!showLyricsCapsule) {
                                     val bluetoothOutputName = bluetoothName?.takeIf { isBluetoothEnabled }
                                     Box(
@@ -889,12 +906,15 @@ fun FullPlayerContent(
                                         .size(42.dp)
                                         .clip(CircleShape)
                                         .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                        .clickable { showSaveBookmarkDialog = true },
+                                        .clickable {
+                                            if (activeLoop != null) MomentLoop.active.value = null
+                                            else showSaveBookmarkDialog = true
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Bookmark,
-                                        contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
+                                        imageVector = if (activeLoop == null) Icons.Rounded.Bookmark else Icons.Rounded.RepeatOne,
+                                        contentDescription = stringResource(if (activeLoop == null) R.string.audio_bookmarks_cd_add else R.string.studio_loop_stop),
                                         tint = playerAccentColor
                                     )
                                 }
@@ -1069,6 +1089,11 @@ fun FullPlayerContent(
                 )
             }
         }
+    }
+    }
+    if (studio.page != null && currentSong != null) {
+        StudioSheets(studio, currentSong, isPlayingProvider(), lyricsProvider(), lyricsSyncOffset, playerViewModel,
+            onPlayPause, onPrevious, onNext)
     }
     AnimatedVisibility(
         visible = showLyricsSheet,
@@ -1455,10 +1480,9 @@ private fun FullPlayerProgressSection(
     }
 
     PlayerProgressBarSection(
-        songId = song.id,
+        song = song,
         currentPositionProvider = currentPositionProvider,
         totalDurationValue = totalDurationValue,
-        songDurationHintMs = song.duration,
         audioMimeType = audioMimeType,
         audioBitrate = audioBitrate,
         audioSampleRate = audioSampleRate,
@@ -1993,10 +2017,9 @@ private fun formatAudioMetaLabel(mimeType: String?, bitrate: Int?, sampleRate: I
 
 @Composable
 private fun PlayerProgressBarSection(
-    songId: String,
+    song: Song,
     currentPositionProvider: () -> Long,
     totalDurationValue: Long,
-    songDurationHintMs: Long,
     audioMimeType: String?,
     audioBitrate: Int?,
     audioSampleRate: Int?,
@@ -2024,10 +2047,13 @@ private fun PlayerProgressBarSection(
         }
     }
     val shouldRunRealtimeUpdates = allowRealtimeUpdates && isVisible
-    val shouldSampleProgress = isVisible
+    val shouldSampleProgress = shouldRunRealtimeUpdates
+    val seekStyle = LocalLook.current.wave
+    val peaks = if (seekStyle == 2) rememberPeaks(song, load = shouldRunRealtimeUpdates) else null
 
     val reportedDuration = totalDurationValue.coerceAtLeast(0L)
-    val hintDuration = songDurationHintMs.coerceAtLeast(0L)
+    val songId = song.id
+    val hintDuration = song.duration.coerceAtLeast(0L)
     val displayDurationValue = when {
         reportedDuration <= 0L && hintDuration <= 0L -> 0L
         reportedDuration <= 0L -> hintDuration
@@ -2154,6 +2180,15 @@ private fun PlayerProgressBarSection(
                         detectVerticalDragGestures(onVerticalDrag = { _, _ -> })
                     }
             ) {
+                if (peaks != null) WaveformSeek(song, peaks, animatedProgressState,
+                    progressSectionHorizontalInset, activeTrackColor,
+                    change = { sliderDragValue = it },
+                    commit = { finalValue ->
+                        targetSeekFraction = finalValue
+                        lastSeekFinishedTime = System.currentTimeMillis()
+                        onSeek((finalValue * durationForCalc).roundToLong())
+                        sliderDragValue = null
+                    }) else {
                 EfficientSlider(
                     valueState = animatedProgressState,
                     onValueChange = { sliderDragValue = it },
@@ -2168,10 +2203,11 @@ private fun PlayerProgressBarSection(
                     activeTrackColor = activeTrackColor,
                     inactiveTrackColor = inactiveTrackColor,
                     interactionSource = interactionSource,
-                    isPlaying = shouldAnimateWavyProgress,
+                    isPlaying = shouldAnimateWavyProgress && seekStyle == 1,
                     isVisible = isVisible,
                     trackEdgePadding = progressSectionHorizontalInset
                 )
+                }
             }
 
             EfficientTimeLabels(

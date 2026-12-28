@@ -32,15 +32,24 @@ class AudioBookmarksViewModel @Inject constructor(
     fun observeSongs(songIds: List<String>): Flow<List<Song>> =
         musicRepository.getSongsByIds(songIds)
 
-    fun addBookmark(song: Song, title: String, timestampMs: Long) {
+    fun addBookmark(song: Song, title: String, timestampMs: Long, endMs: Long? = null, editId: Long? = null) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (timestampMs < 0 || (endMs != null && endMs <= timestampMs)) return@launch
+            if (editId != null) {
+                val old = bookmarkRepository.getBookmarkById(editId) ?: return@launch
+                if (old.songId == song.id) bookmarkRepository.insertBookmark(
+                    old.copy(title = title, timestampMs = timestampMs, endMs = endMs)
+                )
+                return@launch
+            }
             val bookmark = AudioBookmarkEntity(
                 songId = song.id,
                 songTitle = song.title,
                 artistName = song.displayArtist,
                 albumArtUri = song.albumArtUriString,
                 title = title,
-                timestampMs = timestampMs
+                timestampMs = timestampMs,
+                endMs = endMs
             )
             bookmarkRepository.insertBookmark(bookmark)
         }

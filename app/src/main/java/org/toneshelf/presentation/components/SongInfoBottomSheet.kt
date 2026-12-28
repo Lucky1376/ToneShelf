@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
@@ -137,6 +138,11 @@ fun SongInfoBottomSheet(
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
+    var showPoster by remember(song.id) { mutableStateOf(false) }
+    if (showPoster) {
+        val lyrics = remember(song.lyrics) { song.lyrics?.let { org.toneshelf.utils.LyricsUtils.parseLyrics(it) } }
+        org.toneshelf.presentation.studio.TrackPoster(song, lyrics, { showPoster = false })
+    }
     var showArtistPicker by remember { mutableStateOf(false) }
     var showTonePickerDialog by remember { mutableStateOf(false) }
     var toneConfirmationTarget by remember { mutableStateOf<ToneTarget?>(null) }
@@ -524,6 +530,12 @@ fun SongInfoBottomSheet(
                                                     )
                                                 }
                                             }
+                                        }
+                                        item {
+                                            org.toneshelf.presentation.studio.StudioOption(
+                                                androidx.compose.material.icons.Icons.Rounded.Style,
+                                                stringResource(R.string.studio_share_card)
+                                            ) { showPoster = true }
                                         }
                                         item {
                                             Row(

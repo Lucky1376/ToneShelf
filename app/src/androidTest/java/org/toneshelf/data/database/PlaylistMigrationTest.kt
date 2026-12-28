@@ -49,6 +49,24 @@ class PlaylistMigrationTest {
         }
     }
 
+    @Test
+    fun sixToSevenPreservesExistingBookmarksAndAddsOptionalEnd() {
+        migrationHelper.createDatabase(DATABASE_NAME, 6).use { db ->
+            db.execSQL("""INSERT INTO audio_bookmarks
+                (id, song_id, song_title, artist_name, title, timestamp_ms, created_time)
+                VALUES (5, '7', 'Sample', 'Artist', 'Intro', 3200, 100000)""")
+        }
+        migrationHelper.runMigrationsAndValidate(DATABASE_NAME, 7, true, MIGRATION_6_7).use { db ->
+            db.query("SELECT title, timestamp_ms, end_ms FROM audio_bookmarks WHERE id=5").use { row ->
+                assertThat(row.moveToFirst()).isTrue()
+                assertThat(row.getString(0)).isEqualTo("Intro")
+                assertThat(row.getLong(1)).isEqualTo(3200L)
+                assertThat(row.isNull(2)).isTrue()
+            }
+            db.execSQL("UPDATE audio_bookmarks SET end_ms=4300 WHERE id=5")
+        }
+    }
+
     private fun SupportSQLiteDatabase.playlistSongIds(playlistId: String): List<String> {
         return query(
             "SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY sort_order",

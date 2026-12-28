@@ -77,6 +77,7 @@ import org.toneshelf.data.repository.MusicRepository
 import org.toneshelf.data.service.MusicNotificationProvider
 import org.toneshelf.data.service.MusicService
 import org.toneshelf.data.service.player.DualPlayerEngine
+import org.toneshelf.data.service.player.MomentLoop
 import org.toneshelf.data.worker.SyncManager
 import org.toneshelf.di.DispatcherProvider
 import org.toneshelf.utils.AppShortcutManager
@@ -664,6 +665,7 @@ class PlayerViewModel @Inject constructor(
     private var fullQueuePlaybackJob: Job? = null
     private var fullQueuePlaybackToken: Long = 0L
     private var directPlaybackJob: Job? = null
+    private var bookmarkPlaybackJob: Job? = null
     private var directPlaybackToken: Long = 0L
     private var pendingQueueSegmentsJob: Job? = null
 
@@ -2125,8 +2127,10 @@ class PlayerViewModel @Inject constructor(
         showAndPlaySong(song, listOf(song), context.getString(R.string.tab_library))
     }
 
-    fun playSongAtPosition(song: Song, startPositionMs: Long) {
-        viewModelScope.launch {
+    fun playSongAtPosition(song: Song, startPositionMs: Long, loopEndMs: Long? = null) {
+        bookmarkPlaybackJob?.cancel()
+        bookmarkPlaybackJob = viewModelScope.launch {
+            MomentLoop.active.value = null
             val controller = mediaController ?: return@launch
             val bookmarkStartPositionMs = startPositionMs.coerceAtLeast(0L)
             if (controller.currentMediaItem?.mediaId == song.id) {
@@ -2140,6 +2144,19 @@ class PlayerViewModel @Inject constructor(
             }
             _isSheetVisible.value = true
             _sheetState.value = PlayerSheetState.EXPANDED
+            if (loopEndMs != null && loopEndMs > bookmarkStartPositionMs) {
+                // MediaController updates its timeline before the service finishes the transition.
+                withTimeoutOrNull(5000L) {
+                    while (controller.currentMediaItem?.mediaId == song.id) {
+                        val current = dualPlayerEngine.masterPlayer
+                        if (current.currentMediaItem?.mediaId == song.id && current.isCurrentMediaItemSeekable) {
+                            MomentLoop.active.value = MomentLoop(song.id, bookmarkStartPositionMs, loopEndMs)
+                            break
+                        }
+                        delay(50L)
+                    }
+                }
+            }
         }
     }
 
@@ -3018,7 +3035,8 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null,
+                  chronological: Boolean = false) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -3038,7 +3056,7 @@ class PlayerViewModel @Inject constructor(
             // Every entry is queued from playlistId, so shuffle off can put each tag back in place.
             queueStateHolder.setOriginalQueueOrder(validSongs, List(validSongs.size) { playlistId })
 
-            val isPersistent = userPreferencesRepository.persistentShuffleEnabledFlow.first()
+            val isPersistent = !chronological && userPreferencesRepository.persistentShuffleEnabledFlow.first()
             throwIfDirectPlaybackRequestIsStale(requestToken)
             val isShuffleOn = playbackStateHolder.stablePlayerState.value.isShuffleEnabled
 

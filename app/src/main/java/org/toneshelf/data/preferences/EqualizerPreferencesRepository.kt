@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.toneshelf.data.equalizer.EqualizerDsp
 import org.toneshelf.data.equalizer.EqualizerPreset
+import org.toneshelf.data.equalizer.SoundOutput
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,6 +39,16 @@ class EqualizerPreferencesRepository @Inject constructor(
         val VIEW_MODE = stringPreferencesKey("equalizer_view_mode")
         val CUSTOM_PRESETS = stringPreferencesKey("custom_presets_json")
         val PINNED_PRESETS = stringPreferencesKey("pinned_presets_json")
+        val OUTPUT_PRESETS = SoundOutput.entries.associateWith { stringPreferencesKey("eq_output_$it") }
+    }
+
+    val outputPresets = dataStore.data.map { preferences ->
+        Keys.OUTPUT_PRESETS.mapValues { preferences[it.value] }
+    }
+
+    suspend fun setOutputPreset(output: SoundOutput, name: String?) {
+        val key = Keys.OUTPUT_PRESETS.getValue(output)
+        dataStore.edit { if (name == null) it.remove(key) else it[key] = name }
     }
 
     val equalizerViewModeFlow: Flow<UserPreferencesRepository.EqualizerViewMode> = dataStore.data.map { preferences ->

@@ -500,6 +500,7 @@ fun AlbumDetailScreen(
                         }
                         if (songs.isNotEmpty()) {
                             item(key = "album_songs_summary", contentType = "detail_songs_summary") {
+                                org.toneshelf.presentation.studio.ListeningMemory(songs)
                                 DetailSongsSummary(
                                     songCount = songs.size,
                                     durationMs = albumDurationMs,

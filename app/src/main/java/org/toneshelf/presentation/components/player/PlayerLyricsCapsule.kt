@@ -6,6 +6,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.toneshelf.presentation.components.rememberInterpolatedPlaybackPosition
 import org.toneshelf.presentation.components.timedLyricsWithInstrumentalRows
+import org.toneshelf.presentation.studio.LocalLook
+import org.toneshelf.presentation.studio.lineGlimmer
 import org.toneshelf.utils.BubblesLine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -102,7 +104,8 @@ internal fun PlayerLyricsCapsule(
     val line = lines.getOrNull(lineIndex)
     val fallback = lyrics?.plain?.firstOrNull(String::isNotBlank) ?: songTitle
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
+            .lineGlimmer(lineIndex, colors.primary, isPlaying && LocalLook.current.gleam && LocalLook.current.effect != 0),
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,

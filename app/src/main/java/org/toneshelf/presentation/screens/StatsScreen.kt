@@ -377,6 +377,9 @@ fun StatsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {
+                    item(key = "listening_journal") {
+                        org.toneshelf.presentation.studio.JournalEntry(playerViewModel, Modifier.padding(horizontal = ScreenGutter))
+                    }
                     if (hasRecapEntries) {
                         item(key = "recap_entry", contentType = "recap_entry") {
                             RecapStatsCard(
@@ -453,7 +456,7 @@ fun StatsScreen(
                         .padding(bottom = 8.dp)
                 ) {
                     CollapsibleCommonTopBar(
-                        title = stringResource(R.string.presentation_batch_g_stats_title),
+                        title = stringResource(R.string.studio_stats_title),
                         collapseFraction = collapseFraction,
                         headerHeight = currentTopBarHeightDp,
                         onBackClick = { navController.popBackStack() },
@@ -613,7 +616,7 @@ private fun StatsHeroSection(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HeroVitalCard(
-            label = stringResource(R.string.presentation_batch_g_stats_hero_listening),
+            label = stringResource(R.string.studio_duration),
             value = formatListeningDurationCompact(summary.totalDurationMs),
             footer = listeningFooter,
             icon = Icons.Rounded.Headphones,
@@ -625,7 +628,7 @@ private fun StatsHeroSection(
             modifier = Modifier.weight(1f)
         )
         HeroVitalCard(
-            label = stringResource(R.string.presentation_batch_g_stats_hero_plays),
+            label = stringResource(R.string.studio_play_count),
             value = playsValue,
             footer = pluralStringResource(R.plurals.stats_tracks_count, summary.uniqueSongs, summary.uniqueSongs),
             icon = Icons.Rounded.MusicNote,

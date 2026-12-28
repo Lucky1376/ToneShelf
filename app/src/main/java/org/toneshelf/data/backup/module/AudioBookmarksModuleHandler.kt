@@ -125,7 +125,8 @@ class AudioBookmarksModuleHandler @Inject constructor(
             songTitle = raw.songTitle ?: "",
             artistName = raw.artistName ?: "",
             title = raw.title ?: "",
-            timestampMs = raw.timestampMs.coerceAtLeast(0L)
+            timestampMs = raw.timestampMs.coerceAtLeast(0L),
+            endMs = raw.endMs?.takeIf { it > raw.timestampMs.coerceAtLeast(0L) }
         )
         val meta = exportedMeta
             ?: BackupSongMetadata(bookmark.songTitle, bookmark.artistName, album = "", duration = 0L)

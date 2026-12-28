@@ -6,6 +6,7 @@ import org.toneshelf.data.DailyMixManager
 import org.toneshelf.data.listenbrainz.ScrobbleManager
 import org.toneshelf.data.model.Song
 import org.toneshelf.data.stats.PlaybackStatsRepository
+import org.toneshelf.data.stats.personalSongId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -137,7 +138,6 @@ class ListeningStatsTracker @Inject constructor(
         val nowRealtime = SystemClock.elapsedRealtime()
         accumulateRealtimeListening(session, nowRealtime)
         session.isPlaying = isPlaying
-        session.lastRealtimeMs = nowRealtime
         session.lastKnownPositionMs = positionMs.coerceAtLeast(0L)
         session.lastUpdateEpochMs = System.currentTimeMillis()
         if (!wasPlaying && isPlaying) {
@@ -151,7 +151,6 @@ class ListeningStatsTracker @Inject constructor(
         val nowRealtime = SystemClock.elapsedRealtime()
         accumulateRealtimeListening(session, nowRealtime)
         session.isPlaying = isPlaying
-        session.lastRealtimeMs = nowRealtime
         session.lastKnownPositionMs = positionMs.coerceAtLeast(0L)
         session.lastUpdateEpochMs = System.currentTimeMillis()
     }
@@ -207,7 +206,6 @@ class ListeningStatsTracker @Inject constructor(
             val nowRealtime = SystemClock.elapsedRealtime()
             accumulateRealtimeListening(existing, nowRealtime)
             existing.isPlaying = isPlaying
-            existing.lastRealtimeMs = nowRealtime
             existing.lastKnownPositionMs = positionMs.coerceAtLeast(0L)
             existing.lastUpdateEpochMs = System.currentTimeMillis()
             if (!wasPlaying && isPlaying) {
@@ -245,7 +243,7 @@ class ListeningStatsTracker @Inject constructor(
             listenedMs = listened,
             trackDurationMs = session.totalDurationMs
         )
-        if (listened >= MIN_SESSION_LISTEN_MS) {
+        if (session.countInHistory && listened >= MIN_SESSION_LISTEN_MS) {
             val rawEndTimestamp = when {
                 session.isPlaying -> nowEpoch
                 session.lastUpdateEpochMs > 0L -> session.lastUpdateEpochMs
@@ -272,6 +270,24 @@ class ListeningStatsTracker @Inject constructor(
         currentSession = null
         if (pendingVoluntarySongId == session.songId) {
             pendingVoluntarySongId = null
+        }
+    }
+
+    @Synchronized
+    fun excludeCurrentFromHistory() {
+        currentSession?.countInHistory = false
+    }
+
+    @Synchronized
+    fun onManualSkip(songId: String) {
+        val session = currentSession ?: return
+        if (!session.countInHistory || session.songId != songId) return
+        accumulateRealtimeListening(session, SystemClock.elapsedRealtime())
+        if (!earlySkip(session.accumulatedListeningMs, session.totalDurationMs)) return
+        val timestamp = System.currentTimeMillis()
+        persistenceScope.launch {
+            runCatching { playbackStatsRepository.recordSkip(songId, timestamp) }
+                .onFailure { Timber.e(it, "Failed to persist a manual skip") }
         }
     }
 
@@ -316,11 +332,9 @@ class ListeningStatsTracker @Inject constructor(
     }
 
     private fun accumulateRealtimeListening(session: ActiveSession, nowRealtime: Long) {
-        if (!session.isPlaying) return
         val delta = (nowRealtime - session.lastRealtimeMs).coerceAtLeast(0L)
-        if (delta > 0L) {
-            session.accumulatedListeningMs += delta
-        }
+        session.lastRealtimeMs = nowRealtime
+        if (session.isPlaying) session.accumulatedListeningMs += delta
     }
 
     private fun normalizeDuration(durationMs: Long, fallbackDurationMs: Long): Long {
@@ -349,5 +363,9 @@ data class ActiveSession(
     var lastRealtimeMs: Long,
     var lastUpdateEpochMs: Long,
     var isPlaying: Boolean,
-    val isVoluntary: Boolean
+    val isVoluntary: Boolean,
+    var countInHistory: Boolean = personalSongId(songId)
 )
+
+internal fun earlySkip(listened: Long, duration: Long): Boolean =
+    listened in 1_000L until 30_000L && (duration <= 0L || listened < duration / 2)

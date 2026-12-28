@@ -8,6 +8,7 @@ import org.toneshelf.data.database.SongSummary
 import org.toneshelf.data.model.Playlist
 import org.toneshelf.data.model.SMART_PLAYLIST_SOURCE_LEGACY
 import org.toneshelf.data.model.SmartPlaylistRule
+import org.toneshelf.data.playlist.LibraryRule
 import org.toneshelf.data.model.toPlaylistSource
 import org.toneshelf.data.preferences.PlaylistPreferencesRepository
 import org.toneshelf.data.preferences.PreferenceBackupEntry
@@ -318,6 +319,23 @@ class PlaylistsModuleHandlerTest {
         runCurrent()
 
         // The rule rebuilds its songs; the backup's would be stale.
+        assertEquals(listOf("41"), stored.single().songIds)
+        assertFalse(pendingFile.exists())
+    }
+
+    @Test
+    fun `a custom library rule survives backup and owns its contents after a later scan`() = runTest {
+        val sync = MutableStateFlow(SyncProgress())
+        val handler = handler(backgroundScope, sync)
+        storePlaylistsInMemory()
+        coEvery { musicDao.getAllLocalSongSummaries() } returns listOf(summary(41, "One"))
+        val filter = LibraryRule(favorites = true, quietDays = 60)
+        runCurrent()
+        handler.restore(roadTripBackup("One", "Two", source = filter.encode()))
+        coEvery { musicDao.getAllLocalSongSummaries() } returns listOf(summary(41, "One"), summary(42, "Two"))
+        sync.finishSync()
+        runCurrent()
+        assertEquals(filter, LibraryRule.decode(stored.single().source))
         assertEquals(listOf("41"), stored.single().songIds)
         assertFalse(pendingFile.exists())
     }

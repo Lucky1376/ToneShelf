@@ -298,7 +298,8 @@ class PlaylistsModuleHandler @Inject constructor(
         // rule, which rebuild their songs from it.
         val waiting = backupPlaylists.filter { backup ->
             val current = currentById[backup.id]
-            current != null && SmartPlaylistRule.fromPlaylistSource(current.source) == null
+            current != null && SmartPlaylistRule.fromPlaylistSource(current.source) == null &&
+                org.toneshelf.data.playlist.LibraryRule.decode(current.source) == null
         }
         var grownCount = 0
         if (newlyResolved.isNotEmpty()) {

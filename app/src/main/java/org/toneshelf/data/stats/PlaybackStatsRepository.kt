@@ -7,6 +7,9 @@ import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import org.toneshelf.R
 import org.toneshelf.data.model.Song
+import org.toneshelf.data.database.MusicDao
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.toneshelf.utils.GenreParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -39,13 +42,15 @@ import timber.log.Timber
 
 @Singleton
 class PlaybackStatsRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val musicDao: MusicDao? = null
 ) {
 
     private val gson = Gson()
     private val historyFile = File(context.filesDir, "playback_history.json")
     private val atomicHistoryFile = AtomicFile(historyFile)
     private val fileLock = Any()
+    private val loadLock = Mutex()
     private var cachedEvents: List<PlaybackEvent>? = null
     private val eventsType = object : TypeToken<MutableList<PlaybackEvent>>() {}.type
     private val _refreshVersion = MutableStateFlow(0L)
@@ -58,7 +63,8 @@ class PlaybackStatsRepository @Inject constructor(
         val timestamp: Long,
         val durationMs: Long,
         val startTimestamp: Long? = null,
-        val endTimestamp: Long? = null
+        val endTimestamp: Long? = null,
+        val skipped: Boolean? = null
     )
 
     data class PlaybackHistoryEntry(
@@ -177,8 +183,12 @@ class PlaybackStatsRepository @Inject constructor(
         songId: String,
         durationMs: Long,
         timestamp: Long = System.currentTimeMillis()
-    ) = withContext(Dispatchers.IO) {
-        if (songId.isBlank()) return@withContext
+    ) = recordEvent(songId, durationMs, timestamp, null)
+
+    suspend fun recordSkip(songId: String, timestamp: Long) = recordEvent(songId, 0L, timestamp, true)
+
+    private suspend fun recordEvent(songId: String, durationMs: Long, timestamp: Long, skipped: Boolean?) = withContext(Dispatchers.IO) {
+        if (!personalSongId(songId)) return@withContext
         val coercedTimestamp = timestamp.coerceAtLeast(0L)
         val coercedDuration = durationMs.coerceAtLeast(0L)
         val start = (coercedTimestamp - coercedDuration).coerceAtLeast(0L)
@@ -187,7 +197,8 @@ class PlaybackStatsRepository @Inject constructor(
             timestamp = coercedTimestamp,
             durationMs = coercedDuration,
             startTimestamp = start,
-            endTimestamp = coercedTimestamp
+            endTimestamp = coercedTimestamp,
+            skipped = skipped
         )
         val writeSucceeded = updateEventsAtomically { events ->
             val cutoff = sanitizedEvent.endMillis() - MAX_HISTORY_AGE_MS
@@ -608,7 +619,7 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     suspend fun exportEventsForBackup(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
-        readEvents().map { event -> sanitizeEvent(event) }
+        parseEvents(synchronized(fileLock) { readRawHistoryLocked() })
     }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
@@ -640,7 +651,7 @@ class PlaybackStatsRepository @Inject constructor(
             val merged = (base + events)
                 .map { event -> sanitizeEvent(event) }
                 .distinctBy { event ->
-                    "${event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
+                    "${event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}:${event.skipped == true}"
                 }
                 .sortedBy { event -> event.timestamp }
                 .toMutableList()
@@ -655,11 +666,24 @@ class PlaybackStatsRepository @Inject constructor(
         notifyStatsChanged()
     }
 
-    private fun readEvents(): List<PlaybackEvent> {
-        synchronized(fileLock) { cachedEvents }?.let { return it }
-        val raw = synchronized(fileLock) { readRawHistoryLocked() }
-        return parseEvents(raw).also { parsed ->
-            synchronized(fileLock) { if (cachedEvents == null) cachedEvents = parsed }
+    private suspend fun readEvents() = journalEvents().filterNot { it.skipped == true }
+
+    /** Keep backups intact. Older versions could record service streams and indexed downloads. */
+    internal suspend fun journalEvents(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
+        loadLock.withLock {
+            synchronized(fileLock) { cachedEvents }?.let { return@withLock it }
+            val version = refreshFlow.value
+            val events = parseEvents(synchronized(fileLock) { readRawHistoryLocked() })
+            val excluded = hashSetOf<String>()
+            if (events.isNotEmpty() && musicDao != null) {
+                musicDao.serviceAudioIds().mapTo(excluded) { it.toString() }
+                context.serviceAudioPaths().chunked(500).forEach { paths ->
+                    musicDao.songIdsAtPaths(paths).mapTo(excluded) { it.toString() }
+                }
+            }
+            events.filter { personalSongId(it.songId) && it.songId !in excluded }.also { parsed ->
+                synchronized(fileLock) { if (version == refreshFlow.value) cachedEvents = parsed }
+            }
         }
     }
 
@@ -1016,9 +1040,8 @@ class PlaybackStatsRepository @Inject constructor(
             }
         }
 
-        val fallbackRawSnapshot = synchronized(fileLock) { readRawHistoryLocked() }
-        val payload = serializeEvents(transform(parseEvents(fallbackRawSnapshot)))
         return synchronized(fileLock) {
+            val payload = serializeEvents(transform(parseEvents(readRawHistoryLocked())))
             val result = writePayloadLocked(payload)
             if (result) cachedEvents = null
             result

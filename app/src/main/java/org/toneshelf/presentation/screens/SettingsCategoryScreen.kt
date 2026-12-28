@@ -359,6 +359,7 @@ fun SettingsCategoryScreen(
     }
 
     var showPaletteRegenerateSheet by remember { mutableStateOf(false) }
+    var showPlayerStyles by remember { mutableStateOf(false) }
     var isPaletteRegenerateRunning by remember { mutableStateOf(false) }
     var isPaletteBulkRegenerateRunning by remember { mutableStateOf(false) }
     var paletteBulkCompletedCount by remember { mutableStateOf(0) }
@@ -813,6 +814,13 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
+                                SettingsItem(
+                                    title = stringResource(R.string.studio_style),
+                                    subtitle = stringResource(R.string.studio_visual) + " · " + stringResource(R.string.studio_wave),
+                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null) },
+                                    onClick = { showPlayerStyles = true }
+                                )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_player_theme_label),
                                     description = stringResource(R.string.setcat_player_theme_desc),
@@ -1470,6 +1478,7 @@ fun SettingsCategoryScreen(
 
     BackupTransferProgressDialogHost(progress = dataTransferProgress)
 
+    if (showPlayerStyles) org.toneshelf.presentation.studio.StyleSheet(playerViewModel) { showPlayerStyles = false }
     if (showPaletteRegenerateSheet) {
         ModalBottomSheet(
             onDismissRequest = {

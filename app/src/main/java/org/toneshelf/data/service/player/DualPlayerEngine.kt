@@ -40,6 +40,7 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.flac.FlacExtractor
 import org.toneshelf.data.equalizer.EqualizerAudioSink
 import org.toneshelf.data.equalizer.EqualizerManager
+import org.toneshelf.data.equalizer.SoundOutput
 import org.toneshelf.data.model.AudioOutputMode
 import org.toneshelf.data.model.TransitionSettings
 import org.toneshelf.data.offline.CloudOfflineRepository
@@ -1155,7 +1156,7 @@ class DualPlayerEngine @Inject constructor(
                         .build()
                 }
                 // Effects pass PCM through untouched while off, so DIRECT stays unmodified then.
-                return EqualizerAudioSink(sink, equalizerManager.settings)
+                return EqualizerAudioSink(sink, equalizerManager.playbackSettings)
             }
 
             override fun buildVideoRenderers(
@@ -1367,15 +1368,26 @@ class DualPlayerEngine @Inject constructor(
         val explicitPreferred = preferredAudioDevice
         bluetoothRouteCheckJob?.cancel()
         bluetoothRouteCheckJob = scope.launch {
-            val isBluetoothActive = withContext(Dispatchers.IO) {
-                if (explicitPreferred != null) {
-                    isBluetoothAudioDeviceType(explicitPreferred.type)
-                } else {
+            val outputs = withContext(Dispatchers.IO) {
+                if (explicitPreferred != null) listOf(explicitPreferred)
+                else runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+            }
+            val isBluetoothActive = outputs.any { isBluetoothAudioDeviceType(it.type) }
+            val routed = if (explicitPreferred == null && android.os.Build.VERSION.SDK_INT >= 33) {
+                withContext(Dispatchers.IO) {
                     runCatching {
-                        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                            .any { isBluetoothAudioDeviceType(it.type) }
-                    }.getOrDefault(false)
+                        audioManager.getAudioDevicesForAttributes(android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                    }.getOrNull()?.takeIf { it.isNotEmpty() }
                 }
+            } else null
+            val devices = routed ?: outputs
+            equalizerManager.output.value = when {
+                devices.any { isBluetoothAudioDeviceType(it.type) } -> SoundOutput.Bluetooth
+                devices.any { it.type in intArrayOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY) } -> SoundOutput.Wired
+                else -> SoundOutput.Speaker
             }
             if (bluetoothAudioOutputActive != isBluetoothActive) {
                 bluetoothAudioOutputActive = isBluetoothActive

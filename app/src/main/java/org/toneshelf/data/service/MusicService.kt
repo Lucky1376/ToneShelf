@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import org.toneshelf.data.service.player.MomentLoop
+import org.toneshelf.data.stats.personalSource
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -417,6 +419,11 @@ class MusicService : MediaSessionService() {
                 isPlaying = player.isPlaying
             )
         }
+        val extras = mediaItem.mediaMetadata.extras
+        if (!personalSource(songId, extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_FILE_PATH),
+                extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI))) {
+            listeningStatsTracker.excludeCurrentFromHistory()
+        }
     }
 
     override fun onCreate() {
@@ -446,6 +453,7 @@ class MusicService : MediaSessionService() {
         listeningStatsTracker.initialize(appScope)
         
         engine.initialize()
+        serviceScope.launch { MomentLoop.run { engine.masterPlayer } }
         replayGainProcessor.captureUserVolume(engine.masterPlayer.volume)
         syncLocalListeningStatsFromPlayer(engine.masterPlayer)
 
@@ -987,6 +995,7 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        MomentLoop.active.value = null
         PlaybackActivityTracker.setPlaybackActive(false)
         org.toneshelf.data.provider.SharedArtworkContentProvider.clearPublishedSessionArtwork()
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
@@ -1178,6 +1187,10 @@ class MusicService : MediaSessionService() {
             reason: Int
         ) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                val oldId = oldPosition.mediaItem?.mediaId
+                if (oldId != null && newPosition.mediaItem != null && oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+                    listeningStatsTracker.onManualSkip(oldId)
+                }
                 val state = if (engine.masterPlayer.isPlaying) "playing" else "paused"
                 reportNavidromePlayback(state)
             }
@@ -1210,6 +1223,7 @@ class MusicService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            MomentLoop.active.value = null
             unsupportedFormatWarnedMediaId = null
             prefetchVkNeighbors()
             AdvancedPerformanceDiagnostics.recordEventIfEnabled(
