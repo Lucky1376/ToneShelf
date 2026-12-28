@@ -10,10 +10,15 @@ import org.junit.jupiter.api.io.TempDir
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.Preferences
 import pixelplayer.desktop.PreferencesStore
+import pixelplayer.desktop.library.LyricsLocation
+import pixelplayer.desktop.library.MusicLibrary
+import pixelplayer.desktop.library.TrackEdits
 import pixelplayer.desktop.library.searchLibrary
+import pixelplayer.desktop.library.writeSilentFlac
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -22,12 +27,14 @@ class StandaloneDownloadsTest {
     @TempDir
     lateinit var root: Path
 
+    private fun png(size: Int) = java.io.ByteArrayOutputStream().also {
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(size, size, 1), "png", it)
+    }.toByteArray()
+
     @Test
     fun `VK download cover is available offline and matched by the whole id`() = runBlocking {
         val directory = root.resolve("vk-artwork")
-        val bytes = java.io.ByteArrayOutputStream().also {
-            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(8, 8, 1), "png", it)
-        }.toByteArray()
+        val bytes = png(8)
         assertEquals(null, savedVkArtwork(directory, "-10_25") { null })
         savedVkArtwork(directory, "-10_25") { bytes }
         assertEquals(null, savedVkArtwork(directory, "10_25") { null })
@@ -36,7 +43,54 @@ class StandaloneDownloadsTest {
             PlayerModel(root).use { model ->
                 withTimeout(10_000) { model.startupReady.first { it } }
                 val local = pixelplayer.desktop.library.Track(file.toString(), "Track")
-                kotlin.test.assertContentEquals(bytes, model.artwork(local))
+                assertContentEquals(bytes, model.artwork(local))
+            }
+        }
+    }
+
+    @Test
+    fun `embedded artwork on a local download takes precedence over the VK cache`() = runBlocking {
+        val file = writeSilentFlac(root.resolve("Artist - Track [VK -10_25].flac"))
+        val picture = Files.write(root.resolve("custom.png"), png(8))
+        val track = MusicLibrary(root).use { it.updateTags(it.readTrack(file), TrackEdits(artworkFile = picture)) }
+        savedVkArtwork(root.resolve("vk-artwork"), "-10_25") { png(4) }
+        withContext(Dispatchers.Swing) {
+            PlayerModel(root).use { model ->
+                withTimeout(10_000) { model.startupReady.first { it } }
+                assertContentEquals(Files.readAllBytes(picture), model.artwork(track))
+            }
+        }
+    }
+
+    @Test
+    fun `writing and removing lyrics keeps a registered download manageable`() = runBlocking {
+        val profile = Files.createDirectory(root.resolve("profile"))
+        val folder = Files.createDirectory(root.resolve("Soulseek")).toRealPath()
+        val file = writeSilentFlac(folder.resolve("Artist - Song.flac"))
+        val store = OfflineDownloadsStore(profile.resolve("offline-downloads.json"))
+        val service = DownloadService.Soulseek
+        val record = StandaloneDownloadRecord(service, Files.size(file), Files.getLastModifiedTime(file).toMillis())
+        store.write(OfflineDownloads(standaloneFiles = mapOf(file.toString() to record)))
+        PreferencesStore(profile.resolve("preferences.json")).write(Preferences(soulseekDownloadFolder = folder.toString()))
+        fun PlayerModel.checkRegistration() {
+            val downloads = scanStandaloneDownloads(mapOf(service to folder), store.read().standaloneFiles)
+            assertEquals(listOf(file.toString()), downloads.map { it.file.track.path })
+            assertEquals(downloads.single().file.modifiedAt, state.value.standaloneDownloads.single().file.modifiedAt)
+            assertEquals(downloads.single().file.bytes, state.value.standaloneDownloads.single().file.bytes)
+        }
+        withContext(Dispatchers.Swing) {
+            PlayerModel(profile).use { model ->
+                withTimeout(10_000) { model.startupReady.first { it } }
+                val track = model.state.value.tracks.single()
+                model.checkRegistration()
+                model.storeSearchedLyrics(track, "Test", embed = true)
+                model.checkRegistration()
+                model.removeLyrics(track, setOf(LyricsLocation.AUDIO_FILE))
+                model.checkRegistration()
+                model.storeSearchedLyrics(track, "Batch", embed = false)
+                model.embedSavedLyrics()
+                withTimeout(10_000) { model.state.first { !it.lyricsWriting } }
+                model.checkRegistration()
             }
         }
     }
@@ -102,6 +156,7 @@ class StandaloneDownloadsTest {
             jioSaavnDownloadFolder = jioFolder.toString(),
             soulseekDownloadFolder = soulseekFolder.toString(),
         ))
+        val playlist = MusicLibrary(profile).use { it.createPlaylist("Local", listOf(target.toRealPath().toString())) }
 
         withContext(Dispatchers.Swing) {
             PlayerModel(profile).use { model ->
@@ -112,6 +167,7 @@ class StandaloneDownloadsTest {
                 val search = searchLibrary("Artist Track", model.state.value.tracks, model.libraryGroups)
                 assertEquals("Track", search.tracks.single().title)
                 assertEquals("Artist", search.tracks.single().artist)
+                assertEquals(search.tracks, model.tracksInPlaylist(playlist))
                 assertTrue(model.libraryGroups.artists.single { it.name == "Artist" }.tracks.any {
                     it.path == target.toRealPath().toString()
                 })

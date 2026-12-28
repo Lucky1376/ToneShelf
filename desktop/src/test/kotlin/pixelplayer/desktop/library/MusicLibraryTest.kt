@@ -23,6 +23,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+internal fun writeSilentFlac(file: Path): Path {
+    // 0.1 seconds of generated silence, including a FLAC padding block.
+    val silence = "ZkxhQwAAACISABIAAAANAAANCsRA8AAAETrqd1mm6BHm3yxYfVK3laE2BAAADgYAAABmZm1wZWcAAAAAgQAAQ" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/+HkIABE5jAAAAMQN"
+    return Files.write(file, Base64.getDecoder().decode(silence))
+}
+
 class MusicLibraryTest {
     @Test
     fun downloadRootsJoinTheLibraryWithoutBecomingManualFolders() = tempProfile { dir ->
@@ -63,10 +70,7 @@ class MusicLibraryTest {
 
     @Test
     fun albumArtistCanBeClearedAndChangedInFlacWithLegacyAliases() = tempProfile { dir ->
-        // 0.1 seconds of generated silence, including a FLAC padding block.
-        val silence = "ZkxhQwAAACISABIAAAANAAANCsRA8AAAETrqd1mm6BHm3yxYfVK3laE2BAAADgYAAABmZm1wZWcAAAAAgQAAQ" +
-            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/+HkIABE5jAAAAMQN"
-        val file = Files.write(dir.resolve("legacy.flac"), Base64.getDecoder().decode(silence))
+        val file = writeSilentFlac(dir.resolve("legacy.flac"))
         val audio = org.jaudiotagger.audio.AudioFileIO.read(file.toFile())
         val tag = audio.tagOrCreateAndSetDefault as org.jaudiotagger.tag.flac.FlacTag
         val aliases = listOf("ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST")
