@@ -78,6 +78,7 @@ data class PlayerState(
     val presenting: Boolean = false,
     val lyricWindow: Boolean = false,
     val searchShortcutUnavailable: Boolean = false,
+    val portalSearchTrigger: String? = null,
     val styles: List<PlayerStyle> = emptyList(),
     val playback: PlaybackSettings = PlaybackSettings(),
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,

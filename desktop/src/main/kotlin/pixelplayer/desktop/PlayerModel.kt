@@ -1063,7 +1063,9 @@ class PlayerModel internal constructor(
     internal fun setDesktop(value: DesktopSettings) = mutable.update { it.copy(desktop = value.normalized()) }
     internal fun present(enabled: Boolean) = mutable.update { it.copy(presenting = enabled) }
     internal fun showLyricWindow(enabled: Boolean) = mutable.update { it.copy(lyricWindow = enabled) }
-    internal fun searchShortcutUnavailable(failed: Boolean) = mutable.update { it.copy(searchShortcutUnavailable = failed) }
+    internal fun setSearchShortcutStatus(failed: Boolean, portalTrigger: String? = null) = mutable.update {
+        it.copy(searchShortcutUnavailable = failed, portalSearchTrigger = portalTrigger)
+    }
     internal fun lyricPassThroughUnavailable() = mutable.update {
         it.copy(desktop = it.desktop.copy(clickThrough = false), notice = tr("Не удалось включить пропуск нажатий."))
     }

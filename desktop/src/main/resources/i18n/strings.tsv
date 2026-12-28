@@ -1341,6 +1341,9 @@ VK Музыка	VK Music	VK 音乐
 Сочетание клавиш	Keyboard shortcut	快捷键
 Изменить	Edit	编辑
 Вызывать из других приложений	Open from other apps	允许从其他应用唤起
+Сочетание в других приложениях — {0}	Shortcut in other apps — {0}	在其他应用中的快捷键为 {0}
+Работает и в трее. Пока ToneShelf запущен, это сочетание открывает поиск вместо действия в другом приложении.	Works from the tray too. While ToneShelf is running, this shortcut opens Quick search instead of triggering an action in another app.	在系统托盘中也可使用。ToneShelf 运行时，此快捷键会打开快速搜索，取代其他应用中的相应操作。
+Сочетание занято или недоступно в этой среде. Попробуй другое. Внутри ToneShelf поиск работает.	This shortcut is in use or unavailable on this desktop. Try another. You can still search within ToneShelf.	此快捷键已被占用或当前桌面不支持。请换一个。仍可在 ToneShelf 内使用快速搜索。
 Работает и в трее. Пока ToneShelf запущен, Windows передаёт ему это сочетание клавиш.	Also works from the system tray. Windows reserves this shortcut while ToneShelf is running.	在系统托盘中也可使用。ToneShelf 运行期间，Windows 会为其保留此快捷键。
 Сочетание недоступно в Windows. Выбери другое. Внутри ToneShelf поиск по-прежнему работает.	This shortcut is unavailable in Windows. Choose another. You can still search within ToneShelf.	此快捷键在 Windows 中不可用，请换一个。仍可在 ToneShelf 内使用快速搜索。
 Нажми Ctrl или Alt вместе с буквой, цифрой или F1–F11. Можно добавить Shift.	Press Ctrl or Alt with a letter, digit, or F1–F11. You can include Shift.	请按 Ctrl 或 Alt 加字母、数字或 F1–F11，也可加上 Shift。

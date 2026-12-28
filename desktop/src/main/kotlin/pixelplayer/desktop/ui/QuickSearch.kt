@@ -50,12 +50,17 @@ internal fun SearchShortcutOptions(state: PlayerState, model: PlayerModel) {
                 Text(shortcut.label)
             }
         }
-        if (Platform.isWindows()) {
+        if (Platform.isWindows() || Platform.isLinux()) {
             SettingsSwitch(tr("Вызывать из других приложений"),
-                tr("Работает и в трее. Пока ToneShelf запущен, Windows передаёт ему это сочетание клавиш."),
+                if (Platform.isLinux()) tr("Работает и в трее. Пока ToneShelf запущен, это сочетание открывает поиск вместо действия в другом приложении.")
+                else tr("Работает и в трее. Пока ToneShelf запущен, Windows передаёт ему это сочетание клавиш."),
                 settings.globalSearch) { model.setDesktop(settings.copy(globalSearch = it)) }
+            if (settings.globalSearch && state.portalSearchTrigger != null)
+                Text(tr("Сочетание в других приложениях — {0}", state.portalSearchTrigger),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             if (settings.globalSearch && state.searchShortcutUnavailable)
-                Text(tr("Сочетание недоступно в Windows. Выбери другое. Внутри ToneShelf поиск по-прежнему работает."),
+                Text(if (Platform.isLinux()) tr("Сочетание занято или недоступно в этой среде. Попробуй другое. Внутри ToneShelf поиск работает.")
+                    else tr("Сочетание недоступно в Windows. Выбери другое. Внутри ToneShelf поиск по-прежнему работает."),
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
     }

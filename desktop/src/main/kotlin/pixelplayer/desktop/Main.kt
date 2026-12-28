@@ -38,6 +38,7 @@ import pixelplayer.desktop.ui.handleQuickSearchKey
 import pixelplayer.desktop.ui.QuickSearchWindow
 import pixelplayer.desktop.ui.QuickTarget
 import pixelplayer.desktop.platform.WindowsSearchShortcut
+import pixelplayer.desktop.platform.listenForLinuxSearch
 import pixelplayer.desktop.ui.FloatingPlayerWindow
 import pixelplayer.desktop.ui.DesktopWindows
 import pixelplayer.desktop.ui.DesktopTitleBar
@@ -63,6 +64,7 @@ import kotlin.io.path.Path
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -236,11 +238,29 @@ private fun runPlayer(
     }.collectAsState(null)
     if (modelReady && !showSplash && Platform.isWindows()) {
         DisposableEffect(shortcut) {
-            model.searchShortcutUnavailable(false)
+            model.setSearchShortcutStatus(false)
             val registration = shortcut?.let {
-                WindowsSearchShortcut(it, { quickSearch.value = !quickSearch.value }, { model.searchShortcutUnavailable(true) })
+                WindowsSearchShortcut(it, { quickSearch.value = !quickSearch.value }, { model.setSearchShortcutStatus(true) })
             }
             onDispose { registration?.close() }
+        }
+    } else if (modelReady && !showSplash && Platform.isLinux()) {
+        LaunchedEffect(model) {
+            snapshotFlow { shortcut }.collectLatest { chord ->
+                model.setSearchShortcutStatus(false)
+                if (chord == null) return@collectLatest
+                try {
+                    listenForLinuxSearch(chord, { model.setSearchShortcutStatus(false, it) }) {
+                        quickSearch.value = !quickSearch.value
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    model.setSearchShortcutStatus(true)
+                } catch (_: LinkageError) {
+                    model.setSearchShortcutStatus(true)
+                }
+            }
         }
     }
     LaunchedEffect(modelReady, coversReady) {

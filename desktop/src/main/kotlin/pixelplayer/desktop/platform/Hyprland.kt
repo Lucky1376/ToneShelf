@@ -11,11 +11,14 @@ import java.nio.channels.SocketChannel
 import java.nio.file.Path
 import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import pixelplayer.desktop.SearchShortcut
 
 internal val linuxWayland = Platform.isLinux() && (!System.getenv("WAYLAND_DISPLAY").isNullOrBlank() ||
     System.getenv("XDG_SESSION_TYPE").equals("wayland", ignoreCase = true))
@@ -89,5 +92,45 @@ internal object Hyprland {
         val position = request("j/cursorpos") ?: return null
         val cursor = runCatching { json.decodeFromString<Cursor>(position) }.getOrNull() ?: return null
         return Point(cursor.x, cursor.y)
+    }
+
+    @Serializable private data class Binding(val key: String, val modmask: Int, val keycode: Int = 0)
+
+    internal fun isBound(bindings: String, shortcut: SearchShortcut, code: Int) =
+        json.decodeFromString<List<Binding>>(bindings).any {
+            it.modmask == shortcut.linuxModifiers &&
+                (it.key.equals(shortcut.linuxKey, ignoreCase = true) || code != 0 && it.keycode == code)
+        }
+
+    // The Hyprland portal registers an action but leaves the actual keyboard binding to the user.
+    suspend fun listenForSearch(shortcut: SearchShortcut, trigger: () -> Unit) {
+        val events = checkNotNull(socket).resolveSibling(".socket2.sock")
+        val handle = "toneshelf_search_$pid"
+        val unbind = "/eval if $handle then $handle:unbind(); $handle=nil end"
+        suspend fun bind() {
+            val code = X11Display().use { it.keycode(shortcut.linuxKey) }
+            check(!isBound(checkNotNull(request("j/binds")), shortcut, code))
+            val keys = shortcut.linuxChord.replace("+", " + ")
+            check(request("""/eval $handle=hl.bind("$keys", hl.dsp.event("$handle"), {description="ToneShelf"})""") == "ok")
+        }
+        SocketChannel.open(UnixDomainSocketAddress.of(events)).use { channel ->
+            val stream = Channels.newInputStream(channel).bufferedReader()
+            val shutdown = Thread { runBlocking { request(unbind) } }
+            Runtime.getRuntime().addShutdownHook(shutdown)
+            try {
+                bind()
+                while (true) {
+                    when (runInterruptible { stream.readLine() }) {
+                        null -> error("Hyprland disconnected")
+                        "custom>>$handle" -> trigger()
+                        "configreloaded>>" -> bind()
+                    }
+                }
+            } finally {
+                // Remove only this instance's handle, never another app's binding for the same key.
+                withContext(NonCancellable) { request(unbind) }
+                runCatching { Runtime.getRuntime().removeShutdownHook(shutdown) }
+            }
+        }
     }
 }

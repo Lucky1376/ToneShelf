@@ -24,8 +24,8 @@ import org.freedesktop.dbus.types.UInt32
 import org.freedesktop.dbus.types.Variant
 import pixelplayer.desktop.i18n.tr
 
-private const val DESKTOP = "org.freedesktop.portal.Desktop"
-private const val DESKTOP_PATH = "/org/freedesktop/portal/desktop"
+internal const val PORTAL_NAME = "org.freedesktop.portal.Desktop"
+internal const val PORTAL_PATH = "/org/freedesktop/portal/desktop"
 
 private var choosingFile = false
 
@@ -37,10 +37,8 @@ internal fun chooseLinuxPath(
     choosingFile = true
     try {
         val toolkit = Toolkit.getDefaultToolkit()
-        val wayland = !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() ||
-            System.getenv("XDG_SESSION_TYPE").equals("wayland", ignoreCase = true)
         // Giving the GTK portal an X11 parent on Wayland breaks file chooser popovers.
-        val parentId = if (!wayland && parent?.isDisplayable == true && toolkit.javaClass.name == "sun.awt.X11.XToolkit") {
+        val parentId = if (!linuxWayland && parent?.isDisplayable == true && toolkit.javaClass.name == "sun.awt.X11.XToolkit") {
             runCatching { "x11:${Native.getWindowID(parent).toString(16)}" }.getOrDefault("")
         } else ""
         val options = mutableMapOf<String, Variant<*>>("modal" to Variant(true))
@@ -80,18 +78,18 @@ private fun requestPath(
 ): Path? {
     DBusConnectionBuilder.forSessionBus().withShared(false).build().use { bus ->
         val dbus = bus.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
-        val owner = dbus.GetNameOwner(DESKTOP)
-        val portal = bus.getRemoteObject(owner, DESKTOP_PATH, PortalFileChooser::class.java)
+        val owner = dbus.GetNameOwner(PORTAL_NAME)
+        val portal = bus.getRemoteObject(owner, PORTAL_PATH, PortalFileChooser::class.java)
         val sender = bus.uniqueName.removePrefix(":").replace('.', '_')
         val token = "toneshelf_${UUID.randomUUID().toString().replace("-", "")}"
-        val expectedHandle = "$DESKTOP_PATH/request/$sender/$token"
+        val expectedHandle = "$PORTAL_PATH/request/$sender/$token"
         options["handle_token"] = Variant(token)
-        val response = CompletableFuture<PortalFileRequest.Response?>()
-        bus.addSigHandler(PortalFileRequest.Response::class.java, owner) {
+        val response = CompletableFuture<PortalRequest.Response?>()
+        bus.addSigHandler(PortalRequest.Response::class.java, owner) {
             if (it.path == expectedHandle) response.complete(it)
         }.use {
             bus.addSigHandler(DBus.NameOwnerChanged::class.java) {
-                if (it.name == DESKTOP && it.newOwner != owner) response.complete(null)
+                if (it.name == PORTAL_NAME && it.newOwner != owner) response.complete(null)
             }.use {
                 val handle = if (save) portal.SaveFile(parentId, title, options) else portal.OpenFile(parentId, title, options)
                 check(handle.path == expectedHandle)
@@ -100,7 +98,7 @@ private fun requestPath(
                         return response.get(500, TimeUnit.MILLISECONDS)?.selectedPath()
                     } catch (_: TimeoutException) {
                         if (parent?.isDisplayable == false) {
-                            runCatching { bus.getRemoteObject(owner, handle.path, PortalFileRequest::class.java).Close() }
+                            runCatching { bus.getRemoteObject(owner, handle.path, PortalRequest::class.java).Close() }
                             return null
                         }
                         if (!bus.isConnected) return null
@@ -120,7 +118,7 @@ internal interface PortalFileChooser : DBusInterface {
 
 @DBusInterfaceName("org.freedesktop.portal.Request")
 @JvmSuppressWildcards
-internal interface PortalFileRequest : DBusInterface {
+internal interface PortalRequest : DBusInterface {
     fun Close()
 
     class Response(path: String, val code: UInt32, val results: Map<String, Variant<*>>) : DBusSignal(path, code, results) {

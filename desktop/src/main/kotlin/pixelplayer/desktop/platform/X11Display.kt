@@ -12,6 +12,15 @@ internal class X11Display : AutoCloseable {
     val display: Pointer = checkNotNull(lib.getFunction("XOpenDisplay").invokePointer(arrayOf(null)))
     val root get() = lib.getFunction("XDefaultRootWindow").invokeLong(arrayOf(display))
 
+    fun keycode(key: String): Int {
+        val symbol = lib.getFunction("XStringToKeysym").invokeLong(arrayOf(key))
+        return lib.getFunction("XKeysymToKeycode").invokeInt(arrayOf(display, symbol)) and 255
+    }
+
+    fun enableDetectableRepeat() {
+        lib.getFunction("XkbSetDetectableAutoRepeat").invokeInt(arrayOf(display, 1, null))
+    }
+
     // XWayland and the compositor can have different origins and monitor order. Join by connector name.
     fun outputs(): Map<Point, String> {
         val randr = NativeLibrary.getInstance("Xrandr")
