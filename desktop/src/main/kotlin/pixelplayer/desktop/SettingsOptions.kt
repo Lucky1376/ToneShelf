@@ -136,8 +136,8 @@ data class DesktopSettings(
 ) {
     fun normalized() = copy(
         lyricFont = lyricFont.bounded(16f..48f, 27f),
-        lyricWidth = lyricWidth.bounded(320f..1600f, 820f),
-        lyricHeight = lyricHeight.bounded(60f..540f, 108f),
+        lyricWidth = lyricWidth.bounded(lyricWidths, 820f),
+        lyricHeight = lyricHeight.bounded(lyricHeights, 108f),
         lyricColor = lyricColor.takeIf { it in 0..0xFFFFFF } ?: 0x303047,
         lyricOpacity = lyricOpacity.bounded(0f..1f, .78f),
         lyricBlur = lyricBlur.bounded(0f..32f, 16f),
@@ -145,6 +145,11 @@ data class DesktopSettings(
         searchShortcut = searchShortcut.takeIf { it.valid } ?: SearchShortcut(),
         globalSearch = globalSearch && searchShortcut.valid,
     )
+
+    companion object {
+        val lyricWidths = 320f..1600f
+        val lyricHeights = 60f..540f
+    }
 }
 
 @Serializable

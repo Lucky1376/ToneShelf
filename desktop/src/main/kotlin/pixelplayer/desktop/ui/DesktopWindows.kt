@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import pixelplayer.desktop.*
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.library.displayTitle
 import pixelplayer.desktop.library.LyricLine
+import pixelplayer.desktop.platform.Hyprland
 import pixelplayer.desktop.platform.setLyricClickThrough
 
 internal data class Display(val id: String, val bounds: Rectangle)
@@ -62,13 +64,16 @@ private val linuxTransparency by lazy {
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
 internal fun Modifier.overlayFallback(color: Color) =
-    if (Platform.isLinux() && !linuxTransparency) background(color) else this
+    if (Platform.isLinux() && LocalAwtWindow.current?.isOpaque == true) background(color) else this
 
 @Composable
-internal fun overlayTransparency(): Boolean {
+private fun overlayTransparency(): Boolean {
     if (!Platform.isLinux()) return true
-    if (!linuxTransparency) return false
+    // X11 recreates the native peer when a translucent window crosses displays, freezing Compose.
+    if (!linuxTransparency || rememberDisplays().size != 1) return false
     // Transparent OpenGL layers can be invisible on X11. Limit software rendering to overlay creation.
     DisposableEffect(Unit) {
         val properties = System.getProperties()
@@ -99,7 +104,7 @@ private fun rememberDisplays(): List<Display> {
 }
 
 @Composable
-internal fun DesktopWindows(model: PlayerModel, icon: Painter?, fullscreen: Boolean) {
+internal fun DesktopWindows(model: PlayerModel, icon: Painter?, fullscreen: Boolean, owner: java.awt.Window?) {
     val desktop by remember(model) { model.state.map { it.desktop }.distinctUntilChanged() }
         .collectAsState(model.state.value.desktop)
     val presenting by remember(model) { model.state.map { it.presenting }.distinctUntilChanged() }
@@ -117,9 +122,9 @@ internal fun DesktopWindows(model: PlayerModel, icon: Painter?, fullscreen: Bool
         val screen = displays.find { it.id == desktop.displayId }
         if (presenting) {
             if (screen == null) LaunchedEffect(Unit) { model.displayUnavailable() }
-            else if (!fullscreen) key(screen) { PresentationWindow(model, icon, screen.bounds) }
+            else if (!fullscreen) key(screen) { PresentationWindow(model, icon, screen.bounds, displays.size > 1) }
         }
-        if (lyrics && displays.isNotEmpty()) LyricWindow(model, icon, desktop, displays)
+        if (lyrics && displays.isNotEmpty()) LyricWindow(model, icon, desktop, displays, owner)
     }
 }
 
@@ -129,13 +134,17 @@ internal fun DesktopWindowOptions(state: PlayerState, model: PlayerModel) {
     val displays = rememberDisplays()
     val selected = displays.find { it.id == settings.displayId }
     val target = selected ?: displays.getOrNull(1) ?: displays.firstOrNull()
+    val outputs by produceState(emptyMap<java.awt.Point, String>(), displays) {
+        if (Hyprland.available) value = Hyprland.outputs()
+    }
     Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Второй экран")) {
         Text(tr("Отдельный плеер на выбранном мониторе. Esc закроет его."),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (displays.isNotEmpty()) {
             OptionRow(displays.mapIndexed { i, d ->
-                d.id to tr("Экран {0} · {1} × {2}", i + 1, d.bounds.width.toString(), d.bounds.height.toString())
+                d.id to tr("Экран {0} · {1} × {2}", outputs[d.bounds.location] ?: (i + 1).toString(),
+                    d.bounds.width.toString(), d.bounds.height.toString())
             }, target?.id) { id -> model.setDesktop(settings.copy(displayId = id)) }
         }
         SettingsSwitch(tr("Открывать при запуске музыки"), tr("Один раз после начала воспроизведения."),
@@ -162,11 +171,16 @@ internal fun DesktopWindowOptions(state: PlayerState, model: PlayerModel) {
         GeometrySlider(tr("Размер текста"), settings.lyricFont, 16f..48f, " sp") {
             model.setDesktop(settings.copy(lyricFont = it))
         }
-        GeometrySlider(tr("Ширина окна"), settings.lyricWidth, 320f..1600f, " dp") {
+        GeometrySlider(tr("Ширина окна"), settings.lyricWidth, DesktopSettings.lyricWidths, " dp") {
             model.setDesktop(settings.copy(lyricWidth = it))
         }
-        GeometrySlider(tr("Высота окна"), settings.lyricHeight, 60f..540f, " dp") {
+        GeometrySlider(tr("Высота окна"), settings.lyricHeight, DesktopSettings.lyricHeights, " dp") {
             model.setDesktop(settings.copy(lyricHeight = it))
+        }
+        if (Platform.isLinux() && settings != settings.resetLyricSize()) {
+            TextButton({ model.setDesktop(settings.resetLyricSize()) }) {
+                Text(tr("Сбросить размеры окна"))
+            }
         }
         Text(tr("Фон строки"), style = MaterialTheme.typography.titleSmall)
         OptionRow(listOf(LyricBackground.COVER to tr("Обложка"), LyricBackground.TINT to tr("Цвет обложки"),
@@ -197,15 +211,33 @@ internal fun DesktopWindowOptions(state: PlayerState, model: PlayerModel) {
 }
 
 @Composable
-private fun PresentationWindow(model: PlayerModel, icon: Painter?, screen: Rectangle) {
+private fun PresentationWindow(model: PlayerModel, icon: Painter?, screen: Rectangle, multipleDisplays: Boolean) {
+    val title = "ToneShelf · " + tr("Второй экран")
+    // X11 expands a 1px AWT frame to 800px. Use Hyprland's minimum until the output is assigned.
+    var placed by remember { mutableStateOf(!Hyprland.available) }
     val bounds = rememberWindowState(position = WindowPosition.Absolute(screen.x.dp, screen.y.dp),
-        width = screen.width.dp, height = screen.height.dp)
+        width = if (placed) screen.width.dp else 20.dp, height = if (placed) screen.height.dp else 20.dp)
     val close = { model.present(false) }
-    // A borderless window keeps the selected screen independent of the main window's placement.
-    Window(onCloseRequest = close, icon = icon, title = "ToneShelf · " + tr("Второй экран"), state = bounds,
+    Window(onCloseRequest = close, icon = icon, title = title, state = bounds,
         undecorated = true, resizable = false, onPreviewKeyEvent = {
             if (it.type == KeyEventType.KeyDown && it.key == Key.F11) { close(); true } else false
+        }, onKeyEvent = {
+            // A newly placed Linux window may receive keys before its player has focus.
+            if (Platform.isLinux() && it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
         }) {
+        if (Platform.isLinux()) LaunchedEffect(window) {
+            while (!window.isShowing) delay(16)
+            if (!Hyprland.present(title, screen)) {
+                if (Hyprland.available && multipleDisplays) {
+                    model.displayUnavailable()
+                    return@LaunchedEffect
+                }
+                window.bounds = screen
+                bounds.placement = WindowPlacement.Fullscreen
+            }
+            placed = true
+        }
+        if (!placed) return@Window
         val state by model.displayState.collectAsState(model.state.value)
         val options = state.appearance
         val cover = rememberArtwork(model, state.current, revision = state.artworkRevision,
@@ -231,6 +263,18 @@ private fun PresentationWindow(model: PlayerModel, icon: Painter?, screen: Recta
     }
 }
 
+internal fun DesktopSettings.resetLyricSize(): DesktopSettings {
+    val defaults = DesktopSettings()
+    return copy(lyricWidth = defaults.lyricWidth, lyricHeight = defaults.lyricHeight)
+}
+
+// A narrow monitor can temporarily constrain the axis the user left alone.
+internal fun DesktopSettings.resizedLyrics(from: Rectangle, to: Rectangle) = copy(
+    lyricX = to.x, lyricY = to.y,
+    lyricWidth = if (from.width == to.width) lyricWidth else to.width.toFloat(),
+    lyricHeight = if (from.height == to.height) lyricHeight else to.height.toFloat(),
+)
+
 internal fun lyricBounds(settings: DesktopSettings, screens: List<Rectangle>): Rectangle {
     val w = settings.lyricWidth.roundToInt()
     val h = settings.lyricHeight.roundToInt()
@@ -244,8 +288,40 @@ internal fun lyricBounds(settings: DesktopSettings, screens: List<Rectangle>): R
     return floatingBounds(wanted, listOf(target), w.coerceAtMost(target.width), h.coerceAtMost(target.height))
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSettings, displays: List<Display>) {
+internal fun OverlayWindow(
+    owner: java.awt.Window?, state: WindowState, title: String, icon: Painter?, onCloseRequest: () -> Unit,
+    visible: Boolean = true, clickThrough: Boolean = false, resizable: Boolean = !clickThrough && !Platform.isLinux(),
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
+    content: @Composable WindowScope.() -> Unit,
+) {
+    // Entering or leaving the tray creates a fresh native window and needs the same renderer setup.
+    val transparent = key(owner) { overlayTransparency() }
+    key(transparent) {
+        // XWayland keeps a modeless child above its owner. A hidden owner would hide the overlay in the tray.
+        if (owner != null) {
+            val dialog = remember(state) {
+                object : DialogState {
+                    override var size by state::size
+                    override var position by state::position
+                }
+            }
+            CompositionLocalProvider(LocalAwtWindow provides owner) {
+                DialogWindow(onCloseRequest, dialog, visible, title, icon, decoration = WindowDecoration.Undecorated(),
+                    transparent = transparent, resizable = false, alwaysOnTop = true,
+                    modalityType = DialogModalityType.Modeless, onPreviewKeyEvent = onPreviewKeyEvent, content = content)
+            }
+        } else {
+            Window(onCloseRequest, state, visible, title, icon, undecorated = true, transparent = transparent,
+                resizable = resizable, alwaysOnTop = true, focusable = !clickThrough,
+                onPreviewKeyEvent = onPreviewKeyEvent, content = content)
+        }
+    }
+}
+
+@Composable
+private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSettings, displays: List<Display>, owner: java.awt.Window?) {
     val screens = remember(displays) { usableScreens().ifEmpty { displays.map { it.bounds } } }
     val fit = lyricBounds(settings, screens)
     val bounds = rememberWindowState(position = WindowPosition.Absolute(fit.x.dp, fit.y.dp),
@@ -255,7 +331,7 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
         bounds.size = requested
         bounds.position = WindowPosition.Absolute(fit.x.dp, fit.y.dp)
         snapshotFlow { bounds.position to bounds.size }.collectLatest { (position, size) ->
-            if (position !is WindowPosition.Absolute) return@collectLatest
+            if (position !is WindowPosition.Absolute || (Platform.isLinux() && size != requested)) return@collectLatest
             delay(150)
             val current = model.state.value.desktop
             val moved = current.copy(lyricX = position.x.value.roundToInt(), lyricY = position.y.value.roundToInt())
@@ -268,12 +344,13 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
     }
     val close = { model.showLyricWindow(false) }
     val clickThrough = Platform.isWindows() && settings.clickThrough
-    Window(onCloseRequest = close, state = bounds, icon = icon, title = tr("Текст поверх окон"),
-        transparent = overlayTransparency(), undecorated = true, resizable = !clickThrough, alwaysOnTop = true,
-        focusable = !clickThrough, onPreviewKeyEvent = {
+    OverlayWindow(owner, bounds, tr("Текст поверх окон"), icon, close, clickThrough = clickThrough,
+        onPreviewKeyEvent = {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
         }) {
-        LaunchedEffect(window) { window.minimumSize = java.awt.Dimension(320, 60) }
+        LaunchedEffect(window) {
+            window.minimumSize = java.awt.Dimension(DesktopSettings.lyricWidths.start.toInt(), DesktopSettings.lyricHeights.start.toInt())
+        }
         LaunchedEffect(window, clickThrough) {
             if (!clickThrough) return@LaunchedEffect
             while (!window.isDisplayable) delay(25)
@@ -294,6 +371,9 @@ private fun LyricWindow(model: PlayerModel, icon: Painter?, settings: DesktopSet
                     WindowDraggableArea { FloatingLyrics(state, model, cover) }
                     if (!clickThrough) ToolIcon(Glyph.Close, tr("Закрыть"),
                         Modifier.align(Alignment.TopEnd).padding(8.dp).size(32.dp), tint = lyricInk(settings), onClick = close)
+                    if (Platform.isLinux()) LinuxOverlayResizeHandles(window, DesktopSettings.lyricWidths, DesktopSettings.lyricHeights) { from, to ->
+                        model.setDesktop(model.state.value.desktop.resizedLyrics(from, to))
+                    }
                 }
             }
         }

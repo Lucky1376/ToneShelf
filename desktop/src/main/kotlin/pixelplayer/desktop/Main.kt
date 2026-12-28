@@ -305,6 +305,12 @@ private fun runPlayer(
             ) {
                 setFullscreen(false)
                 true
+            } else if (Platform.isLinux() && it.type == KeyEventType.KeyDown && it.key == Key.Escape &&
+                model.state.value.presenting
+            ) {
+                // Presenting on another monitor can leave focus in the main window.
+                model.present(false)
+                true
             } else if (it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.M &&
                 linuxTray != null && minimizeBehavior == MinimizeBehavior.TRAY) {
                 minimizeToTrayRequested = true
@@ -409,7 +415,8 @@ private fun runPlayer(
             }
         }
     }
-    if (modelReady && !showSplash) DesktopWindows(model, icon, fullscreen && mainVisible)
+    val overlayOwner = mainFrame.takeIf { Platform.isLinux() && mainVisible }
+    if (modelReady && !showSplash) DesktopWindows(model, icon, fullscreen && mainVisible, overlayOwner)
     if (quickSearch.value && modelReady && !showSplash) mainFrame?.let { frame ->
         QuickSearchWindow(model, frame, icon, fullscreen,
             toggleMini = { miniOwner = if (miniOwner == null) frame else null },
@@ -424,7 +431,7 @@ private fun runPlayer(
             close = { quickSearch.value = false })
     }
     miniOwner?.let { frame ->
-        FloatingPlayerWindow(model, icon, frame.bounds, visible = !fullscreen || !mainVisible,
+        FloatingPlayerWindow(model, icon, frame.bounds, overlayOwner, visible = !fullscreen || !mainVisible,
             restore = { miniOwner = null; restoreFrame(frame) }, close = { miniOwner = null })
     }
     }

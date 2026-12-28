@@ -1330,8 +1330,10 @@ VK Музыка	VK Music	VK 音乐
 Показывать управление, даже когда курсор вне окна.	Keep controls visible when the pointer leaves the window.	鼠标离开窗口时仍显示控制按钮。
 Высота свёрнутого окна	Compact height	收起时的高度
 Высота развёрнутого окна	Expanded height	展开时的高度
+Сбросить размеры мини-плеера	Reset mini player size	重置迷你播放器尺寸
 Снять закрепление	Unpin	取消固定
 Высота окна	Window height	窗口高度
+Сбросить размеры окна	Reset window size	重置窗口尺寸
 Фон строки	Lyric background	歌词背景
 Обложка	Cover	封面
 Цвет обложки	Cover color	封面颜色

@@ -471,6 +471,11 @@ private fun AppearanceOptions(
         GeometrySlider(tr("Непрозрачность"), settings.miniOpacity * 100f, 45f..100f, "%") {
             model.setAppearance(settings.copy(miniOpacity = it / 100f))
         }
+        if (Platform.isLinux() && settings != settings.resetMiniSize()) {
+            TextButton(onClick = { model.setAppearance(settings.resetMiniSize()) }) {
+                Text(tr("Сбросить размеры мини-плеера"))
+            }
+        }
     }
     Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Сворачивание окна")) {

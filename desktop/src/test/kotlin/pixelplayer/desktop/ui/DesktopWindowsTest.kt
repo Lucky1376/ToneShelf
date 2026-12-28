@@ -11,6 +11,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DesktopWindowsTest {
+    @Test fun verticalResizePreservesPreferredWidthOnANarrowMonitor() {
+        val settings = DesktopSettings(lyricWidth = 1600f)
+        val fitted = lyricBounds(settings, listOf(Rectangle(1366, 1080)))
+        val resized = fitted.dragOverlayEdge(0, -1, 0, -43, DesktopSettings.lyricWidths, DesktopSettings.lyricHeights)
+        assertEquals(1366, fitted.width)
+        val saved = settings.resizedLyrics(fitted, resized)
+        assertEquals(1600f, saved.lyricWidth)
+        assertEquals(151f, saved.lyricHeight)
+        assertEquals(1600, lyricBounds(saved, listOf(Rectangle(1920, 1080))).width)
+    }
+
+    @Test fun lyricsResizeAndResetWithoutMovingTheSavedPositionOrChangingTheFont() {
+        val settings = DesktopSettings(lyricX = -1200, lyricY = 500, lyricFont = 30f, lyricOpacity = .4f)
+        val rect = lyricBounds(settings, listOf(Rectangle(-1920, 0, 1920, 1080)))
+        assertEquals(Rectangle(-1200, 500, 820, 108), rect)
+        val resized = rect.dragOverlayEdge(1, 1, 1200, 500, DesktopSettings.lyricWidths, DesktopSettings.lyricHeights)
+        assertEquals(Rectangle(-1200, 500, 1600, 540), resized)
+        assertEquals(settings, settings.copy(lyricWidth = 1600f, lyricHeight = 540f).resetLyricSize())
+    }
+
     @Test fun lyricSizeAndCustomBackgroundAreIndependentOfTheFontAndTheme() {
         val settings = Json.decodeFromString<DesktopSettings>("""{"lyricHeight":152,"lyricBackground":"CUSTOM","lyricColor":16777215}""")
         val screen = listOf(Rectangle(0, 0, 1920, 1080))

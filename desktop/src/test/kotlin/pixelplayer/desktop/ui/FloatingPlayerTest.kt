@@ -18,6 +18,7 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.io.TempDir
+import pixelplayer.desktop.AppearanceSettings
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.library.Track
 import javax.imageio.ImageIO
@@ -81,5 +82,24 @@ class FloatingPlayerTest {
             floatingBounds(Rectangle(20, 200, 390, 74), screens, 320, 74))
         assertEquals(Rectangle(0, 798, 390, 232),
             floatingBounds(Rectangle(-850, 798, 390, 74), screens.take(1), 390, 232))
+    }
+
+    @Test fun resizingKeepsTheOppositeEdgesFixedAndUsesTheCurrentHeightLimits() {
+        val widths = AppearanceSettings.miniWidths
+        val heights = AppearanceSettings.miniHeights
+        val expandedHeights = AppearanceSettings.miniExpandedHeights
+        val compact = Rectangle(-600, 150, 390, 74)
+        assertEquals(Rectangle(-650, 132, 440, 92), compact.dragOverlayEdge(-1, -1, -50, -18, widths, heights))
+        assertEquals(Rectangle(-530, 150, 320, 74), compact.dragOverlayEdge(-1, 0, 100, -90, widths, heights))
+        assertEquals(Rectangle(-600, 150, 960, 152), compact.dragOverlayEdge(1, 1, 900, 200, widths, heights))
+        val open = Rectangle(100, 160, 390, 220)
+        assertEquals(Rectangle(100, 164, 390, 216), open.dragOverlayEdge(0, -1, 60, 90, widths, expandedHeights))
+        assertEquals(Rectangle(100, 160, 420, 460), open.dragOverlayEdge(1, 1, 30, 500, widths, expandedHeights))
+    }
+
+    @Test fun resettingTiledDimensionsPreservesPinningOpacityAndOtherAppearanceSettings() {
+        val look = AppearanceSettings.Default.copy(miniPinned = true, miniOpacity = .7f, animations = false)
+        val tiled = look.copy(miniWidthDp = 913f, miniHeightDp = 152f, miniExpandedHeightDp = 256f)
+        assertEquals(look, tiled.resetMiniSize())
     }
 }

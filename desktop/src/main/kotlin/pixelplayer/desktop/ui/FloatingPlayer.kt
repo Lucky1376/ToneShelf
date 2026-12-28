@@ -24,9 +24,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
+import com.sun.jna.Platform
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -37,6 +37,7 @@ import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
 import pixelplayer.desktop.library.displayTitle
+import pixelplayer.desktop.platform.Hyprland
 import pixelplayer.desktop.usableScreens
 import java.awt.Rectangle
 
@@ -46,6 +47,12 @@ internal val overlayHitArea = Color(0x01000000)
 internal fun AppearanceSettings.resizedMini(width: Float, height: Float, expanded: Boolean) =
     if (expanded) copy(miniWidthDp = width, miniExpandedHeightDp = height).normalized()
     else copy(miniWidthDp = width, miniHeightDp = height).normalized()
+
+internal fun AppearanceSettings.resetMiniSize() = copy(
+    miniWidthDp = AppearanceSettings.Default.miniWidthDp,
+    miniHeightDp = AppearanceSettings.Default.miniHeightDp,
+    miniExpandedHeightDp = AppearanceSettings.Default.miniExpandedHeightDp,
+)
 
 internal fun floatingBounds(anchor: Rectangle, screens: List<Rectangle>, width: Int, height: Int): Rectangle {
     val screen = screens.maxByOrNull {
@@ -58,7 +65,8 @@ internal fun floatingBounds(anchor: Rectangle, screens: List<Rectangle>, width: 
 
 @Composable
 internal fun FloatingPlayerWindow(
-    model: PlayerModel, icon: Painter?, owner: Rectangle, visible: Boolean, restore: () -> Unit, close: () -> Unit,
+    model: PlayerModel, icon: Painter?, anchorFrame: Rectangle, owner: java.awt.Window?, visible: Boolean,
+    restore: () -> Unit, close: () -> Unit,
 ) {
     val state by model.displayState.collectAsState(model.state.value)
     val settings = state.appearance
@@ -71,8 +79,8 @@ internal fun FloatingPlayerWindow(
     var lift by remember { mutableIntStateOf(0) }
     val height = if (large) settings.miniExpandedHeightDp.dp else settings.miniHeightDp.dp
     val anchor = remember {
-        val x = owner.x + (owner.width - width.value.toInt() - 24).coerceAtLeast(0)
-        floatingBounds(Rectangle(x, owner.y + 64, width.value.toInt(), height.value.toInt()),
+        val x = anchorFrame.x + (anchorFrame.width - width.value.toInt() - 24).coerceAtLeast(0)
+        floatingBounds(Rectangle(x, anchorFrame.y + 64, width.value.toInt(), height.value.toInt()),
             usableScreens(), width.value.toInt(), height.value.toInt())
     }
     val bounds = rememberWindowState(position = WindowPosition.Absolute(anchor.x.dp, anchor.y.dp),
@@ -80,18 +88,40 @@ internal fun FloatingPlayerWindow(
     val input = remember { MutableInteractionSource() }
     val hovered by input.collectIsHoveredAsState()
     var keyboard by remember { mutableStateOf(false) }
-    Window(onCloseRequest = close, state = bounds, visible = visible, icon = icon, title = tr("Плавающий мини-плеер"),
-        transparent = overlayTransparency(), undecorated = true, resizable = true, alwaysOnTop = true,
+    var resizing by remember { mutableStateOf(false) }
+    var staleHover by remember { mutableStateOf(false) }
+    val title = tr("Плавающий мини-плеер")
+    OverlayWindow(owner, bounds, title, icon, close, visible = visible,
         onPreviewKeyEvent = {
             if (it.type == KeyEventType.KeyDown && it.key == Key.Tab) keyboard = true
             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { close(); true } else false
         }) {
-        LaunchedEffect(visible, hovered, keyboard, hasTrack, settings.miniPinned) {
-            val show = hasTrack && (settings.miniPinned || (visible && (hovered || keyboard)))
+        val focused = LocalWindowInfo.current.isWindowFocused
+        // XWayland can keep the last pointer position when focus moves to a Wayland client.
+        LaunchedEffect(focused) { staleHover = Platform.isLinux() && !focused && hovered }
+        LaunchedEffect(hovered, focused) {
+            if (hovered || !focused) keyboard = false
+            if (!hovered) staleHover = false
+        }
+        val verifyHover = Hyprland.available && visible && hovered && focused && hasTrack && !settings.miniPinned &&
+            !keyboard && !resizing
+        LaunchedEffect(verifyHover, title, bounds.position, bounds.size) {
+            if (!verifyHover) return@LaunchedEffect
+            delay(300)
+            val rect = Hyprland.activeBounds(title) ?: return@LaunchedEffect
+            while (true) {
+                val cursor = Hyprland.cursorPosition() ?: break
+                staleHover = !rect.contains(cursor)
+                delay(300)
+            }
+        }
+        LaunchedEffect(visible, hovered, keyboard, hasTrack, settings.miniPinned, resizing, staleHover, focused) {
+            if (resizing) return@LaunchedEffect
+            val show = hasTrack && (settings.miniPinned || (visible && ((hovered && !staleHover) || keyboard)))
             if (!show && visible && hasTrack && expanded) {
                 delay(150)
                 // The window's resize grips sit above the hoverable player.
-                while (window.mousePosition != null) delay(150)
+                while (!staleHover && (!Platform.isLinux() || focused) && window.mousePosition != null) delay(150)
             }
             expanded = show
         }
@@ -120,6 +150,8 @@ internal fun FloatingPlayerWindow(
             }
             val requested = DpSize(width, height)
             bounds.size = requested
+            // Only a grip drag can change the stored size on Linux, never a compositor resize.
+            if (Platform.isLinux()) return@LaunchedEffect
             snapshotFlow { bounds.size }.collectLatest { actual ->
                 if (actual == requested) return@collectLatest
                 delay(150)
@@ -128,17 +160,22 @@ internal fun FloatingPlayerWindow(
                 if (next != look) model.setAppearance(next) else bounds.size = requested
             }
         }
-        val focused = LocalWindowInfo.current.isWindowFocused
-        LaunchedEffect(hovered, focused) { if (hovered || !focused) keyboard = false }
         CompositionLocalProvider(LocalPixelMotion provides (visible && settings.animations && (!state.desktop.game || expanded)),
             LocalArtworkRevision provides state.artworkRevision, LocalArtworkQuality provides settings.artworkQuality) {
             val art = rememberArtwork(model, state.current, size = ArtworkSize.HERO, quality = ArtworkQuality.ORIGINAL)
             val accent = if (settings.albumColors && art != null && art.hue == null) 0x808080 else settings.activeCustomAccentRgb
             PixelTheme(state.dark, art?.hue.takeIf { settings.albumColors }, accent) {
-                FloatingPlayer(state, model, art, large, restore, close,
-                    Modifier.fillMaxSize().hoverable(input).overlayFallback(MaterialTheme.colorScheme.primaryContainer),
-                    lift.dp, { reveal.value }) { content ->
-                    WindowDraggableArea(content = content)
+                Box(Modifier.fillMaxSize()) {
+                    FloatingPlayer(state, model, art, large, restore, close,
+                        Modifier.fillMaxSize().hoverable(input).overlayFallback(MaterialTheme.colorScheme.primaryContainer),
+                        lift.dp, { reveal.value }) { content ->
+                        WindowDraggableArea(content = content)
+                    }
+                    if (Platform.isLinux()) LinuxOverlayResizeHandles(window, AppearanceSettings.miniWidths,
+                        if (large) AppearanceSettings.miniExpandedHeights else AppearanceSettings.miniHeights,
+                        onDragging = { resizing = it }) { _, to ->
+                        model.setAppearance(model.state.value.appearance.resizedMini(to.width.toFloat(), to.height.toFloat(), large))
+                    }
                 }
             }
         }

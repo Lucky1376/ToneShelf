@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import java.awt.Frame
@@ -46,8 +45,7 @@ internal fun QuickSearchWindow(
     }
     val bounds = rememberWindowState(position = WindowPosition.Absolute(area.x.dp, area.y.dp),
         width = area.width.dp, height = area.height.dp)
-    Window(close, state = bounds, title = "ToneShelf · " + tr("Быстрый поиск"), icon = icon,
-        undecorated = true, transparent = overlayTransparency(), resizable = false, alwaysOnTop = true) {
+    OverlayWindow(null, bounds, "ToneShelf · " + tr("Быстрый поиск"), icon, close, resizable = false) {
         LaunchedEffect(window) {
             while (!window.isShowing) delay(16)
             activateWindow(window)

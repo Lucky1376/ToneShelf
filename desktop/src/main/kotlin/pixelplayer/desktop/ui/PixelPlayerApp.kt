@@ -307,7 +307,11 @@ internal fun PixelPlayerApp(
         }
     }
 
-    val animated = state.appearance.animations && motionEnabled &&
+    // Swapping the covered XWayland surface can block the presentation on the shared AWT thread.
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    val covered = Platform.isLinux() && state.presenting && !fullscreen &&
+        state.desktop.displayId == androidx.compose.ui.awt.LocalAwtWindow.current?.graphicsConfiguration?.device?.getIDstring()
+    val animated = state.appearance.animations && motionEnabled && !covered &&
         (fullscreen || !state.desktop.game || androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused)
     var keyboardFocus by remember { mutableStateOf(false) }
     val inputMode = Modifier.pointerInput(Unit) {
