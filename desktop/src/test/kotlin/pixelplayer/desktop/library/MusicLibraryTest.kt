@@ -25,6 +25,71 @@ import kotlin.test.assertTrue
 
 class MusicLibraryTest {
     @Test
+    fun downloadRootsJoinTheLibraryWithoutBecomingManualFolders() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val jio = dir.resolve("jio").createDirectory()
+        val vk = dir.resolve("vk").createDirectory()
+        val soulseek = music.resolve("soulseek").createDirectory()
+        val shared = writeWav(soulseek.resolve("shared.wav"))
+        val jioSong = writeWav(jio.resolve("jio.wav"))
+        val vkSong = writeWav(vk.resolve("vk.wav"))
+        Files.write(vk.resolve("unfinished.wav.part"), byteArrayOf(1))
+        Files.createFile(jio.resolve("empty.flac"))
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            library.scan(music)
+            library.scanDownloadFolders(listOf(jio, vk, soulseek, jio))
+            assertEquals(listOf(music.toRealPath().toString()), library.folders())
+            assertEquals(setOf(shared, jioSong, vkSong).map { it.toRealPath().toString() }.toSet(),
+                library.tracks().map(Track::path).toSet())
+            assertEquals(3, library.tracks().size)
+            val edited = library.updateTags(library.readTrack(jioSong), TrackEdits(title = "Загруженный трек", artist = "Артист"))
+            val tracks = library.tracks()
+            val groups = groupLibrary(tracks)
+            assertEquals(edited, tracks.single { it.path == edited.path })
+            assertEquals(listOf(edited), groups.artists.single { it.name == "Артист" }.tracks)
+            assertEquals(listOf(edited), searchLibrary("загруженный", tracks, groups).tracks)
+            library.setServiceDownloads(setOf(edited.path))
+            library.recordListening(edited.path, 10_000L, completed = true)
+            assertTrue(library.listeningStats().isEmpty())
+
+            Files.delete(vkSong)
+            library.scanDownloadFolders(listOf(jio, vk))
+            assertEquals(2, library.tracks().size)
+            library.scanDownloadFolders(emptyList())
+            assertEquals(listOf(shared.toRealPath().toString()), library.tracks().map(Track::path))
+            assertTrue(Files.exists(jioSong))
+        }
+    }
+
+    @Test
+    fun albumArtistCanBeClearedAndChangedInFlacWithLegacyAliases() = tempProfile { dir ->
+        // 0.1 seconds of generated silence, including a FLAC padding block.
+        val silence = "ZkxhQwAAACISABIAAAANAAANCsRA8AAAETrqd1mm6BHm3yxYfVK3laE2BAAADgYAAABmZm1wZWcAAAAAgQAAQ" +
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/+HkIABE5jAAAAMQN"
+        val file = Files.write(dir.resolve("legacy.flac"), Base64.getDecoder().decode(silence))
+        val audio = org.jaudiotagger.audio.AudioFileIO.read(file.toFile())
+        val tag = audio.tagOrCreateAndSetDefault as org.jaudiotagger.tag.flac.FlacTag
+        val aliases = listOf("ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST")
+        aliases.forEach { tag.setField(it, "Старый исполнитель") }
+        tag.setField("ALBUMARTIST_CREDIT", "Сохранённое примечание")
+        org.jaudiotagger.audio.AudioFileIO.write(audio)
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            val old = library.readTrack(file)
+            assertEquals("Старый исполнитель", old.albumArtist)
+            val cleared = library.updateTags(old, TrackEdits(albumArtist = "", title = "Название"))
+            assertEquals("Название", cleared.title)
+            assertEquals("", cleared.albumArtist)
+            val saved = org.jaudiotagger.audio.AudioFileIO.read(file.toFile()).tag as org.jaudiotagger.tag.flac.FlacTag
+            assertTrue(aliases.all { saved.getFirst(it).isEmpty() })
+            assertEquals("Сохранённое примечание", saved.getFirst("ALBUMARTIST_CREDIT"))
+            val renamed = library.updateTags(cleared, TrackEdits(albumArtist = "Новый исполнитель"))
+            assertEquals("Новый исполнитель", renamed.albumArtist)
+            assertEquals(old.durationMs, renamed.durationMs)
+            assertEquals(2, library.metadataBackups(old).size)
+        }
+    }
+
+    @Test
     fun checkupSeparatesExactAndPossibleCopiesFromMissingFilesAndTags() = tempProfile { dir ->
         val music = dir.resolve("music").createDirectory()
         val first = writeWav(music.resolve("track.wav"))

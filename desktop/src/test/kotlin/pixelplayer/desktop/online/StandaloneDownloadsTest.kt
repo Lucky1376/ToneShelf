@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.Preferences
 import pixelplayer.desktop.PreferencesStore
+import pixelplayer.desktop.library.searchLibrary
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -92,11 +93,28 @@ class StandaloneDownloadsTest {
         val target = Files.write(folder.resolve("Artist - Track [VK -10_25].mp3"), ByteArray(9))
         val other = Files.write(folder.resolve("Artist - Other [VK -10_26].mp3"), ByteArray(15))
         val unrelated = Files.write(folder.resolve("Keep me.mp3"), ByteArray(11))
-        PreferencesStore(profile.resolve("preferences.json")).write(Preferences(vkDownloadFolder = folder.toString()))
+        val jioFolder = Files.createDirectory(root.resolve("Jio"))
+        val jio = Files.write(jioFolder.resolve("Jio.flac"), ByteArray(9))
+        val soulseekFolder = Files.createDirectory(root.resolve("Soulseek"))
+        val soulseek = Files.write(soulseekFolder.resolve("Soulseek.flac"), ByteArray(9))
+        PreferencesStore(profile.resolve("preferences.json")).write(Preferences(
+            vkDownloadFolder = folder.toString(),
+            jioSaavnDownloadFolder = jioFolder.toString(),
+            soulseekDownloadFolder = soulseekFolder.toString(),
+        ))
 
         withContext(Dispatchers.Swing) {
             PlayerModel(profile).use { model ->
                 withTimeout(10_000) { model.startupReady.first { it } }
+                assertEquals(setOf(target, other, unrelated, jio, soulseek).map { it.toRealPath().toString() }.toSet(),
+                    model.state.value.tracks.map { it.path }.toSet())
+                assertTrue(model.state.value.folders.isEmpty())
+                val search = searchLibrary("Artist Track", model.state.value.tracks, model.libraryGroups)
+                assertEquals("Track", search.tracks.single().title)
+                assertEquals("Artist", search.tracks.single().artist)
+                assertTrue(model.libraryGroups.artists.single { it.name == "Artist" }.tracks.any {
+                    it.path == target.toRealPath().toString()
+                })
                 val cache = Files.write(profile.resolve("vk-play/-10_25.audio"), ByteArray(20))
                 model.refreshStandaloneDownloads()
                 withTimeout(10_000) { model.state.first { it.standaloneDownloads.size == 2 && it.vkDownloaded.size == 2 } }
@@ -108,6 +126,13 @@ class StandaloneDownloadsTest {
                 assertFalse(Files.exists(target))
                 assertTrue(Files.exists(cache))
                 assertTrue(Files.exists(unrelated))
+                assertFalse(updated.tracks.any { it.path == target.toString() })
+                model.setJioSaavnDownloadFolder(soulseekFolder)
+                val changed = withTimeout(10_000) { model.state.first { state ->
+                    state.tracks.none { it.path == jio.toString() }
+                } }
+                assertEquals(1, changed.tracks.count { it.path == soulseek.toString() })
+                assertTrue(Files.exists(jio))
             }
         }
     }
