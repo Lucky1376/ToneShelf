@@ -2,9 +2,9 @@ name: Build ToneShelf Android
 
 on:
   push:
-    branches: ['android-*']
+    branches: [android, 'android-*']
   pull_request:
-    branches: [toneshelf, 'android-*']
+    branches: [toneshelf, android, 'android-*']
   workflow_dispatch:
     inputs:
       sign:
@@ -98,8 +98,9 @@ jobs:
             badging=$("$aapt" dump badging "$apk")
             grep -Fq "name='org.toneshelf' versionCode='$code' versionName='$version'" <<< "$badging"
             grep -Fxq "native-code: '$abi'" <<< "$badging"
-            if grep -q '^application-debuggable' <<< "$badging"; then
-              echo 'Unexpected debuggable APK' >&2
+            manifest=$("$aapt" dump xmltree "$apk" --file AndroidManifest.xml)
+            if grep -q '^application-debuggable' <<< "$badging" || grep -Eq 'android:testOnly[^=]*=(true|0xffffffff)' <<< "$manifest"; then
+              echo 'Unexpected debuggable or test-only APK' >&2
               exit 1
             fi
             cp "$apk" "$RUNNER_TEMP/toneshelf-android/ToneShelf-Android-$version-$abi-$code-unsigned.apk"
@@ -108,7 +109,7 @@ jobs:
           gzip -c app/build/outputs/mapping/release/mapping.txt > "$RUNNER_TEMP/toneshelf-android/ToneShelf-$version-mapping.txt.gz"
 
       - name: Sign with the ToneShelf update key
-        if: inputs.sign
+        if: inputs.sign && github.repository == 'Lucky1376/ToneShelf'
         env:
           TONESHELF_KEYSTORE_B64: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_B64 }}
           TONESHELF_KEYSTORE_PASSWORD: ${{ secrets.TONESHELF_ANDROID_KEYSTORE_PASSWORD }}

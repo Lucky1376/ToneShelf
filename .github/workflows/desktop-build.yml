@@ -209,7 +209,7 @@ jobs:
         if: needs.version.outputs.packages == 'true'
         shell: pwsh
         run: .\gradlew.bat -p desktop "-PwixToolsetDir=$env:WIX_DIR" packagePortableZip packageExe packageMsi
-      - name: Check Windows portable update format
+      - name: Check the portable update format and stage Windows packages
         if: needs.version.outputs.packages == 'true'
         shell: pwsh
         run: |
@@ -222,14 +222,15 @@ jobs:
           if ($installedConfig -contains 'java-options=-Dtoneshelf.package=zip') {
             throw 'Windows installers must use the installed application update format'
           }
+          # Keep all three files at the artifact root when Actions merges the downloads.
+          $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/toneshelf-windows"
+          $main = "desktop/build/compose/binaries/main"
+          Copy-Item -LiteralPath $archive, "$main/exe/ToneShelf-$env:VERSION.exe", "$main/msi/ToneShelf-$env:VERSION.msi" -Destination $stage.FullName
       - uses: actions/upload-artifact@v6
         if: needs.version.outputs.packages == 'true'
         with:
           name: toneshelf-windows-x64
-          path: |
-            desktop/build/compose/binaries/main/portable/ToneShelf-${{ env.VERSION }}-windows-x64.zip
-            desktop/build/compose/binaries/main/exe/ToneShelf-${{ env.VERSION }}.exe
-            desktop/build/compose/binaries/main/msi/ToneShelf-${{ env.VERSION }}.msi
+          path: ${{ runner.temp }}/toneshelf-windows/
           if-no-files-found: error
           compression-level: 0
 
@@ -292,11 +293,16 @@ jobs:
                      "ToneShelf-Android-$VERSION-arm64-v8a-$ANDROID_CODE.apk" \
                      "ToneShelf-Android-$VERSION-armeabi-v7a-$ANDROID_CODE.apk")
           for package in "${packages[@]}"; do
-            test -s "$package"
+            if [[ ! -s "$package" ]]; then
+              echo "::error::Missing or empty package: $package"
+              exit 1
+            fi
           done
           source_archive="ToneShelf-$VERSION-source.tar.gz"
           git -C "$GITHUB_WORKSPACE" archive --prefix="ToneShelf-$VERSION/" --format=tar.gz -o "$PWD/$source_archive" "$GITHUB_SHA"
           sha256sum "${packages[@]}" "$source_archive" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          tar -tzf "$source_archive" "ToneShelf-$VERSION/desktop/build.gradle.kts" "ToneShelf-$VERSION/android/app/build.gradle.kts"
           python3 "$GITHUB_WORKSPACE/.github/scripts/render_release_notes.py" \
             "$GITHUB_REPOSITORY" "$VERSION" "$RUNNER_TEMP/release-changelog.md" "$RUNNER_TEMP/release-notes.md" \
             --android-code "$ANDROID_CODE" "${packages[@]}" "$source_archive" SHA256SUMS
