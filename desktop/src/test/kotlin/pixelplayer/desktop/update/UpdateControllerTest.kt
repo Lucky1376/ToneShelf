@@ -88,6 +88,61 @@ class UpdateControllerTest {
     }
 
     @Test
+    fun windowsUsesTheDefaultLauncherAfterVerification() = runBlocking {
+        if (!Platform.isWindows()) return@runBlocking
+        val exe = Path.of(System.getProperty("java.home"), "bin", "java.exe")
+        val msi = installer.resolveSibling("Обновление ToneShelf 1.1.0.msi")
+        assertEquals(listOf(exe.toString()), windowsInstallerProcess(exe).command())
+        val command = windowsInstallerProcess(msi).command()
+        assertTrue(command.first().endsWith("System32\\msiexec.exe", ignoreCase = true))
+        assertEquals(listOf("/i", msi.toString()), command.drop(1))
+        // Running the JDK launcher without arguments is a harmless way to exercise a real EXE.
+        val source = object : Source() {
+            override suspend fun download(release: UpdateRelease, onProgress: (Long, Long) -> Unit) = exe
+        }
+        val controller = UpdateController(this, source, "0.1.0")
+        withTimeout(5_000) {
+            controller.check()
+            controller.state.first { it is UpdateState.Available }
+            controller.download()
+            controller.state.first { it is UpdateState.Ready }
+            val started = CompletableDeferred<Unit>()
+            controller.install { started.complete(Unit) }
+            started.await()
+        }
+        Unit
+    }
+
+    @Test
+    fun failedWindowsLaunchKeepsTheFileAndRechecksItOnRetry() = runBlocking {
+        withTimeout(3_000) {
+            var checks = 0
+            val source = object : Source() {
+                override suspend fun verify(release: UpdateRelease, installer: Path) {
+                    if (++checks > 1) throw IOException("File changed")
+                }
+            }
+            val opened = CompletableDeferred<Path>()
+            val controller = UpdateController(this, source, "0.1.0", openPath = { opened.complete(it) }) {
+                throw IOException("Unable to start")
+            }
+            controller.check()
+            controller.state.first { it is UpdateState.Available }
+            controller.download()
+            controller.state.first { it is UpdateState.Ready }
+            controller.install { error("must stay open") }
+            assertEquals(UpdateState.Failed(UpdateError.INSTALL, release, installer),
+                controller.state.first { it is UpdateState.Failed })
+            controller.openFolder()
+            assertEquals(installer.parent, opened.await())
+            controller.install { error("must stay open") }
+            assertEquals(UpdateState.Failed(UpdateError.VERIFY, release),
+                controller.state.first { it is UpdateState.Failed && it.error == UpdateError.VERIFY })
+            assertEquals(2, checks)
+        }
+    }
+
+    @Test
     fun linuxPackagesKeepPlayerOpenAndFallbackToFolderWhenHandlerFails() = runBlocking {
         withTimeout(3_000) {
             for (format in listOf(LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM, LinuxUpdateFormat.ZIP)) {

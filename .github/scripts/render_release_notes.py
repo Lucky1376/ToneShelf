@@ -21,6 +21,8 @@ def main():
             parser.error(f"Missing or duplicate changelog section: {lang}")
     # CHANGELOG nests headings under the version. Releases have their own title.
     notes = re.sub(r"^#(?=##+ )", "", notes, flags=re.MULTILINE)
+    # GitHub Releases already renders a newline as a break, unlike CHANGELOG.md.
+    notes = notes.replace("<br>\n", "\n")
 
     tag = f"ToneShelf-v{args.version}"
     prefix = f"ToneShelf-{args.version}"
