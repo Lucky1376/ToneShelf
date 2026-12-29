@@ -104,23 +104,20 @@ internal object Waveform {
                 currentCoroutineContext().ensureActive()
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (emptyPolls > 250 || now - started > 60_000L) return null
-                // Keep the decoder fed instead of waiting for a single output after every input.
-                var queued = 0
-                while (!eos && queued < 8) {
-                    val input = instance.dequeueInputBuffer(0)
-                    if (input < 0) break
-                    val buffer = instance.getInputBuffer(input) ?: return null
-                    val bytes = extractor.readSampleData(buffer, 0)
-                    if (bytes < 0) {
-                        instance.queueInputBuffer(input, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        eos = true
-                    } else {
-                        instance.queueInputBuffer(input, 0, bytes, extractor.sampleTime, 0)
-                        extractor.advance()
+                if (!eos) {
+                    val input = instance.dequeueInputBuffer(1500)
+                    if (input >= 0) {
+                        val bytes = extractor.readSampleData(instance.getInputBuffer(input) ?: return null,0)
+                        if (bytes < 0) {
+                            instance.queueInputBuffer(input,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            eos = true
+                        } else {
+                            instance.queueInputBuffer(input,0,bytes,extractor.sampleTime,0)
+                            extractor.advance()
+                        }
                     }
-                    queued++
                 }
-                val output = instance.dequeueOutputBuffer(info, if (queued > 0) 0L else 4_000L)
+                val output = instance.dequeueOutputBuffer(info, 3500)
                 when {
                     output >= 0 -> {
                         emptyPolls = 0
@@ -136,7 +133,7 @@ internal object Waveform {
                         // Only the final envelope goes to disk or memory. Previews never outlive this request.
                         if (now >= nextPreview) {
                             envelope(bins, energy, counts)?.let { preview(it.levels()) }
-                            nextPreview = now + 120L
+                            nextPreview = now + 160L
                         }
                     }
                     output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
@@ -145,7 +142,7 @@ internal object Waveform {
                         channels = actual.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         encoding = actual.getInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT)
                     }
-                    else -> if (queued == 0) emptyPolls++
+                    else -> emptyPolls++
                 }
             }
             return envelope(bins, energy, counts)

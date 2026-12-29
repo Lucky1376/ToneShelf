@@ -72,6 +72,20 @@ class StudioAudioTest {
         assertThat(pcm.position()).isEqualTo(0)
     }
 
+    @Test fun floatingPcmUsesOnlyTheValidRangeAndKeepsTheDecoderPosition() {
+        val data = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder())
+        data.putFloat(0, 20f).putFloat(4, -1f).putFloat(8, Float.NaN)
+            .putFloat(12, -.5f).putFloat(16, 0f).putFloat(20, 1f)
+        data.position(4)
+        val bins = FloatArray(2)
+        val energy = DoubleArray(2)
+        val counts = IntArray(2)
+        Waveform.accumulate(data, 4, 16, true, 2, 2, 0, 1_000_000, bins, energy, counts)
+        assertThat(data.position()).isEqualTo(4)
+        assertThat(bins.toList()).containsExactly(1f, .5f).inOrder()
+        assertThat(counts.toList()).containsExactly(2, 2).inOrder()
+    }
+
     @Test fun partialWaveformUsesOnlyDecodedSamplesAndCannotChangeAfterDelivery() {
         val bins = FloatArray(4)
         val energy = DoubleArray(4)
