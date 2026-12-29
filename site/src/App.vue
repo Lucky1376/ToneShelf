@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import {
-  mdiAndroid, mdiArrowDown, mdiArrowTopRight, mdiChevronDown, mdiClose, mdiDownload,
-  mdiGithub, mdiLinux, mdiMenu, mdiMicrosoftWindows, mdiTranslate, mdiWeatherNight, mdiWhiteBalanceSunny,
-} from '@mdi/js'
+import { mdiAndroid, mdiGithub, mdiLinux, mdiMicrosoftWindows } from '@mdi/js'
+import { glyph } from './icons'
 import { tr, toggleLanguage, ru } from './locale'
 import { detectPlatform, downloads, files, platforms, repo, type Platform } from './release'
-import { choose, info, playing, toggle, track } from './player'
+import { choose, info, mobile, playing, toggle, track } from './player'
 import { tracks } from './tracks'
 import Icon from './Icon.vue'
 import Player from './Player.vue'
@@ -16,7 +14,7 @@ import Transport from './Transport.vue'
 
 const detected = detectPlatform(navigator.userAgent)
 const platform = ref<Platform>(detected ?? 'Windows')
-const mobile = ref(detected === 'Android' || /iPhone|iPad|iPod/.test(navigator.userAgent) || window.innerWidth <= 760)
+mobile.value = detected === 'Android' || /iPhone|iPad|iPod/.test(navigator.userAgent) || window.innerWidth <= 760
 const light = ref(false)
 const icons = { Windows: mdiMicrosoftWindows, Linux: mdiLinux, Android: mdiAndroid }
 const menu = ref<'nav' | 'versions'>()
@@ -54,7 +52,8 @@ const theme = computed(() => ({
 const nightLabel = computed(() => light.value ? tr('Тёмная тема', 'Dark theme') : tr('Светлая тема', 'Light theme'))
 
 function closeOutside(event: Event) {
-  if (!(event.target as Element).closest('.popup-holder')) menu.value = undefined
+  // The menu icon can change before the click reaches document.
+  if (!event.composedPath().some(node => node instanceof Element && node.classList.contains('popup-holder'))) menu.value = undefined
 }
 function shortcuts(event: KeyboardEvent) {
   if (event.key === 'Escape') menu.value = undefined
@@ -98,23 +97,23 @@ onUnmounted(() => {
     <main>
       <section id="player" ref="hero" class="opening">
         <div class="sky" aria-hidden="true">
-          <Transition name="scene"><img :key="backdrop" :src="backdrop" alt="" fetchpriority="high"></Transition>
+          <Transition name="fade-picture"><img :key="backdrop" :src="backdrop" alt="" fetchpriority="high"></Transition>
         </div>
         <header class="top wrap">
           <a class="brand" href="#player" rel="home"><img src="/mark.svg" alt="">ToneShelf</a>
           <div class="popup-holder navigation">
             <button class="icon-btn burger" :aria-label="tr('Меню', 'Menu')" :aria-expanded="menu === 'nav'" aria-controls="sections"
-              @click="menu = menu === 'nav' ? undefined : 'nav'"><Icon :path="menu === 'nav' ? mdiClose : mdiMenu" /></button>
+              @click="menu = menu === 'nav' ? undefined : 'nav'"><Icon :path="menu === 'nav' ? glyph.close : glyph.menu" /></button>
             <nav id="sections" :class="{ expanded: menu === 'nav' }">
               <a v-for="[href, label] in nav" :key="href" :href="href" @click="menu = undefined">{{ label }}</a>
             </nav>
           </div>
           <div class="utilities">
             <button class="icon-btn theme" :aria-label="nightLabel" :title="nightLabel" @click="light = !light">
-              <Icon :path="light ? mdiWeatherNight : mdiWhiteBalanceSunny" />
+              <Icon :path="light ? glyph.moon : glyph.sun" />
             </button>
             <button class="language" :aria-label="tr('Switch to English', 'Переключить на русский')" :title="tr('English', 'Русский')" @click="toggleLanguage">
-              <Icon :path="mdiTranslate" />{{ tr('RU', 'EN') }}
+              <Icon :path="glyph.translate" />{{ tr('RU', 'EN') }}
             </button>
             <a class="git" :href="repo" target="_blank" rel="noopener" aria-label="GitHub">
               <Icon :path="mdiGithub" /><span>GitHub</span>
@@ -133,19 +132,19 @@ onUnmounted(() => {
               <div class="split popup-holder">
                 <a class="cta" :href="detected === 'Windows' ? files + downloads.Windows[0]!.name : '#download'"
                   @click="selectVersion(detected ?? platform)">
-                  <Icon :path="detected ? icons[detected] : mdiDownload" />{{ getLabel }}
+                  <Icon :path="detected ? icons[detected] : glyph.download" />{{ getLabel }}
                 </a>
                 <button class="more" :aria-label="tr('Другие версии', 'Other versions')" :aria-expanded="menu === 'versions'"
                   aria-controls="versions" @click="menu = menu === 'versions' ? undefined : 'versions'">
-                  <Icon :path="mdiChevronDown" />
+                  <Icon :path="glyph.expand" />
                 </button>
                 <div v-if="menu === 'versions'" id="versions" class="popup">
                   <a v-for="item of platforms" :key="item" href="#download" @click="selectVersion(item)">
-                    <Icon :path="icons[item]" />{{ item }}<Icon :path="mdiArrowDown" />
+                    <Icon :path="icons[item]" />{{ item }}<Icon :path="glyph.arrowDown" />
                   </a>
                 </div>
               </div>
-              <a class="other" href="#download">{{ tr('Все платформы', 'All platforms') }}<Icon :path="mdiArrowTopRight" /></a>
+              <a class="other" href="#download">{{ tr('Все платформы', 'All platforms') }}<Icon :path="glyph.external" /></a>
             </div>
             <div class="samples" role="group" :aria-label="tr('Демотреки', 'Demo tracks')">
               <p>{{ tr('Попробуйте плеер', 'Try the player') }}</p>
@@ -159,9 +158,9 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <Player ref="player" v-model="mobile" />
+          <Player ref="player" />
         </div>
-        <a class="down" href="#features" :aria-label="tr('К возможностям', 'Explore features')"><Icon :path="mdiChevronDown" /></a>
+        <a class="down" href="#features" :aria-label="tr('К возможностям', 'Explore features')"><Icon :path="glyph.expand" /></a>
       </section>
       <Showcase @expand="player?.open()" />
       <Download v-model="platform" :icons="icons" />

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { mdiArrowTopRight, mdiChevronDown, mdiDownload } from '@mdi/js'
+import { glyph } from './icons'
 import { tr } from './locale'
 import { downloads, platforms, files, release, version, type Platform } from './release'
 import Icon from './Icon.vue'
@@ -43,14 +43,14 @@ const hints = computed<Record<string, string>>(() => ({
       </div>
       <div class="packages">
         <a v-for="item of packages" :key="item.name" :href="files + item.name" :title="item.name">
-          <Icon :path="mdiDownload" />
+          <Icon :path="glyph.download" />
           <span>{{ item.label }}<small>{{ system === 'Android' && 'arch' in item ? item.arch : hints[item.label] }}</small></span>
         </a>
       </div>
       <details class="install" :key="system">
         <summary>
           {{ system === 'Linux' ? tr('Какой пакет выбрать?', 'Which package do I need?') : tr('Как обновиться с 1.0.0?', 'Upgrading from 1.0.0?') }}
-          <Icon :path="mdiChevronDown" />
+          <Icon :path="glyph.expand" />
         </summary>
         <p v-if="system === 'Windows'">{{ tr(
           'Закройте ToneShelf через значок в трее. Скачайте и один раз запустите EXE или MSI вручную. Дальше обновления можно запускать из плеера. Если пользуетесь переносной версией, распакуйте ZIP в новую папку.',
@@ -66,8 +66,8 @@ const hints = computed<Record<string, string>>(() => ({
         ) }}</p>
       </details>
       <div class="notes">
-        <a :href="release">{{ tr('Что нового в ', 'What’s new in ') + version }}<Icon :path="mdiArrowTopRight" /></a>
-        <a :href="files + 'SHA256SUMS'">{{ tr('Контрольные суммы', 'Checksums') }}<Icon :path="mdiArrowTopRight" /></a>
+        <a :href="release">{{ tr('Что нового в ', 'What’s new in ') + version }}<Icon :path="glyph.external" /></a>
+        <a :href="files + 'SHA256SUMS'">{{ tr('Контрольные суммы', 'Checksums') }}<Icon :path="glyph.external" /></a>
       </div>
     </div>
   </section>

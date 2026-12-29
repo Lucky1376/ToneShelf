@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, writeFileSync } from 'node:fs'
+import { readdirSync, statSync, writeFileSync } from 'node:fs'
 
 // Run once per set of trimmed previews. Visitors never need to decode audio to draw the seek bar.
 const previews = {}
@@ -15,8 +15,10 @@ for (const file of readdirSync('public/audio').filter(name => name.endsWith('.mp
   })
   const max = Math.max(...peaks)
   if (!max) throw new Error('Empty preview ' + file)
+  const seconds = values.length / 16000
   previews[file.slice(0, -4)] = {
-    seconds: values.length / 16000,
+    seconds,
+    kbps: Math.round(statSync('public/audio/' + file).size * 8 / 1000 / seconds),
     peaks: peaks.map(level => Math.round(100 * level / max)),
   }
 }

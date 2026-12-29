@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiFullscreen } from '@mdi/js'
+import { computed, nextTick, ref } from 'vue'
+import { glyph } from './icons'
 import { tr, ru } from './locale'
 import Icon from './Icon.vue'
 
@@ -27,9 +27,10 @@ const images = computed(() => slides.map(([id, russian, english]) => {
   }
 }))
 const slide = computed(() => images.value[current.value]!)
-function open(i = 0) {
+async function open(i = 0) {
   current.value = i
   visible.value = true
+  await nextTick()
   dialog.value?.showModal()
 }
 function move(step: number) {
@@ -43,23 +44,25 @@ defineExpose({ open })
     <button class="shots" :aria-label="tr('Посмотреть скриншоты', 'View screenshots')" @click="open()">
       <img class="pc-shot" :src="images[0]!.src" :alt="images[0]!.label" loading="lazy">
       <img class="phone-shot" :src="images[2]!.src" :alt="images[2]!.label" loading="lazy">
-      <span><Icon :path="mdiFullscreen" />{{ tr('Скриншоты', 'Screenshots') }}</span>
+      <span><Icon :path="glyph.fullscreen" />{{ tr('Скриншоты', 'Screenshots') }}</span>
     </button>
   </div>
   <dialog ref="dialog" class="gallery" :aria-label="tr('Скриншоты', 'Screenshots')" @close="visible = false"
     @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)">
-    <div v-if="visible" class="gallery-body" @click.self="dialog?.close()">
-      <div class="gallery-head">
-        <h3 aria-live="polite">{{ slide.label }}</h3>
-        <button class="icon-btn" :aria-label="tr('Закрыть', 'Close')" @click="dialog?.close()"><Icon :path="mdiClose" /></button>
+    <Transition name="dialog-view">
+      <div v-if="visible" class="gallery-body" @click.self="dialog?.close()">
+        <div class="gallery-head">
+          <h3 aria-live="polite">{{ slide.label }}</h3>
+          <button class="icon-btn" :aria-label="tr('Закрыть', 'Close')" @click="dialog?.close()"><Icon :path="glyph.close" /></button>
+        </div>
+        <Transition name="panel"><img :key="slide.src" :src="slide.src" :alt="slide.label"></Transition>
+        <div class="gallery-nav">
+          <button class="icon-btn" :aria-label="tr('Предыдущий снимок', 'Previous screenshot')" @click="move(-1)"><Icon :path="glyph.chevronLeft" /></button>
+          <span>{{ current + 1 }} / {{ slides.length }}</span>
+          <button class="icon-btn" :aria-label="tr('Следующий снимок', 'Next screenshot')" @click="move(1)"><Icon :path="glyph.chevronRight" /></button>
+        </div>
       </div>
-      <img :key="slide.src" :src="slide.src" :alt="slide.label">
-      <div class="gallery-nav">
-        <button class="icon-btn" :aria-label="tr('Предыдущий снимок', 'Previous screenshot')" @click="move(-1)"><Icon :path="mdiChevronLeft" /></button>
-        <span>{{ current + 1 }} / {{ slides.length }}</span>
-        <button class="icon-btn" :aria-label="tr('Следующий снимок', 'Next screenshot')" @click="move(1)"><Icon :path="mdiChevronRight" /></button>
-      </div>
-    </div>
+    </Transition>
   </dialog>
 </template>
 
@@ -99,7 +102,7 @@ defineExpose({ open })
 .gallery .icon-btn { background: #ffffff19 }
 .gallery .icon-btn:hover { background: #ffffff39 }
 .gallery-nav span { font-variant-numeric: tabular-nums }
-.gallery img { object-fit: contain; max-height: 100%; border-radius: 12px; animation: reveal .3s ease }
+.gallery img { grid-area: 2 / 1; object-fit: contain; max-height: 100%; border-radius: 12px }
 @media (max-width: 760px) {
   .shots span { font-size: .87rem; bottom: -10px }
   .gallery-head h3 { font-size: 1.04rem }

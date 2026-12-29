@@ -50,22 +50,12 @@
 }
 .studio-play:hover > span { border-radius: 31%; transform: scale(1.07) }
 .studio-play .icon { width: 49% }
-.shape-picker { display: flex; gap: 4px }
-.shape-picker button, .full {
-  background: color-mix(in srgb, var(--panel) 79%, transparent);
-  display: grid; place-items: center; width: clamp(52px, 5vw, 66px); height: 52px;
+.full {
+  display: flex; align-items: center; gap: 9px; padding: 0 23px; height: 52px;
+  background: var(--panel); flex-shrink: 0; border-radius: 50px; font-weight: 630;
   transition: background .28s, border-radius .38s var(--spring);
-  border-radius: 9px;
 }
-.shape-picker button:first-child { border-radius: 35px 9px 9px 35px }
-.shape-picker button:last-child { border-radius: 9px 35px 35px 9px }
-.shape-picker button[aria-pressed=true] { border-radius: 35px; background: var(--accent); color: var(--on-accent) }
-.shape-picker span {
-  display: block; width: 24px; height: 24px; background: currentColor;
-  border-radius: var(--round); clip-path: var(--cut, url(#flower));
-}
-.full { display: flex; background: var(--panel); width: fit-content; flex-shrink: 0; border-radius: 50px; gap: 9px; font-weight: 630; padding: 0 23px }
-.full:hover, .shape-picker button:hover { box-shadow: inset 0 0 0 2px var(--accent) }
+.full:hover { box-shadow: inset 0 0 0 2px var(--accent) }
 .moments {
   margin-top: var(--gap); display: grid; grid-template-columns: 1fr 1fr; gap: 6%;
 }
@@ -138,7 +128,7 @@
   .sources { margin-top: 16px }
   .calendar { width: 67%; padding: 4%; font-size: 13px }
   .history-art img { right: 5% }
-  .shape-picker { gap: 3px }
+
   .session { gap: 5% }
 }
 @media (max-width: 760px) {

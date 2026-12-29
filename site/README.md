@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-- `npm test` проверяет треки, привязку текста ко времени, очередь и выбор сборки.
+- `npm test` проверяет треки, битрейт, синхронизацию текста, очередь, формы обложек обеих платформ и выбор сборки.
 - `npm run build` проверяет TypeScript и создаёт статические файлы в `site/dist/`. Для проверки запустите `npm run preview`.
 - Публиковать на GitHub Pages можно содержимое `site/dist/`. Относительные пути подходят для `/ToneShelf/` и для корня собственного домена. В Git храните исходники. В сборки плеера сайт не входит. Правило `export-ignore` исключает его из архива исходников приложения.
 
@@ -43,7 +43,7 @@ npm ci
 npm run dev
 ```
 
-- `npm test` checks the tracks, timed lines, queue and download selection.
+- `npm test` checks the tracks, bitrate, timed lyrics, queue, cover shapes for both platforms and download selection.
 - `npm run build` checks TypeScript and generates static files in `site/dist/`. Use `npm run preview` to check the output.
 - To publish on GitHub Pages, serve the contents of `site/dist/`. Relative paths work under `/ToneShelf/` and at the root of a custom domain. Keep the sources in Git. The app builds omit the site. The `export-ignore` rule keeps it out of the app source archive.
 

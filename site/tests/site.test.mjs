@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { androidCovers, desktopCovers } from '../src/shapes.ts'
 import { lineAt, nextIndex, time, tracks } from '../src/tracks.ts'
 import { detectPlatform, downloads, files, release, version } from '../src/release.ts'
 
@@ -12,7 +13,8 @@ test('each preview has local media, a waveform and timed lines in both languages
       assert.match(path, /^\.\/(audio|art)\/[\w-]+\.(mp3|webp)$/)
       assert.ok(existsSync('public/' + path))
     }
-    const { peaks, seconds } = waves[track.id]
+    const { peaks, seconds, kbps } = waves[track.id]
+    assert.equal(kbps, Math.round(statSync('public/' + track.audio).size * 8 / 1000 / seconds))
     assert.equal(peaks.length, 108)
     assert.ok(peaks.every(value => value >= 0 && value <= 100))
     assert.equal(Math.max(...peaks), 100)
@@ -30,6 +32,25 @@ test('each preview has local media, a waveform and timed lines in both languages
   }
   assert.equal(time(0), '0:00')
   assert.equal(time(125.97), '2:05')
+})
+
+test('the two players use their native shapes with matching vertices for smooth morphs', () => {
+  assert.deepEqual(desktopCovers.map(c => c.id), ['round', 'square', 'circle', 'flower', 'squircle', 'diamond', 'clover', 'star', 'capsule'])
+  assert.deepEqual(androidCovers.map(c => c.id), ['round', 'circle', 'flower', 'squircle', 'square'])
+  for (const covers of [desktopCovers, androidCovers]) {
+    assert.equal(new Set(covers.map(c => c.cut)).size, covers.length)
+    for (const { cut } of covers) {
+      const points = cut.slice('polygon('.length, -1).split(',')
+      assert.equal(points.length, 192)
+      for (const point of points) {
+        const xy = point.split(' ').map(parseFloat)
+        assert.equal(xy.length, 2)
+        assert.ok(xy.every(v => v >= 0 && v <= 100), point)
+      }
+    }
+  }
+  const flower = covers => covers.find(c => c.id === 'flower').cut
+  assert.notEqual(flower(desktopCovers), flower(androidCovers))
 })
 
 test('the queue wraps in both directions, shuffle never repeats the active track', () => {
