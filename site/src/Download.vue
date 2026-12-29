@@ -47,20 +47,12 @@ const hints = computed<Record<string, string>>(() => ({
           <span>{{ item.label }}<small>{{ system === 'Android' && 'arch' in item ? item.arch : hints[item.label] }}</small></span>
         </a>
       </div>
-      <details class="install" :key="system">
+      <details v-if="system === 'Linux'" class="install">
         <summary>
-          {{ system === 'Linux' ? tr('Какой пакет выбрать?', 'Which package do I need?') : tr('Как обновиться с 1.0.0?', 'Upgrading from 1.0.0?') }}
+          {{ tr('Какой пакет выбрать?', 'Which package do I need?') }}
           <Icon :path="glyph.expand" />
         </summary>
-        <p v-if="system === 'Windows'">{{ tr(
-          'Закройте ToneShelf через значок в трее. Скачайте и один раз запустите EXE или MSI вручную. Дальше обновления можно запускать из плеера. Если пользуетесь переносной версией, распакуйте ZIP в новую папку.',
-          'Quit ToneShelf from the system tray, then download and run the EXE or MSI manually once. Future updates can start inside the app. For the portable edition, extract the ZIP into a new folder.',
-        ) }}</p>
-        <p v-else-if="system === 'Android'">{{ tr(
-          'Выберите ту же архитектуру, что и при первой установке. Сборку 10101 можно установить поверх 1.0.0 или первой 1.1.0. Удалять приложение не нужно.',
-          'Choose the same architecture as your original install. Install build 10101 over 1.0.0 or the first 1.1.0 without removing the app.',
-        ) }}</p>
-        <p v-else>{{ tr(
+        <p>{{ tr(
           'Для Debian и Ubuntu выберите DEB, для Fedora — RPM. Чтобы запустить плеер без установки, разрешите запуск AppImage или распакуйте ZIP в отдельную папку.',
           'Choose DEB for Debian or Ubuntu, or RPM for Fedora. To run without installing, mark the AppImage as executable or extract the ZIP into its own folder.',
         ) }}</p>

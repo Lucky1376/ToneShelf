@@ -1,6 +1,6 @@
 # ToneShelf · Сайт / Website
 
-[По-русски](#ru) · [English](#en)
+[lucky1376.github.io/ToneShelf](https://lucky1376.github.io/ToneShelf/) · [По-русски](#ru) · [English](#en)
 
 <a id="ru"></a>
 
@@ -18,11 +18,11 @@ npm run dev
 
 - `npm test` проверяет треки, битрейт, синхронизацию текста, очередь, формы обложек обеих платформ и выбор сборки.
 - `npm run build` проверяет TypeScript и создаёт статические файлы в `site/dist/`. Для проверки запустите `npm run preview`.
-- Публиковать на GitHub Pages можно содержимое `site/dist/`. Относительные пути подходят для `/ToneShelf/` и для корня собственного домена. В Git храните исходники. В сборки плеера сайт не входит. Правило `export-ignore` исключает его из архива исходников приложения.
+- При изменении сайта или снимков экрана в `toneshelf` [GitHub Actions](../.github/workflows/site-pages.yml) запускает тесты, собирает сайт и публикует только `site/dist/` на GitHub Pages. В сборки плеера и архив исходников приложения сайт не входит.
 
 ### Как заменить музыку
 
-1. Сохраните в `public/audio/` только выбранные MP3-фрагменты, разрешённые для публикации. Временные инструментальные демо длятся по 24 секунды. Строки в них показывают работу синхронизации.
+1. В `public/audio/` лежат пять инструментальных демо по 24 секунды. Текст показывает, как работает синхронизация. Для замены используйте только MP3-фрагменты, разрешённые для публикации.
 2. Обновите [src/tracks.ts](src/tracks.ts). Имя файла без расширения совпадает с `id`. Укажите название, исполнителя, темп, цвета и изображения. В `lines` задайте время начала каждой строки в секундах от начала фрагмента. Первую строку начните с нуля. Количество строк в обеих версиях должно совпадать.
 3. Выполните `npm run peaks` с FFmpeg в PATH или задайте переменную `FFMPEG` с путём к исполняемому файлу. Добавьте обновлённый [src/peaks.json](src/peaks.json) к изменениям. Готовая шкала появляется до загрузки звука.
 4. Проверьте оба вида плеера, переключение языка и перемотку в браузере. Для языка можно добавить `?lang=ru` или `?lang=en` к адресу.
@@ -45,11 +45,11 @@ npm run dev
 
 - `npm test` checks the tracks, bitrate, timed lyrics, queue, cover shapes for both platforms and download selection.
 - `npm run build` checks TypeScript and generates static files in `site/dist/`. Use `npm run preview` to check the output.
-- To publish on GitHub Pages, serve the contents of `site/dist/`. Relative paths work under `/ToneShelf/` and at the root of a custom domain. Keep the sources in Git. The app builds omit the site. The `export-ignore` rule keeps it out of the app source archive.
+- When the site or screenshots change on `toneshelf`, [GitHub Actions](../.github/workflows/site-pages.yml) runs the tests, builds the site and publishes only `site/dist/` to GitHub Pages. The app builds and source archive exclude the website.
 
 ### Replace the music
 
-1. Put only the selected MP3 excerpts cleared for publication in `public/audio/`. The temporary 24-second instrumentals use example text to demonstrate lyric timing.
+1. The five 24-second instrumentals in `public/audio/` use example text to demonstrate lyric timing. Use only MP3 excerpts cleared for publication when replacing them.
 2. Update [src/tracks.ts](src/tracks.ts). Match each `id` to the MP3 filename without the extension. Set the title, artist, tempo, colors and images. Each `lines` value is the start of a line in seconds relative to the excerpt. Start at zero and provide one line per timestamp in both languages.
 3. Run `npm run peaks` with FFmpeg on PATH or set the `FFMPEG` environment variable to its executable. Include the updated [src/peaks.json](src/peaks.json) in the change. The waveform renders before the audio loads.
 4. Try both player layouts, switch languages and seek through the clips in a browser. Append `?lang=ru` or `?lang=en` to choose a language.

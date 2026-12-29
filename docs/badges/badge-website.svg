@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="116" height="32"
+     viewBox="0 0 116 32" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">Website</title>
+  <rect x=".5" y=".5" width="115" height="31" rx="15.5" fill="#2c2533" stroke="#584963"/>
+  <circle cx="16" cy="16" r="11" fill="#3c3145"/>
+  <g fill="none" stroke="#a9ddff" stroke-width="1.35">
+    <circle cx="16" cy="16" r="6.5"/>
+    <ellipse cx="16" cy="16" rx="2.9" ry="6.5"/>
+    <path d="M9.5 16h13"/>
+  </g>
+  <text x="32" y="20" font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="12" fill="#f3eaf5">Website</text>
+  <rect x="86" y="4" width="26" height="24" rx="12" fill="#a9ddff"/>
+  <path d="M95 20l8-8m-8 0h8v8" fill="none" stroke="#211828" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

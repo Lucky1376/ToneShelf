@@ -128,6 +128,7 @@ def refresh(root, releases, stars, repo="Lucky1376/ToneShelf"):
                 ("license", "GPL-3.0+", "LICENSE"),
             ), strict=True)
         ]
+        top.append('<a href="https://lucky1376.github.io/ToneShelf/"><img src="docs/badges/badge-website.svg" alt="Website"></a>')
         top_html = "<p align=\"center\">\n  " + "\n  ".join(top) + "\n</p>"
         readme = replace_block(readmes[suffix], "top", top_html)
         if package_marker in readme:
