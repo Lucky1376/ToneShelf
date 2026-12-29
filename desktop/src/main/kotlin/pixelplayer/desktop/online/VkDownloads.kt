@@ -17,6 +17,29 @@ private val savedVkTrack = Regex(""" \[VK (-?\d+_\d+)](?: \([0-9]+\))?\.(mp3|m4a
 
 internal fun vkSavedDownloadMatch(file: Path) = savedVkTrack.find(file.fileName.toString())
 
+internal fun savedVkArtwork(directory: Path, id: String, load: () -> ByteArray?): ByteArray? {
+    require(id.matches(Regex("-?\\d+_\\d+")))
+    val target = directory.resolve("$id.cover")
+    if (Files.isRegularFile(target, NOFOLLOW_LINKS)) {
+        val cached = runCatching { Files.newInputStream(target).use { it.readNBytes(8_000_001) } }.getOrNull()
+        if (cached != null && cached.size in 1..8_000_000) return cached
+    }
+    val bytes = load()?.takeIf { it.size in 1..8_000_000 } ?: return null
+    try {
+        Files.createDirectories(directory)
+        val partial = Files.createTempFile(directory, ".cover-", ".part")
+        try {
+            Files.write(partial, bytes)
+            replaceFile(partial, target)
+        } finally {
+            Files.deleteIfExists(partial)
+        }
+    } catch (_: IOException) {
+        // A read-only cache must not prevent the catalog from showing the image.
+    }
+    return bytes
+}
+
 internal fun existingVkDownloadFiles(folder: Path): Map<Path, String> =
     Files.newDirectoryStream(folder.toRealPath()).use { files ->
         files.mapNotNull { file ->

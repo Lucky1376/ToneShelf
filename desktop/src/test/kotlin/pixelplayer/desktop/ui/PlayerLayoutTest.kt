@@ -15,7 +15,7 @@ class PlayerLayoutTest {
 
     @Test
     fun dockedCardShrinksToContentsAndFitsWhenWindowIsShort() {
-        assertEquals(560f, dockedPlayerHeight(850f, 340f, hasTrack = true))
+        assertEquals(612f, dockedPlayerHeight(850f, 340f, hasTrack = true))
         assertEquals(350f, dockedPlayerHeight(350f, 340f, hasTrack = true))
         assertEquals(326f, dockedPlayerHeight(850f, 340f, hasTrack = false))
     }

@@ -35,8 +35,8 @@ internal class ArtworkLoader(
         }
     }
 
-    suspend fun load(key: ArtworkKey, prefetch: Boolean = false, read: suspend () -> ByteArray?): CoverData? =
-        loadWithCredit(key, prefetch) { read()?.let { ArtistImage(it) } }
+    suspend fun load(key: ArtworkKey, prefetch: Boolean = false, online: Boolean = false, read: suspend () -> ByteArray?): CoverData? =
+        loadWithCredit(key, prefetch, online) { read()?.let { ArtistImage(it) } }
 
     suspend fun loadWithCredit(
         key: ArtworkKey, prefetch: Boolean, online: Boolean = false, read: suspend () -> ArtistImage?,
@@ -60,7 +60,9 @@ internal class ArtworkLoader(
                                 source.credit?.let { image.copy(credit = it) } ?: image
                             }
                         }
-                        cache(key.size).put(key, cover)
+                        // Network errors and missing offline VK covers can resolve on the next visit.
+                        val retryable = key.path.startsWith("https://") || key.path.startsWith("vk-cover:") || " [VK " in key.path
+                        if (cover != null || !retryable) cache(key.size).put(key, cover)
                         cover
                     }
                 }

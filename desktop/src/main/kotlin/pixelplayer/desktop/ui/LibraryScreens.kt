@@ -1,5 +1,10 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import pixelplayer.desktop.i18n.tr
 
 import androidx.compose.animation.core.Animatable
@@ -99,20 +104,13 @@ internal fun HomePage(
     LaunchedEffect(suggestions) {
         suggestions.value = withContext(Dispatchers.Default) { suggestHomeTracks(tracks, state.favorites, recent, current) }
     }
-    val byKey = remember(groups) { groups.albums.associateBy(AlbumGroup::key) }
-    val latest = remember(groups) {
-        groups.albums.filter { it.key.title.isNotBlank() }.sortedByDescending { album ->
-            album.tracks.firstOrNull()?.year?.take(4)?.toIntOrNull() ?: 0
-        }.take(16)
-    }
     val albums = remember(groups, recent, current) {
-        val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(byKey::get) }
-        (played + latest).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
+        val played = (listOfNotNull(current) + recent).mapNotNull { track -> groups.albumByPath[track.path]?.let(groups.albumsByKey::get) }
+        (played + groups.latestAlbums).filter { it.key.title.isNotBlank() }.distinctBy(AlbumGroup::key).take(16)
     }
     val artists = remember(groups, recent, favorites) {
         val active = (recent + favorites).flatMap { it.artistCredits() }.map { it.lowercase(java.util.Locale.ROOT) }
-        val byKey = groups.artists.associateBy(ArtistGroup::key)
-        (active.mapNotNull(byKey::get) + groups.artists.sortedByDescending { it.tracks.size })
+        (active.mapNotNull(groups.artistsByKey::get) + groups.mostRepresentedArtists)
             .distinctBy(ArtistGroup::key).take(16)
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(17.dp),
@@ -121,9 +119,11 @@ internal fun HomePage(
             HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
         }
         item("home-shortcuts") {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Pill(tr("Медиатека"), false, Glyph.Library, onClick = showLibrary)
                 Pill(tr("Открыть файл"), false, Glyph.Music) { selectAudio()?.let(model::openFile) }
+                val journal = LocalOpenJournal.current
+                Pill(tr("Машина времени"), false, Glyph.History) { journal(JournalRoute.Memories) }
                 Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
             }
         }
@@ -131,9 +131,10 @@ internal fun HomePage(
             DailyMixFeature(state.dailyMix, model, state.dailyMixFromAi,
                 if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
         }
-        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model) }
+        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model, state.current?.path) }
+        if (recent.isNotEmpty()) item("home-memory") { HomeMemory(model) }
         if (suggestions.value.isNotEmpty()) item("home-suggestions") {
-            HomeTrackRows(tr("Может понравиться"), suggestions.value, model, recommendations = true)
+            HomeTrackRows(tr("Может понравиться"), suggestions.value, model, state.current?.path, recommendations = true)
         }
         if (albums.isNotEmpty()) item("home-albums") {
             BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
@@ -155,7 +156,7 @@ internal fun HomePage(
                 TrackRow(track, state, model, { model.play(track, favorites) }, edit, leading = index + 1)
             }
         } else if (albums.isEmpty() && tracks.isNotEmpty()) item("home-tracks") {
-            HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model)
+            HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model, state.current?.path)
         }
     }
     if (aiMixDialog && aiProviders.isNotEmpty()) AiDailyMixDialog(state, model, aiProviders) { aiMixDialog = false }
@@ -172,7 +173,9 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
         onLoaded = onArtworkReady)
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(38.dp)).background(colors.primaryContainer)) {
         val wide = maxWidth >= 500.dp
-        val artwork = (maxWidth * (if (wide) .37f else .39f)).coerceIn(106.dp, 238.dp)
+        val motion = LocalPixelMotion.current
+        val angle by animateFloatAsState(if (playing) -7f else 0f, spatialMotion(motion), label = "Home cover")
+        val artwork = (maxWidth * (if (wide) .31f else .36f)).coerceIn(106.dp, 206.dp)
         val accents = Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))
         Box(Modifier.matchParentSize().background(accents))
         Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 25.dp else 16.dp, vertical = if (wide) 24.dp else 18.dp),
@@ -190,7 +193,7 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (wide) 17.dp else 7.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).then(searchArrival(current?.path ?: "library", motion)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         current?.displayTitle() ?: if (populated) tr("Твоя музыка") else tr("Музыка на компьютере"),
                         style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
@@ -213,7 +216,7 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
                 Box(Modifier.size(artwork + 12.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(artwork * .95f).offset(x = 4.dp, y = 5.dp).rotate(16f)
                         .clip(RoundedCornerShape(28.dp)).background(colors.onPrimaryContainer.copy(alpha = .12f)))
-                    Cover(cover, Modifier.rotate(-7f).size(artwork), Blossom, artTrack, true)
+                    Cover(cover, Modifier.graphicsLayer { rotationZ = angle }.size(artwork), Blossom, artTrack, true)
                 }
             }
             val action = when {
@@ -221,42 +224,56 @@ private fun HomeHero(state: PlayerState, artTrack: Track?, model: PlayerModel, o
                 populated -> tr("Перемешать")
                 else -> tr("Добавить папку")
             }
-            Button(onClick = {
-                when {
-                    current != null -> model.togglePlayback()
-                    populated -> model.playCollection(state.tracks, shuffle = true)
-                    else -> selectFolder()?.let(model::addFolder)
-                }
-            }) {
-                PixelIcon(
+            val interaction = remember { MutableInteractionSource() }
+            val radius by animateDpAsState(if (playing) 15.dp else 26.dp, spatialMotion(motion), label = "Home transport")
+            Button(
+                modifier = Modifier.heightIn(min = 46.dp).pressMotion(interaction, .94f)
+                    .semantics { contentDescription = action },
+                interactionSource = interaction,
+                shape = RoundedCornerShape(radius),
+                onClick = {
                     when {
-                        current != null -> if (playing) Glyph.Pause else Glyph.Play
-                        populated -> Glyph.Shuffle
-                        else -> Glyph.FolderAdd
-                    }, null, Modifier.size(19.dp),
-                )
+                        current != null -> model.togglePlayback()
+                        populated -> model.playCollection(state.tracks, shuffle = true)
+                        else -> selectFolder()?.let(model::addFolder)
+                    }
+                },
+            ) {
+                if (current != null) MorphingTransportGlyph(playing, colors.onPrimary, 20.dp)
+                else PixelIcon(if (populated) Glyph.Shuffle else Glyph.FolderAdd, null, Modifier.size(19.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(action, maxLines = 1)
+                // Measure both localized labels so the button never clips the fading text.
+                Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    if (current == null) Text(action)
+                    else {
+                        val progress by animateFloatAsState(if (playing) 1f else 0f,
+                            if (motion) tween(220) else snap(), label = "Home playback label")
+                        Text(tr("Пауза"), Modifier.graphicsLayer { alpha = (progress * 2f - 1f).coerceAtLeast(0f) })
+                        Text(tr("Продолжить"), Modifier.graphicsLayer { alpha = (1f - progress * 2f).coerceAtLeast(0f) })
+                    }
+                }
             }
         }
     }
 }
-
 @Composable
-private fun HomeTrackRail(title: String, tracks: List<Track>, model: PlayerModel) {
+private fun HomeTrackRail(title: String, tracks: List<Track>, model: PlayerModel, currentPath: String?) {
     BrowseRail(title, tracks.size, key = { tracks[it].path }) { index ->
         val track = tracks[index]
         val art = rememberArtwork(model, track, size = ArtworkSize.CARD)
-        BrowseTile(track.displayTitle(), track.displayArtist(), Modifier.width(146.dp), { model.play(track, tracks) }) {
+        BrowseTile(track.displayTitle(), track.displayArtist(), Modifier.width(146.dp), { model.play(track, tracks) },
+            current = track.path == currentPath) {
             Cover(art, it, RoundedCornerShape(17.dp), track)
         }
     }
 }
 
 
-internal enum class LibraryTab(private val sourceLabel: String) {
-    Songs("Треки"), Albums("Альбомы"), Artists("Исполнители"), Playlists("Плейлисты"),
-    Favorites("Избранное"), Genres("Жанры"), Folders("Папки"), Server("Сервер");
+internal enum class LibraryTab(private val sourceLabel: String, val glyph: Glyph) {
+    Songs("Треки", Glyph.Music), Albums("Альбомы", Glyph.Library), Artists("Исполнители", Glyph.Headphones),
+    Playlists("Плейлисты", Glyph.Playlist), Favorites("Избранное", Glyph.Favorite), Genres("Жанры", Glyph.Spectrum),
+    Folders("Папки", Glyph.Folder), Server("Сервер", Glyph.Cable), Moments("Моменты", Glyph.Bookmark),
+    Smart("Умные плейлисты", Glyph.SmartMix), Check("Проверка", Glyph.Check);
 
     val label: String get() = tr(sourceLabel)
 }
@@ -320,14 +337,14 @@ internal fun LibraryPage(
     if (section == null) {
         when (destination) {
             is LibraryDestination.Album -> {
-                val album = catalog.albums.firstOrNull { it.key == destination.key }
+                val album = catalog.albumsByKey[destination.key]
                 if (album != null) AlbumDetail(album, state, model, edit, onBack)
                 else MissingLibraryGroup(tr("Альбом не найден"), onBack)
             }
             is LibraryDestination.Artist -> {
-                val artist = catalog.artists.firstOrNull { it.key == destination.key }
+                val artist = catalog.artistsByKey[destination.key]
                 if (artist != null) sectionState.SaveableStateProvider("artist:${artist.key}") {
-                    ArtistDetail(artist, catalog.albums, state, model, edit,
+                    ArtistDetail(artist, catalog.albumsByKey, state, model, edit,
                         openAlbum = { onOpen(LibraryDestination.Album(it)) }, back = onBack,
                         photoActions = { ArtistPhotoMenu(artist, state, model) })
                 }
@@ -412,7 +429,51 @@ internal fun LibraryPage(
         }
     } else {
     val tab = section.tab
+    Column(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val addFolder: @Composable () -> Unit = {
+                FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) {
+                    PixelIcon(Glyph.FolderAdd, tr("Добавить папку"))
+                }
+            }
+            if (maxWidth < 610.dp || maxHeight < 495.dp) {
+                var sectionsOpen by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        FilledTonalButton({ sectionsOpen = true }) {
+                            PixelIcon(Glyph.Library, tr("Медиатека"))
+                            Text(tab.label, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+                            PixelIcon(Glyph.More, tr("Разделы медиатеки"))
+                        }
+                        PlayerMenu(sectionsOpen, { sectionsOpen = false }) {
+                            tabs.forEach { target ->
+                                PlayerMenuItem(text = { Text(target.label) },
+                                    leadingIcon = { PixelIcon(if (tab == target) Glyph.Check else target.glyph, null) },
+                                    onClick = {
+                                        sectionsOpen = false
+                                        if (target != tab) onOpen(LibraryDestination.Section(target))
+                                    })
+                            }
+                        }
+                    }
+                    addFolder()
+                }
+            } else Column {
+                ScreenTitle(tr("Медиатека"), Glyph.Library, if (library.isEmpty()) null else tr("Треков · {0}", library.size)) {
+                    addFolder()
+                }
+                ConnectedChoices(tabs.map { Choice(it.label, it.glyph) }, tabs.indexOf(tab)) {
+                    onOpen(LibraryDestination.Section(tabs[it]))
+                }
+            }
+        }
     sectionState.SaveableStateProvider(tab.name) {
+    when (tab) {
+        LibraryTab.Moments -> return@SaveableStateProvider MomentsPage(state, model)
+        LibraryTab.Smart -> return@SaveableStateProvider SmartPage(state, model, edit)
+        LibraryTab.Check -> return@SaveableStateProvider CheckLibraryPage(state, model, edit)
+        else -> Unit
+    }
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
     val browsing = state.libraryBrowsing.section(tab.name)
     val query = browsing.query
@@ -428,17 +489,7 @@ internal fun LibraryPage(
         scroll.requestScrollToItem(0)
         gridScroll?.requestScrollToItem(0)
     }
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle(tr("Медиатека"), if (library.isEmpty()) null else tr("Треков · {0}", library.size)) {
-            FilledTonalIconButton(onClick = { selectFolder()?.let(model::addFolder) }) { PixelIcon(Glyph.FolderAdd, tr("Добавить папку")) }
-        }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            tabs.forEach { option ->
-                Pill(option.label, tab == option, compact = true) {
-                    if (tab != option) onOpen(LibraryDestination.Section(option))
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize().then(searchArrival(tab, LocalPixelMotion.current))) {
         val sortOptions = when (tab) {
             LibraryTab.Songs, LibraryTab.Favorites, LibraryTab.Server ->
                 listOf(LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration, LibrarySort.Date)
@@ -662,7 +713,7 @@ internal fun LibraryPage(
                 val source = when (tab) {
                     LibraryTab.Favorites -> state.favoriteTracks
                     LibraryTab.Server -> state.serverTracks
-                    LibraryTab.Songs -> library
+                    else -> library
                 }
                 val server = if (tab == LibraryTab.Songs) state.navidromeTracks else emptyList()
                 val result = rememberTrackList(source, matcher, sort, descending, server, downloadedPaths)
@@ -724,6 +775,7 @@ internal fun LibraryPage(
     }
     }
 
+    }
     offlineToRemove?.let { playlist ->
         val keys = playlist.keys.toSet()
         val shared = state.offlinePlaylists.any { other ->
@@ -954,12 +1006,7 @@ internal fun LibraryListControls(
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            query, updateQuery, Modifier.weight(1f), singleLine = true, shape = CircleShape,
-            placeholder = { Text(tr("Фильтр списка"), maxLines = 1) },
-            leadingIcon = { PixelIcon(Glyph.Search, null) },
-            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, tr("Очистить фильтр")) { updateQuery("") } } },
-        )
+        MusicSearchField(query, updateQuery, tr("Фильтр списка"), Modifier.weight(1f))
         Box {
             FilledTonalButton(onClick = { menu = true }) { Text(sort.label, maxLines = 1) }
             PlayerMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1131,6 +1178,7 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
         item("album-header") {
             DetailHeader(
                 title = album.title,
+                albumKey = album.key,
                 subtitle = album.subtitle(),
                 art = art,
                 track = album.tracks.firstOrNull(),
@@ -1163,6 +1211,7 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
 @Composable
 private fun DetailHeader(
     title: String, subtitle: String, art: CoverData?, track: Track?, shape: Shape,
+    albumKey: pixelplayer.desktop.library.AlbumKey,
     tracks: List<Track>, model: PlayerModel, back: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1173,22 +1222,16 @@ private fun DetailHeader(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
+                Spacer(Modifier.weight(1f))
+                val journal = LocalOpenJournal.current
+                Pill(tr("Статистика"), false, Glyph.Stats) { journal(JournalRoute.Details(albumKey.title, albumKey)) }
             }
             val text: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(title, style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
                         color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { model.playCollection(tracks) }) {
-                            PixelIcon(Glyph.Play, null, Modifier.size(19.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr("Играть"))
-                        }
-                        FilledTonalIconButton(onClick = { model.playCollection(tracks, shuffle = true) }) {
-                            PixelIcon(Glyph.Shuffle, tr("Перемешать"))
-                        }
-                    }
+                    PlayActions(tracks.isNotEmpty()) { model.playCollection(tracks, shuffle = it) }
                 }
             }
             if (wide) {
@@ -1326,18 +1369,13 @@ private fun SearchContents(
             }
         }
     }) {
-        ScreenTitle(tr("Поиск"))
-        OutlinedTextField(
-            query, updateQuery, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = CircleShape,
-            placeholder = { Text(tr("Название, исполнитель, альбом")) }, leadingIcon = { PixelIcon(Glyph.Search, null) },
-            trailingIcon = if (query.isBlank()) null else { { ToolIcon(Glyph.Close, tr("Очистить")) { updateQuery("") } } },
-        )
+        ScreenTitle(tr("Поиск"), Glyph.Search) {
+            Pill(state.desktop.searchShortcut.label, false, Glyph.Search, compact = true, onClick = LocalQuickSearch.current)
+        }
+        MusicSearchField(query, updateQuery, tr("Название, исполнитель, альбом"), Modifier.fillMaxWidth().focusRequester(focus))
         if (query.isNotBlank()) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tabs.forEach { option ->
-                    Pill(option.label, selected == option, compact = true) { tabName = option.name }
-                }
+            Box(Modifier.padding(vertical = 8.dp)) {
+                ConnectedChoices(tabs.map { Choice(it.label) }, tabs.indexOf(selected)) { tabName = tabs[it].name }
             }
         }
         transfer?.let { active ->
@@ -1421,10 +1459,12 @@ private fun SearchContents(
                     }
                 }
                 itemsIndexed(matches.orEmpty(), key = { _, match -> "jiosaavn:${match.id}" }) { _, match ->
-                    Surface(jioArrival.fillMaxWidth(), shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    val current = state.current?.path == match.track.path
+                    Surface(jioArrival.fillMaxWidth().trackSurface(current, MaterialTheme.colorScheme.surfaceContainerLow),
+                        color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
                         Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val playing = state.current?.path == match.track.path && state.audio.playing
+                            val playing = current && state.audio.playing
                             FilledTonalIconButton(
                                 onClick = { model.playJioSaavn(match, matches.orEmpty()) },
                                 modifier = Modifier.size(48.dp), shape = RoundedCornerShape(14.dp),
@@ -1518,7 +1558,7 @@ private enum class SearchResultTab(private val sourceLabel: String) {
 }
 
 @Composable
-private fun searchArrival(results: Any?, motion: Boolean): Modifier {
+internal fun searchArrival(results: Any?, motion: Boolean): Modifier {
     val progress = remember(results) { Animatable(0f) }
     LaunchedEffect(progress, motion) {
         if (results != null) {
@@ -1571,69 +1611,40 @@ internal fun TrackRow(
     track: Track, state: PlayerState, model: PlayerModel, play: () -> Unit, edit: (Track) -> Unit,
     leading: Int? = null, remote: Boolean = false, remove: (() -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val favorite = track.path in state.favorites
     val current = state.current?.path == track.path
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(18.dp))
-            .background(if (current) colors.primaryContainer else colors.surfaceContainerLow)
-            .clickable(onClickLabel = tr("Играть {0}", track.displayTitle()), onClick = play).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        if (leading != null) {
-            Box(Modifier.width(25.dp), contentAlignment = Alignment.Center) {
-                if (current && state.audio.playing) PixelIcon(Glyph.Stats, tr("Воспроизводится"), Modifier.size(18.dp), colors.onPrimaryContainer)
-                else Text("$leading", style = MaterialTheme.typography.labelSmall, color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant)
+    MusicTrackRow(track.displayTitle(), track.displayArtist(), if (track.durationMs > 0) formatClock(track.durationMs) else "",
+        leading, current, state.audio.playing, true, play, togglesCurrent = false,
+        artwork = { Cover(rememberArtwork(model, track), it, track = track) }, quick = {
+            TrackDownloadBadge(track)
+            if (favorite) PixelIcon(Glyph.Favorite, tr("В избранном"), Modifier.size(17.dp), MaterialTheme.colorScheme.primary)
+        }) { close ->
+        TrackAction(tr("Играть следующим"), Glyph.Next) { close(); model.queueNext(track) }
+        TrackAction(tr("Добавить в очередь"), Glyph.Queue) { close(); model.enqueue(track) }
+        TrackAction(if (favorite) tr("Убрать из избранного") else tr("В избранное"),
+            if (favorite) Glyph.Favorite else Glyph.FavoriteBorder) { close(); model.toggleFavorite(track) }
+        val serverTrack = remote || model.serverDownloadKey(track.path) != null
+        if (!serverTrack) TrackAction(tr("Изменить теги"), Glyph.Edit) { close(); edit(track) }
+        if (track.path in state.downloadedPaths) {
+            TrackAction(tr("Удалить загрузку"), Glyph.Close) { close(); model.removeOfflineTrack(track) }
+        } else if (serverTrack) {
+            if (track.path in state.queuedStandaloneDownloadPaths) {
+                TrackAction(tr("Отменить загрузку"), Glyph.Close) {
+                    close()
+                    model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
+                }
+            } else {
+                val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
+                TrackAction(label, Glyph.Download) { close(); model.download(track) }
             }
         }
-        Cover(rememberArtwork(model, track), Modifier.size(44.dp), track = track)
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(track.displayTitle(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
-                    color = if (current) colors.onPrimaryContainer else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TrackDownloadBadge(track)
-            }
-            Text(track.displayArtist(), style = MaterialTheme.typography.bodySmall,
-                color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (track.durationMs > 0) Text(formatClock(track.durationMs), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-        val favorite = track.path in state.favorites
-        if (favorite) PixelIcon(Glyph.Favorite, tr("В избранном"), Modifier.size(17.dp), colors.primary)
-        Box {
-            ToolIcon(Glyph.More, tr("Действия с треком"), Modifier.size(40.dp)) { menu = true }
-            PlayerMenu(menu, { menu = false }) {
-                PlayerMenuItem(text = { Text(tr("Играть следующим")) }, onClick = { menu = false; model.queueNext(track) })
-                PlayerMenuItem(text = { Text(tr("Добавить в очередь")) }, onClick = { menu = false; model.enqueue(track) })
-                PlayerMenuItem(text = { Text(if (favorite) tr("Убрать из избранного") else tr("В избранное")) }, onClick = {
-                    menu = false
-                    model.toggleFavorite(track)
-                })
-                val serverTrack = remote || model.serverDownloadKey(track.path) != null
-                if (!serverTrack) PlayerMenuItem(text = { Text(tr("Изменить теги")) }, onClick = { menu = false; edit(track) })
-                if (track.path in state.downloadedPaths) PlayerMenuItem(text = { Text(tr("Удалить загрузку")) },
-                    onClick = { menu = false; model.removeOfflineTrack(track) })
-                else if (serverTrack) {
-                    if (track.path in state.queuedStandaloneDownloadPaths) {
-                        PlayerMenuItem(text = { Text(tr("Отменить загрузку")) }, onClick = {
-                            menu = false
-                            model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
-                        })
-                    } else {
-                        val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
-                        PlayerMenuItem(text = { Text(label) }, onClick = { menu = false; model.download(track) })
-                    }
-                }
-                remove?.let { action ->
-                    PlayerMenuItem(text = { Text(tr("Убрать из плейлиста")) }, onClick = { menu = false; action() })
-                }
-                if (state.playlists.isNotEmpty()) {
-                    HorizontalDivider()
-                    state.playlists.forEach { list ->
-                        PlayerMenuItem(text = { Text(tr("В плейлист «{0}»", list.name)) }, onClick = {
-                            menu = false
-                            model.addToPlaylist(list.id, track)
-                        })
-                    }
+        remove?.let { action -> TrackAction(tr("Убрать из плейлиста"), Glyph.Close) { close(); action() } }
+        if (state.playlists.isNotEmpty()) {
+            HorizontalDivider()
+            state.playlists.forEach { list ->
+                TrackAction(tr("В плейлист «{0}»", list.name), Glyph.PlaylistAdd) {
+                    close()
+                    model.addToPlaylist(list.id, track)
                 }
             }
         }
@@ -1650,7 +1661,7 @@ private fun GroupRow(
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().height(63.dp).clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerLow)
-            .clickable(onClickLabel = title, onClick = open).padding(horizontal = 12.dp),
+            .interactiveCard(RoundedCornerShape(18.dp), title, open).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (artistPicture) ArtistPicture(art, Modifier.size(44.dp), artShape)

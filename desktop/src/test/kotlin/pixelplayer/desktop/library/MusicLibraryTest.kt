@@ -23,7 +23,128 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+internal fun writeSilentFlac(file: Path): Path {
+    // 0.1 seconds of generated silence, including a FLAC padding block.
+    val silence = "ZkxhQwAAACISABIAAAANAAANCsRA8AAAETrqd1mm6BHm3yxYfVK3laE2BAAADgYAAABmZm1wZWcAAAAAgQAAQ" +
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/+HkIABE5jAAAAMQN"
+    return Files.write(file, Base64.getDecoder().decode(silence))
+}
+
 class MusicLibraryTest {
+    @Test
+    fun downloadRootsJoinTheLibraryWithoutBecomingManualFolders() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val jio = dir.resolve("jio").createDirectory()
+        val vk = dir.resolve("vk").createDirectory()
+        val soulseek = music.resolve("soulseek").createDirectory()
+        val shared = writeWav(soulseek.resolve("shared.wav"))
+        val jioSong = writeWav(jio.resolve("jio.wav"))
+        val vkSong = writeWav(vk.resolve("vk.wav"))
+        Files.write(vk.resolve("unfinished.wav.part"), byteArrayOf(1))
+        Files.createFile(jio.resolve("empty.flac"))
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            library.scan(music)
+            library.scanDownloadFolders(listOf(jio, vk, soulseek, jio))
+            assertEquals(listOf(music.toRealPath().toString()), library.folders())
+            assertEquals(setOf(shared, jioSong, vkSong).map { it.toRealPath().toString() }.toSet(),
+                library.tracks().map(Track::path).toSet())
+            assertEquals(3, library.tracks().size)
+            val edited = library.updateTags(library.readTrack(jioSong), TrackEdits(title = "Загруженный трек", artist = "Артист"))
+            val tracks = library.tracks()
+            val groups = groupLibrary(tracks)
+            assertEquals(edited, tracks.single { it.path == edited.path })
+            assertEquals(listOf(edited), groups.artists.single { it.name == "Артист" }.tracks)
+            assertEquals(listOf(edited), searchLibrary("загруженный", tracks, groups).tracks)
+            library.setServiceDownloads(setOf(edited.path))
+            library.recordListening(edited.path, 10_000L, completed = true)
+            assertTrue(library.listeningStats().isEmpty())
+
+            Files.delete(vkSong)
+            library.scanDownloadFolders(listOf(jio, vk))
+            assertEquals(2, library.tracks().size)
+            library.scanDownloadFolders(emptyList())
+            assertEquals(listOf(shared.toRealPath().toString()), library.tracks().map(Track::path))
+            assertTrue(Files.exists(jioSong))
+        }
+    }
+
+    @Test
+    fun albumArtistCanBeClearedAndChangedInFlacWithLegacyAliases() = tempProfile { dir ->
+        val file = writeSilentFlac(dir.resolve("legacy.flac"))
+        val audio = org.jaudiotagger.audio.AudioFileIO.read(file.toFile())
+        val tag = audio.tagOrCreateAndSetDefault as org.jaudiotagger.tag.flac.FlacTag
+        val aliases = listOf("ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST")
+        aliases.forEach { tag.setField(it, "Старый исполнитель") }
+        tag.setField("ALBUMARTIST_CREDIT", "Сохранённое примечание")
+        org.jaudiotagger.audio.AudioFileIO.write(audio)
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            val old = library.readTrack(file)
+            assertEquals("Старый исполнитель", old.albumArtist)
+            val cleared = library.updateTags(old, TrackEdits(albumArtist = "", title = "Название"))
+            assertEquals("Название", cleared.title)
+            assertEquals("", cleared.albumArtist)
+            val saved = org.jaudiotagger.audio.AudioFileIO.read(file.toFile()).tag as org.jaudiotagger.tag.flac.FlacTag
+            assertTrue(aliases.all { saved.getFirst(it).isEmpty() })
+            assertEquals("Сохранённое примечание", saved.getFirst("ALBUMARTIST_CREDIT"))
+            val renamed = library.updateTags(cleared, TrackEdits(albumArtist = "Новый исполнитель"))
+            assertEquals("Новый исполнитель", renamed.albumArtist)
+            assertEquals(old.durationMs, renamed.durationMs)
+            assertEquals(2, library.metadataBackups(old).size)
+        }
+    }
+
+    @Test
+    fun checkupSeparatesExactAndPossibleCopiesFromMissingFilesAndTags() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val first = writeWav(music.resolve("track.wav"))
+        val copy = Files.copy(first, music.resolve("copy.wav"))
+        val third = writeWav(music.resolve("third.wav"))
+        val data = Files.readAllBytes(third)
+        data[data.lastIndex] = 1
+        Files.write(third, data)
+        val song = Track(first.toString(), "Title", "Artist", "Album", 1000, year = "2024-02-29")
+        val songs = listOf(song, song.copy(path = copy.toString(), artist = "", year = "2026-02-29"),
+            song.copy(path = third.toString()), song.copy(path = "https://example.test/stream"))
+        val missing = music.resolve("missing.wav").toString()
+        var scanned = 0
+        val result = kotlinx.coroutines.runBlocking {
+            checkCollection(songs, listOf(missing, first.toString())) { count, _ -> scanned = count }
+        }
+        assertEquals(4, scanned)
+        assertEquals(listOf(true, false), result.filter { it.kind == CollectionIssue.Copies }.map { it.exact })
+        assertEquals(listOf("Исполнитель", "Год"), result.single { it.kind == CollectionIssue.Tags }.fields)
+        assertEquals(missing, result.single { it.kind == CollectionIssue.Missing }.track.path)
+        assertEquals(3, result.count { it.kind == CollectionIssue.Artwork })
+        assertEquals(-1L, Files.mismatch(first, copy))
+        assertContentEquals(data, Files.readAllBytes(third))
+    }
+
+    @Test
+    fun smartImportsKeepFirstDateAcrossScansAndBackupsAndExcludeServiceFiles() = tempProfile { dir ->
+        val music = dir.resolve("music").createDirectory()
+        val local = writeWav(music.resolve("track.wav")).toRealPath().toString()
+        val service = writeWav(music.resolve("service.wav")).toRealPath().toString()
+        writeWav(music.resolve("legacy [VK -9_123].wav"))
+        val backup = dir.resolve("smart.sqlite")
+        val server = "pixelplayer:server-track:key"
+        MusicLibrary(dir.resolve("profile")).use { library ->
+            library.scan(music)
+            library.setServiceDownloads(setOf(service))
+            library.rememberServerTracks(listOf(server), 42)
+            val before = library.personalAdditions()
+            assertEquals(setOf(local, server), before.keys)
+            assertTrue(before.getValue(local) > 0L)
+            assertEquals(42L, before[server])
+            library.rescan()
+            library.rememberServerTracks(listOf(server), 100)
+            assertEquals(before, library.personalAdditions())
+            library.backup(backup)
+            library.rememberServerTracks(listOf("pixelplayer:server-track:second"))
+            library.restore(backup)
+            assertEquals(before, library.personalAdditions())
+        }
+    }
+
     @Test
     fun overlappingFoldersDoNotDuplicateTracksAndRescanReconcilesDeletions() = tempProfile { dir ->
         val music = dir.resolve("music").createDirectory()

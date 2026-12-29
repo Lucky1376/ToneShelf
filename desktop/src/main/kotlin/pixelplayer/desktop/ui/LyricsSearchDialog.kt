@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +68,7 @@ internal fun LyricsSearchDialog(
     model: PlayerModel, track: Track, synchronizedOnly: Boolean = false, onDismiss: () -> Unit,
 ) = key(track.path, synchronizedOnly) {
     val scope = rememberCoroutineScope()
+    val matchesScroll = rememberLazyListState()
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(track.artist) }
     var results by remember { mutableStateOf<List<LyricsSearchResult>?>(null) }
@@ -109,6 +112,7 @@ internal fun LyricsSearchDialog(
         searching = true
         error = null
         selected = null
+        matchesScroll.requestScrollToItem(0)
         results = null
         scope.launch {
             try {
@@ -116,8 +120,16 @@ internal fun LyricsSearchDialog(
                     val visible = if (synchronizedOnly) matches.filter { it.synced != null } else matches
                     pending = pending - provider
                     responses = responses + (provider to (failure ?: tr("Результатов: {0}", visible.size)))
-                    results = (results.orEmpty() + visible).distinctBy { it.provider to it.id }
+                    val previous = results.orEmpty()
+                    val matchesByQuality = (previous + visible).distinctBy { it.provider to it.id }
                         .sortedByDescending(LyricsSearchResult::hasWordTiming)
+                    if (previous.firstOrNull() != matchesByQuality.firstOrNull() &&
+                        !matchesScroll.isScrollInProgress && matchesScroll.firstVisibleItemIndex == 0 &&
+                        matchesScroll.firstVisibleItemScrollOffset == 0
+                    ) {
+                        matchesScroll.requestScrollToItem(0)
+                    }
+                    results = matchesByQuality
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -228,7 +240,7 @@ internal fun LyricsSearchDialog(
                         Text(tr("Совпадений нет. Попробуй изменить название или исполнителя."))
                     } else if (matches.isNotEmpty()) {
                         Text(tr("Совпадения · {0}", matches.size), style = MaterialTheme.typography.titleMedium)
-                        LyricsMatches(matches, selected, !saving, ::select)
+                        LyricsMatches(matches, selected, !saving, matchesScroll, ::select)
                     }
                 }
                 selected?.let { result ->
@@ -318,11 +330,12 @@ private fun LyricsMatches(
     results: List<LyricsSearchResult>,
     selected: LyricsSearchResult?,
     enabled: Boolean,
+    scroll: LazyListState,
     select: (LyricsSearchResult) -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 182.dp).padding(4.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            state = scroll, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             items(results, key = { "${it.provider.name}:${it.id}" }) { result ->
                 val details = listOfNotNull(
                     result.provider.label,

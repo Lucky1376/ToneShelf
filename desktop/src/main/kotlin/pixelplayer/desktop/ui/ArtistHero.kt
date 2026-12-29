@@ -212,21 +212,8 @@ internal fun ArtistHero(
                         color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(onClick = { model.playCollection(artist.tracks) }) {
-                        PixelIcon(Glyph.Play, null, Modifier.size(19.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr("Играть"))
-                    }
-                    FilledTonalIconButton(onClick = {
-                        model.playCollection(artist.tracks, shuffle = true)
-                    }) {
-                        PixelIcon(Glyph.Shuffle, tr("Перемешать"))
-                    }
-                }
+                PlaylistControls(artist.tracks.isNotEmpty(), { model.playCollection(artist.tracks) },
+                    { model.playCollection(artist.tracks, shuffle = true) })
             }
         }
     }

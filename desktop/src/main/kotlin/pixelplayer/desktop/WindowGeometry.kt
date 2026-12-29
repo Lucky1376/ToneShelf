@@ -60,7 +60,7 @@ internal class WindowGeometryStore(private val path: Path) {
     }
 }
 
-private fun usableScreens(): List<Rectangle> = runCatching {
+internal fun usableScreens(): List<Rectangle> = runCatching {
     val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
     val primary = environment.defaultScreenDevice
     (listOf(primary) + environment.screenDevices.filterNot { it == primary }).map { device ->

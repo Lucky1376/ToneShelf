@@ -1,6 +1,7 @@
 package pixelplayer.desktop.library
 
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.online.MusicServer
 
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -25,6 +26,11 @@ import kotlin.io.path.nameWithoutExtension
 
 internal enum class LyricsLocation { PLAYER, AUDIO_FILE }
 
+// Shared by new writes and pre-existing history. Personal servers use opaque local keys.
+private const val LIBRARY_SOURCE = """path NOT LIKE '%://%'
+    AND (path NOT LIKE 'pixelplayer:%' OR path LIKE 'pixelplayer:server-track:%')
+    AND path NOT GLOB '* [[]VK [-0-9]*_[0-9]*]*.*'"""
+
 /** Persistent library and user data. Call disk operations from a background dispatcher. */
 class MusicLibrary(
     dataDir: Path,
@@ -33,6 +39,7 @@ class MusicLibrary(
     private val profile = Files.createDirectories(dataDir).toRealPath()
     private val database = profile.resolve("library.sqlite")
     private val db = DriverManager.getConnection("jdbc:sqlite:$database")
+    private var serviceDownloads = emptySet<String>()
 
     init {
         try {
@@ -48,6 +55,18 @@ class MusicLibrary(
                 execute(artistArtworkSchema)
                 execute("PRAGMA user_version = $SCHEMA_VERSION")
             }
+            execute("CREATE TEMP TABLE download_tracks(track TEXT PRIMARY KEY NOT NULL)")
+            // Optional extension of v3. Older desktop builds can still open the same profile.
+            execute("CREATE TABLE IF NOT EXISTS collection_seen(path TEXT PRIMARY KEY NOT NULL, since INTEGER NOT NULL)")
+            // Existing files have no reliable import date. Do not mark the entire collection as new.
+            execute("INSERT OR IGNORE INTO collection_seen SELECT path, 0 FROM tracks WHERE $LIBRARY_SOURCE")
+            execute("""CREATE TABLE IF NOT EXISTS listening_flags(
+                listening_id INTEGER PRIMARY KEY REFERENCES listening(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind IN ('skip', 'service')))""")
+            execute("""CREATE TEMP VIEW library_listening AS
+                SELECT l.*, f.kind = 'skip' AS skipped FROM main.listening l
+                LEFT JOIN main.listening_flags f ON f.listening_id = l.id
+                WHERE $LIBRARY_SOURCE AND f.kind IS NOT 'service'""")
         } catch (failure: Exception) {
             db.close()
             throw failure
@@ -57,6 +76,7 @@ class MusicLibrary(
     @Synchronized
     fun tracks(): List<Track> = query(
         """SELECT t.* FROM tracks t WHERE EXISTS (SELECT 1 FROM folder_tracks ft WHERE ft.track = t.path)
+           OR EXISTS (SELECT 1 FROM download_tracks dt WHERE dt.track = t.path)
            ORDER BY t.title COLLATE NOCASE, t.path""",
         map = ResultSet::track,
     )
@@ -68,11 +88,77 @@ class MusicLibrary(
     fun scan(folder: Path): ScanResult {
         val root = folder.toRealPath()
         require(Files.isDirectory(root) && root != profile) { tr("Выбери папку с музыкой вне профиля приложения.") }
-        val known = query("SELECT * FROM tracks") {
-            CachedTrack(it.track(), it.getLong("size"), it.getLong("modified"))
-        }.associateBy { it.track.path }
+        val known = cachedTracks()
         val discovered = linkedMapOf<String, CachedTrack>()
         val warnings = mutableListOf<String>()
+        discoverTracks(root, known, discovered, warnings)
+        val rootKey = root.toString()
+        transaction {
+            execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", rootKey)
+            if (warnings.isEmpty()) execute("DELETE FROM folder_tracks WHERE folder = ?", rootKey)
+            persistTracks(discovered.values.filter { known[it.track.path] != it })
+            db.prepareStatement("INSERT OR IGNORE INTO folder_tracks(folder, track) VALUES (?, ?)").use { stmt ->
+                stmt.setString(1, rootKey)
+                for (key in discovered.keys) {
+                    stmt.setString(2, key)
+                    stmt.addBatch()
+                }
+                stmt.executeBatch()
+            }
+            execute("""INSERT OR IGNORE INTO collection_seen SELECT track, ? FROM folder_tracks
+                WHERE folder = ?""", System.currentTimeMillis(), rootKey)
+            pruneTracks()
+        }
+        return ScanResult(rootKey, discovered.size, warnings)
+    }
+
+    @Synchronized
+    internal fun scanDownloadFolders(folders: Collection<Path>) {
+        val roots = folders.mapNotNull { folder ->
+            try {
+                folder.toRealPath().takeIf { Files.isDirectory(it) && !it.startsWith(profile) }
+            } catch (_: IOException) {
+                null
+            }
+        }.distinct().sortedBy(Path::getNameCount)
+        val known = if (roots.isEmpty()) emptyMap() else cachedTracks()
+        val discovered = linkedMapOf<String, CachedTrack>()
+        val warnings = mutableListOf<String>()
+        roots.forEachIndexed { index, root ->
+            if (roots.take(index).none(root::startsWith)) {
+                discoverTracks(root, known, discovered, warnings, downloads = true)
+            }
+        }
+        val previous = query("SELECT track FROM download_tracks") { it.getString(1) }.toSet()
+        val changed = discovered.values.filter { known[it.track.path] != it }
+        if (previous == discovered.keys && changed.isEmpty()) return
+        transaction {
+            persistTracks(changed)
+            execute("DELETE FROM download_tracks")
+            db.prepareStatement("INSERT INTO download_tracks(track) VALUES (?)").use { stmt ->
+                for (path in discovered.keys) {
+                    stmt.setString(1, path)
+                    stmt.addBatch()
+                }
+                stmt.executeBatch()
+            }
+            execute("""INSERT OR IGNORE INTO collection_seen SELECT track, ? FROM download_tracks""",
+                System.currentTimeMillis())
+            pruneTracks()
+        }
+    }
+
+    private fun cachedTracks(): Map<String, CachedTrack> = query("SELECT * FROM tracks") {
+        CachedTrack(it.track(), it.getLong("size"), it.getLong("modified"))
+    }.associateBy { it.track.path }
+
+    private fun discoverTracks(
+        root: Path,
+        known: Map<String, CachedTrack>,
+        discovered: MutableMap<String, CachedTrack>,
+        warnings: MutableList<String>,
+        downloads: Boolean = false,
+    ) {
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (dir == profile || attrs.isOther || Files.isSymbolicLink(dir)) return FileVisitResult.SKIP_SUBTREE
@@ -89,6 +175,10 @@ class MusicLibrary(
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 if (attrs.isRegularFile && file.extension.lowercase(Locale.ROOT) in audioExtensions) {
+                    if (downloads && (attrs.size() == 0L || file.fileName.toString().startsWith(".pixelplayer-") ||
+                            MusicServer.managedDownloadKey(file, requireComplete = false) != null)) {
+                        return FileVisitResult.CONTINUE
+                    }
                     val path = file.toString()
                     val modified = attrs.lastModifiedTime().toMillis()
                     val size = attrs.size()
@@ -112,22 +202,6 @@ class MusicLibrary(
                 if (warnings.size < 20) warnings.add("Cannot read $path")
             }
         })
-        val rootKey = root.toString()
-        transaction {
-            execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", rootKey)
-            if (warnings.isEmpty()) execute("DELETE FROM folder_tracks WHERE folder = ?", rootKey)
-            persistTracks(discovered.values.filter { known[it.track.path] != it })
-            db.prepareStatement("INSERT OR IGNORE INTO folder_tracks(folder, track) VALUES (?, ?)").use { stmt ->
-                stmt.setString(1, rootKey)
-                for (key in discovered.keys) {
-                    stmt.setString(2, key)
-                    stmt.addBatch()
-                }
-                stmt.executeBatch()
-            }
-            pruneTracks()
-        }
-        return ScanResult(rootKey, discovered.size, warnings)
     }
 
     @Synchronized
@@ -158,9 +232,9 @@ class MusicLibrary(
         return readLocalTags(path)
     }
 
-    fun artwork(track: Track): ByteArray? {
+    fun artwork(track: Track, serviceCover: (Path) -> ByteArray? = { null }): ByteArray? {
         val file = localPath(track) ?: return null
-        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: readFolderArtwork(file)
+        return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: serviceCover(file) ?: readFolderArtwork(file)
     }
 
     fun lyrics(track: Track): String? {
@@ -399,25 +473,89 @@ class MusicLibrary(
         }.firstOrNull()
 
     @Synchronized
-    fun recordListening(path: String, listenedMs: Long, completed: Boolean, atEpochMs: Long = Instant.now().toEpochMilli()) {
-        if (listenedMs <= 0L) return
-        execute("INSERT INTO listening(path, at_ms, duration, completed) VALUES (?, ?, ?, ?)",
-            path, atEpochMs, listenedMs, if (completed) 1 else 0)
+    internal fun setServiceDownloads(paths: Set<String>) {
+        val added = paths - serviceDownloads
+        if (added.isNotEmpty()) transaction { excludeServiceHistory(added) }
+        serviceDownloads = paths
     }
 
     @Synchronized
-    internal fun recordServerListening(track: Track, listenedMs: Long, completed: Boolean) {
+    internal fun rememberServerTracks(keys: List<String>, now: Long = System.currentTimeMillis()) {
+        if (keys.isEmpty()) return
         transaction {
-            persistTracks(listOf(CachedTrack(track, 0, 0)))
-            recordListening(track.path, listenedMs, completed)
+            db.prepareStatement("INSERT OR IGNORE INTO collection_seen(path, since) VALUES (?, ?)").use { statement ->
+                statement.setLong(2, now)
+                keys.forEach { key ->
+                    require(key.startsWith("pixelplayer:server-track:") && "://" !in key)
+                    statement.setString(1, key)
+                    statement.addBatch()
+                }
+                statement.executeBatch()
+            }
         }
     }
 
     @Synchronized
+    internal fun personalAdditions(): Map<String, Long> =
+        query("SELECT path, since FROM collection_seen WHERE $LIBRARY_SOURCE") {
+            it.getString(1) to it.getLong(2)
+        }.filterNot { it.first in serviceDownloads }.toMap()
+
+    @Synchronized
+    internal fun savedLocalPaths(): Set<String> = query("""SELECT path FROM (
+        SELECT path FROM favorites UNION SELECT path FROM playlist_tracks)
+        WHERE $LIBRARY_SOURCE AND path NOT LIKE 'pixelplayer:%'""") { it.getString(1) }
+        .filterNotTo(mutableSetOf()) { it in serviceDownloads }
+
+    // Keep old service plays out of reports after a download is removed or a backup is moved.
+    private fun excludeServiceHistory(paths: Set<String>) {
+        db.prepareStatement("""INSERT INTO listening_flags(listening_id, kind)
+            SELECT id, 'service' FROM listening WHERE path = ?
+            ON CONFLICT(listening_id) DO UPDATE SET kind = 'service' WHERE kind != 'service'""").use { statement ->
+            paths.forEach { path ->
+                statement.setString(1, path)
+                statement.addBatch()
+            }
+            if (paths.isNotEmpty()) statement.executeBatch()
+        }
+    }
+
+    @Synchronized
+    fun recordListening(path: String, listenedMs: Long, completed: Boolean, atEpochMs: Long = Instant.now().toEpochMilli(),
+                        skipped: Boolean = false, metadata: Track? = null) {
+        if (listenedMs <= 0L || path in serviceDownloads || scalar("SELECT $LIBRARY_SOURCE FROM (SELECT ? AS path)", path) == 0) return
+        transaction {
+            if (metadata != null) {
+                require(path == metadata.path)
+                // Preserve scan timestamps and edited tags for indexed files.
+                if (path.startsWith("pixelplayer:server-track:") || scalar("SELECT COUNT(*) FROM tracks WHERE path = ?", path) == 0) {
+                    persistTracks(listOf(CachedTrack(metadata, 0, 0)))
+                }
+            }
+            execute("INSERT INTO listening(path, at_ms, duration, completed) VALUES (?, ?, ?, ?)",
+                path, atEpochMs, listenedMs, if (completed) 1 else 0)
+            if (skipped && !completed) execute("INSERT INTO listening_flags VALUES (last_insert_rowid(), 'skip')")
+        }
+    }
+
+    @Synchronized
+    internal fun listeningHistory(): List<Listen> {
+        val tracks = query("SELECT * FROM tracks WHERE path IN (SELECT DISTINCT path FROM library_listening)",
+            map = ResultSet::track).associateBy(Track::path)
+        return query("""SELECT path, at_ms, duration, completed, skipped
+            FROM library_listening ORDER BY at_ms, id""") { row ->
+            val path = row.getString("path")
+            Listen(tracks[path] ?: fallbackTrack(path), row.getLong("at_ms"), row.getLong("duration"),
+                row.getBoolean("completed"), row.getBoolean("skipped"))
+        }
+    }
+
+    // SQLite otherwise walks the path index for every period, including a single day.
+    @Synchronized
     fun listeningStats(sinceEpochMs: Long = 0): List<TrackStats> = query(
         """SELECT a.path AS item, a.listened_ms, a.plays, t.* FROM
            (SELECT path, SUM(duration) listened_ms, SUM(completed) plays
-            FROM listening WHERE at_ms >= ? GROUP BY path) a LEFT JOIN tracks t ON a.path = t.path
+            FROM library_listening WHERE at_ms >= ? GROUP BY +path) a LEFT JOIN tracks t ON a.path = t.path
            ORDER BY a.listened_ms DESC, a.path""", sinceEpochMs,
     ) { row ->
         val track = row.getString("path")?.let { row.track() } ?: fallbackTrack(row.getString("item"))
@@ -428,16 +566,21 @@ class MusicLibrary(
     internal fun listeningDays(sinceEpochMs: Long): List<ListeningDay> = query(
         """SELECT date(at_ms / 1000, 'unixepoch', 'localtime') AS day,
                   SUM(duration) AS listened_ms, SUM(completed) AS plays
-           FROM listening WHERE at_ms >= ? GROUP BY day ORDER BY day""", sinceEpochMs,
+           FROM library_listening WHERE at_ms >= ? GROUP BY day ORDER BY day""", sinceEpochMs,
     ) { row -> ListeningDay(java.time.LocalDate.parse(row.getString("day")), row.getLong("listened_ms"), row.getLong("plays")) }
 
     @Synchronized
-    internal fun recentTracks(): List<Track> = query(
-        """SELECT t.* FROM tracks t JOIN (
-               SELECT path, MAX(at_ms) AS last_play FROM listening GROUP BY path
-           ) history ON history.path = t.path ORDER BY history.last_play DESC, t.path LIMIT 12""",
-        map = ResultSet::track,
-    )
+    internal fun recentTracks(): List<Track> = db.createStatement().use { statement ->
+        statement.executeQuery("""SELECT t.* FROM library_listening l JOIN tracks t ON l.path = t.path
+            ORDER BY l.at_ms DESC, l.id DESC""").use { rows ->
+            val seen = hashSetOf<String>()
+            buildList {
+                while (size < 12 && rows.next()) {
+                    if (seen.add(rows.getString("path"))) add(rows.track())
+                }
+            }
+        }
+    }
 
     @Synchronized
     internal fun artistArtworkKeys(): Set<String> = query("SELECT artist_key FROM artist_artwork") { it.getString(1) }.toSet()
@@ -496,6 +639,15 @@ class MusicLibrary(
                 columnsToRestore.forEach { (table, columns) ->
                     execute("INSERT INTO main.$table($columns) SELECT $columns FROM backup.$table")
                 }
+                if ("listening_flags" in actualTables) {
+                    execute("INSERT INTO main.listening_flags SELECT listening_id, kind FROM backup.listening_flags")
+                }
+                execute("DELETE FROM main.collection_seen")
+                if ("collection_seen" in actualTables) {
+                    execute("INSERT INTO main.collection_seen SELECT path, since FROM backup.collection_seen")
+                }
+                execute("INSERT OR IGNORE INTO main.collection_seen SELECT path, 0 FROM tracks WHERE $LIBRARY_SOURCE")
+                excludeServiceHistory(serviceDownloads)
             }
         } finally {
             execute("DETACH DATABASE backup")
@@ -510,6 +662,7 @@ class MusicLibrary(
     private fun pruneTracks() {
         execute(
             """DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM folder_tracks WHERE track = tracks.path)
+               AND NOT EXISTS (SELECT 1 FROM download_tracks WHERE track = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM favorites WHERE path = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM playlist_tracks WHERE path = tracks.path)
                AND NOT EXISTS (SELECT 1 FROM listening WHERE path = tracks.path)
@@ -576,7 +729,11 @@ private fun playlistName(name: String): String = name.trim().also {
     require(it.isNotBlank() && it.length <= 200) { tr("Название плейлиста должно содержать от 1 до 200 символов.") }
 }
 
-private fun fallbackTrack(path: String) = Track(path, runCatching { Path.of(path).nameWithoutExtension }.getOrDefault(path))
+private fun fallbackTrack(path: String) = Track(path, when {
+    path.startsWith("http://127.0.0.1:") -> tr("Трек VK")
+    path.startsWith("https://") || path.startsWith("http://") -> tr("Онлайн-поток")
+    else -> runCatching { Path.of(path).nameWithoutExtension }.getOrDefault(path)
+})
 private fun localPath(track: Track) = runCatching { Path.of(track.path) }.getOrNull()?.takeIf { it.isAbsolute }
 
 private fun musicBrainzUuid(value: String): String = UUID.fromString(value).toString().also {

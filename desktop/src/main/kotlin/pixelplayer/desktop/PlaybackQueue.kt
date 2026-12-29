@@ -15,6 +15,12 @@ internal class PlaybackQueue<T : Any>(private val random: kotlin.random.Random =
     val entries: List<QueueEntry<T>> get() = pending.toList()
     val upcoming: List<T> get() = pending.map(QueueEntry<T>::track)
 
+    fun nearbyTracks(): List<T> = buildList {
+        current?.let(::add)
+        pending.asSequence().take(2).forEach { add(it.track) }
+        history.asReversed().asSequence().take(2).forEach { add(it.track) }
+    }.distinct()
+
     private fun entry(track: T): QueueEntry<T> = QueueEntry(nextId++, track)
 
     fun start(track: T, tracks: List<T>, shuffle: Boolean = shuffled, occurrence: Int? = null) {

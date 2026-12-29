@@ -50,7 +50,7 @@ class LinuxFileChooserTest {
                     val sender = AbstractConnectionBase.getCallInfo().source.removePrefix(":").replace('.', '_')
                     val handle = "$objectPath/request/$sender/${options.getValue("handle_token").value}"
                     val results = if (code == 0L) mapOf("uris" to Variant(listOf(selected.toUri().toASCIIString()), "as")) else emptyMap()
-                    bus.sendMessage(PortalFileRequest.Response(handle, UInt32(code), results))
+                    bus.sendMessage(PortalRequest.Response(handle, UInt32(code), results))
                     return DBusPath(handle)
                 }
             })

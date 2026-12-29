@@ -6,7 +6,9 @@ import org.jaudiotagger.audio.AudioFile
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
+import org.jaudiotagger.tag.flac.FlacTag
 import org.jaudiotagger.tag.images.ArtworkFactory
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag
 import java.nio.file.Files
 import java.nio.file.FileSystemException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -28,6 +30,7 @@ internal val audioExtensions = setOf("mp3", "flac", "aac", "ogg", "oga", "opus",
 private val coverExtensions = listOf("jpg", "jpeg", "png", "webp")
 private val coverNames = listOf("cover", "folder", "front", "album")
 private val taggingExtensions = setOf("mp3", "flac", "ogg", "oga", "wav", "m4a", "m4b", "wma", "aiff", "aif", "aifc")
+private val vorbisAlbumArtistFields = listOf("ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST")
 
 internal fun readLocalTags(file: Path): Track {
     val audio = readAudio(file)
@@ -170,8 +173,13 @@ private fun writeStandardTags(copy: Path, changes: TrackEdits) {
         FieldKey.LYRICS to changes.lyrics,
     )
     for ((key, value) in fields) {
-        if (value == null || value.trim() == tag.field(key)) continue
-        if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim())
+        if (value == null || tag.matchesField(key, value)) continue
+        val vorbis = tag.vorbisComment()
+        if (key == FieldKey.ALBUM_ARTIST && vorbis != null) {
+            // Remove alternate spellings so they cannot bring back a cleared or renamed credit.
+            vorbisAlbumArtistFields.forEach { vorbis.deleteField(it) }
+            if (value.isNotBlank()) vorbis.setField(vorbisAlbumArtistFields.first(), value.trim())
+        } else if (value.isBlank()) tag.deleteField(key) else tag.setField(key, value.trim())
     }
     if (changes.removeArtwork || changes.artworkFile != null) {
         if (tag.firstArtwork != null) tag.deleteArtworkField()
@@ -187,7 +195,7 @@ private fun writeStandardTags(copy: Path, changes: TrackEdits) {
     AudioFileIO.write(audio)
     val saved = AudioFileIO.read(copy.toFile())
     for ((key, value) in fields) {
-        if (value != null) check(saved.tag.field(key).substringBeforeTotal(key) == value.trim()) {
+        if (value != null) check(saved.tag.matchesField(key, value)) {
             "Could not verify metadata change: $key"
         }
     }
@@ -198,11 +206,30 @@ private fun readAudio(file: Path): AudioFile? =
     if (file.extension.lowercase(Locale.ROOT) in taggingExtensions) runCatching { AudioFileIO.read(file.toFile()) }.getOrNull()
     else null
 
-private fun Tag?.field(key: FieldKey): String = runCatching { this?.getFirst(key) }.getOrNull().orEmpty().trimTagText()
+private fun Tag?.vorbisComment(): VorbisCommentTag? = when (this) {
+    is FlacTag -> vorbisCommentTag
+    is VorbisCommentTag -> this
+    else -> null
+}
+
+private fun Tag?.field(key: FieldKey): String {
+    val value = runCatching { this?.getFirst(key) }.getOrNull().orEmpty().trimTagText()
+    if (key != FieldKey.ALBUM_ARTIST || value.isNotEmpty()) return value
+    val vorbis = vorbisComment() ?: return value
+    return vorbisAlbumArtistFields.firstNotNullOfOrNull { field ->
+        vorbis.getFirst(field).orEmpty().trimTagText().takeIf(String::isNotEmpty)
+    }.orEmpty()
+}
+
+private fun Tag?.matchesField(key: FieldKey, value: String): Boolean {
+    val saved = field(key)
+    return if ((key == FieldKey.DISC_NO || key == FieldKey.TRACK) && value.isNotBlank()) {
+        saved.substringBefore('/').trim().toIntOrNull() == value.toInt()
+    } else saved == value.trim()
+}
+
 internal fun String.trimTagText(): String = trim { it == '\u0000' || it.isWhitespace() }
 internal fun String.trackNumber(): Int = substringBefore('/').trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
-private fun String.substringBeforeTotal(key: FieldKey): String =
-    if (key == FieldKey.DISC_NO || key == FieldKey.TRACK) substringBefore('/').trim() else this
 
 private fun String?.orEmptyIfSpecified(number: Int?): String? = if (number == null) null else orEmpty()
 

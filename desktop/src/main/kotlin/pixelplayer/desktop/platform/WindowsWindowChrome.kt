@@ -144,8 +144,8 @@ internal fun allowWindowActivation(processId: Int) {
 }
 
 internal fun activateWindow(window: Window) {
+    // Calling requestFocus() on the AWT frame steals input from Compose's focused text field.
     window.toFront()
-    window.requestFocus()
     if (Platform.isWindows() && window.isDisplayable) runCatching {
         user32.function("SetForegroundWindow").invokeInt(arrayOf(Native.getComponentPointer(window)))
     }
