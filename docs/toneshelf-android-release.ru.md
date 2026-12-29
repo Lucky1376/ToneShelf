@@ -1,17 +1,20 @@
 **Русский** · [English](toneshelf-android-release.md)
 
-# Сборка Android-релиза ToneShelf
+# Выпуск ToneShelf для Android
 
-Для `toneshelf` workflow находится в корневом `.github/workflows/android-build.yml`, а проект в `android/`. На Android-ветке с проектом в корне workflow находится по тому же пути. Сборка использует JDK 21 и SDK 37.0. Версия и код берутся из `gradle.properties` Android-проекта. Перед выпуском проверьте, что код выше кода предыдущего установленного APK.
+В ветках `android` и `android-*` проект лежит в корне. В [общей ветке](https://github.com/Lucky1376/ToneShelf/tree/toneshelf) он находится в `android/`. Запускайте сценарии из корня репозитория. Начните со [списка проверок](RELEASE.md).
 
-## APK для обновления
+## Как сохранить возможность обновления
 
-1. В настройках Actions добавьте секреты `TONESHELF_ANDROID_KEYSTORE_B64` и `TONESHELF_ANDROID_KEYSTORE_PASSWORD`. Первый содержит PKCS#12 исходного ключа ToneShelf в Base64. Второй содержит пароль хранилища и ключа.
-2. Запустите **Build ToneShelf Android** на нужной ветке с опцией **Sign with the ToneShelf update key**. Workflow сверит сертификат с ранее выпущенными APK ToneShelf.
-3. Скачайте артефакт с APK `arm64-v8a` и `armeabi-v7a`, картой соответствия R8 и `SHA256SUMS`. Проверьте обновление поверх предыдущей версии и приложите APK и контрольные суммы к релизу.
+- Сохраните пакет `org.toneshelf`, поддержку API 30 и обеих архитектур ARM. В [gradle.properties](../gradle.properties) укажите ту же версию, что на ПК, и увеличьте код. У 1.0.0 код `10007`, у 1.1.0 — `10100`.
+- Сверьте [миграции Room](../app/src/main/java/org/toneshelf/data/database/Migrations.kt) с [экспортированными схемами](../app/schemas/). При переходе со схемы 6 на 7 у старой закладки сохраняется начало отрывка. Новое поле конца остаётся пустым.
+- Используйте исходный ключ подписи. На этапе подписания Actions берёт хранилище PKCS#12 и пароль из настроенных секретов репозитория. С новым ключом обновить старую установку не получится. Держите ключи и пароли вне Git.
 
-GitHub показывает ручной запуск, когда workflow доступен в ветке по умолчанию. На ветках `android-*` сборку запускает сам push. Пока workflow находится в отдельной ветке, её APK можно скачать из артефактов и подписать локально обычным ключом ToneShelf.
+## Сборка и публикация
 
-Сборки без опции подписания сохраняют APK с суффиксом `-unsigned.apk`. Они подходят для проверки компиляции. Публикация выполняется отдельно, после проверки.
+1. При отправке изменений в ветку Android запускается [Build ToneShelf Android](https://github.com/Lucky1376/ToneShelf/actions/workflows/android-build.yml) с JDK 21, SDK 37.0 и Build Tools 36.0.0. Неподписанные APK служат для проверки сборки. Для обновления нужны подписанные файлы.
+2. Объедините все платформы в `toneshelf`. Отметьте проверенный коммит тегом `ToneShelf-v1.1.0`. [Сценарий выпуска](https://github.com/Lucky1376/ToneShelf/blob/toneshelf/.github/workflows/desktop-build.yml) вызовет сборку Android с подписью, проверит файлы и прикрепит оба APK, пакеты для ПК, архив исходников и SHA256SUMS к одному релизу.
+3. Для `arm64-v8a` и `armeabi-v7a` сравните новый APK с предыдущим. Проверьте оба файла командами `apksigner verify --print-certs` и `aapt2 dump badging`. Ожидаемый отпечаток сертификата SHA-256 — `6fd8b64af754f0f03544d1e1647e5e56da1c9704c1d2f275cfcdf78dd553c267`.
+4. На отдельном тестовом устройстве с установленной 1.0.0 выполните `adb install -r ToneShelf-Android-1.1.0-arm64-v8a-10100.apk` для ARM64. Для 32-битной ARM возьмите файл `armeabi-v7a`. Откройте плеер, проверьте медиатеку, настройки и сохранённую закладку. Не очищайте данные приложения.
 
-[Синтаксис GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Пакеты Android SDK](https://developer.android.com/tools/sdkmanager)
+Для пробной подписанной сборки разработчик может вручную запустить **Build ToneShelf Android** на проверенном коммите с опцией **Sign with the ToneShelf update key**. Сохраните карту R8 из этого запуска для разбора сбоев.

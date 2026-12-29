@@ -1,15 +1,13 @@
-# Security Policy
+# Security · Безопасность
 
-## Reporting A Vulnerability
+## English
 
-Please report security issues privately through GitHub Security Advisories when available.
+Report sensitive issues privately through GitHub Security Advisories if available. Otherwise, open an issue asking for a private contact with a minimal description. Keep credentials, private URLs, sensitive details and logs out of public reports.
 
-If advisories are not available, open a GitHub issue with a minimal, non-sensitive description and ask for a private contact path. Do not post secrets, credentials, private server URLs, or exploit details publicly.
+Include your ToneShelf version, platform and whether the issue occurs on the latest release. Keep signing keys, `keystore.properties`, server credentials, tokens and personal backups out of Git.
 
-## Supported Versions
+## Русский
 
-Security fixes target the latest public release and the `main` branch.
+Если доступен закрытый отчёт через GitHub Security Advisories, отправьте его там. Иначе откройте задачу с кратким описанием и запросите канал для личной связи. Не публикуйте данные входа, частные адреса, подробности проблемы и журналы с личными данными.
 
-## Secrets
-
-Do not commit keystores, `keystore.properties`, server credentials, API tokens, or private user backups. These files are intentionally ignored by Git.
+Укажите версию ToneShelf, платформу и результат проверки на последнем релизе. Храните ключи подписи, `keystore.properties`, пароли серверов, токены и личные резервные копии вне Git.

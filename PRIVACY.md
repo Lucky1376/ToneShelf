@@ -1,32 +1,33 @@
-# Privacy Policy
+# ToneShelf for Android · Privacy / Конфиденциальность
 
-PixelPlayerOSS is local-first and does not include analytics, advertising SDKs, Firebase, Crashlytics, or Google Play Services runtime dependencies.
+## English
 
-## Data Stored On Device
+**On your device.** ToneShelf stores library metadata, playlists, favorites, listening history, bookmarks, lyrics, settings, playback state and cached artwork locally. Media and folder access allows scanning, playback, tag editing, downloads and backup import or export. Check which sections you include before sharing a backup. Diagnostic crash logs stay on the device unless you share them.
 
-The app stores music library metadata, playlists, favorites, lyrics, preferences, playback state, artwork cache, and optional backup/restore data on the device.
+**Personal servers.** When connected, Navidrome, Subsonic and Jellyfin receive authentication, library and playback requests. Servers can receive your listening activity. Offline copies from these servers use app storage. Wrapped and the listening calendar use local files and personal servers. Downloads identified as music service tracks are excluded.
 
-## Network Access
+**Online features.** Depending on the features you use, ToneShelf can send the following data.
 
-Network features are optional and user-controlled:
+- VK Music, Yandex Music, JioSaavn and Soulseek receive the searches and playback or download requests needed for those features. Account features also require sign-in. Soulseek transfers involve other peers.
+- Lyrics, artist images and metadata lookups can send track, artist, album and duration to the selected providers, including LRCLIB, Deezer and MusicBrainz. Selected MusicBrainz identifiers can be saved locally.
+- If you enable ListenBrainz, the selected server receives listens for the sources you choose. This can include artist, title, album, duration, timestamps and MusicBrainz identifiers. Disconnect to stop submissions and clear queued listens.
+- An AI playlist request sends your prompt and candidate track details to the provider you configure. Offline Smart Mix uses bundled data on the device.
+- The release app checks GitHub Releases for updates and downloads the chosen APK from GitHub. Requests include the app version. Update checks use the device's supported architectures locally to select a package.
 
-- Navidrome/Subsonic and Jellyfin are used only after the user signs in to a self-hosted server. Those servers may receive the authentication, library, playback state, and play history requests needed for their protocols.
-- MusicBrainz lookup runs only when the user requests enrichment for a track. The app sends that track's title and, when available, artist, album, and duration to the public MusicBrainz search API; applying a result stores the selected MusicBrainz identifiers locally.
-- LRCLIB lyric lookup is used only when online lyrics are enabled.
-- Deezer artist artwork lookup is used only when online artist images are enabled.
-- ListenBrainz scrobbling is optional and disabled by default. It activates only after the user connects a ListenBrainz account with their own user token. While connected, the app submits listening activity (track title, artist, album, duration, listen timestamps, and MusicBrainz identifiers when available) to the configured ListenBrainz server for the playback sources the user has enabled — listenbrainz.org by default, or a user-supplied custom URL for self-hosted ListenBrainz-compatible servers such as Maloja; per-source toggles cover local files, Navidrome/Subsonic, and Jellyfin playback. Disconnecting stops submissions and deletes any queued listens. Last.fm is not supported.
-- Update checks contact the F-Droid package API (Stable channel) or the GitHub Releases API (Alpha channel) when the user opens the Updates screen or taps Check, and once a day if automatic checks are enabled (off by default on F-Droid builds). Installing an update downloads the APK from f-droid.org or GitHub. These requests carry no account or library data, only the standard request headers including the app version.
+Ask general questions in a GitHub issue. For sensitive details, see [security reporting](SECURITY.md).
 
-Server credentials and preferences are stored locally. The app does not sell or share user data.
+## Русский
 
-## Files And Media
+**На устройстве.** ToneShelf хранит на устройстве сведения о медиатеке, плейлисты, избранное, историю прослушиваний, закладки, тексты, настройки, состояние плеера и кэш обложек. Доступ к файлам и папкам нужен для поиска и воспроизведения музыки, правки тегов, скачивания и работы с резервными копиями. Перед отправкой копии проверьте, какие разделы в неё вошли. Журналы сбоев остаются на устройстве, пока вы сами ими не поделитесь.
 
-PixelPlayerOSS requests media/file permissions to scan and play local music, read artwork, edit metadata, and export/import user backups. Optional Navidrome/Subsonic and Jellyfin downloads are stored in the app's private files area for offline playback and are excluded from Android cloud backup and device transfer.
+**Личные серверы.** После подключения Navidrome, Subsonic и Jellyfin получают запросы для входа, просмотра библиотеки и воспроизведения. Серверу могут передаваться сведения о прослушиваниях. Офлайн-копии с этих серверов остаются в хранилище приложения. Wrapped и календарь учитывают локальную музыку и личные серверы. Скачанные треки, у которых определён источник из музыкального сервиса, исключаются.
 
-## Crash Reports
+**Сетевые функции.** Состав передаваемых данных зависит от того, чем вы пользуетесь.
 
-The app keeps crash logs locally for troubleshooting. It does not automatically upload crash reports.
+- VK Музыка, Яндекс Музыка, JioSaavn и Soulseek получают запросы поиска, воспроизведения или загрузки. Для доступа к аккаунту требуется вход. В обмене через Soulseek участвуют другие пользователи сети.
+- При поиске текстов, фотографий артистов и тегов выбранные источники, в том числе LRCLIB, Deezer и MusicBrainz, могут получать название трека, исполнителя, альбом и длительность. Выбранные идентификаторы MusicBrainz можно сохранить локально.
+- При включённом ListenBrainz выбранный сервер получает данные о прослушиваниях для отмеченных источников. В них могут входить исполнитель, трек, альбом, длительность, время и идентификаторы MusicBrainz. Отключение останавливает отправку и очищает очередь.
+- При создании плейлиста с ИИ настроенный провайдер получает запрос и сведения о треках для подбора. Офлайн-микс использует встроенные данные на устройстве.
+- Релизная версия проверяет обновления через GitHub Releases и загружает выбранный APK с GitHub. В запрос передаётся версия плеера. Подходящую архитектуру плеер выбирает на самом устройстве.
 
-## Contact
-
-Open a GitHub issue for privacy questions that do not contain sensitive personal data.
+Общие вопросы можно задать в GitHub Issues. Для личных сведений см. [порядок обращения](SECURITY.md).

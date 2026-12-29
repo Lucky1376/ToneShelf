@@ -1,77 +1,32 @@
-# Contributing to PixelPlayerOSS
+# Contributing to ToneShelf for Android · Как внести изменения в ToneShelf для Android
 
-Thanks for your interest in improving PixelPlayerOSS! This guide covers the
-conventions that aren't obvious from the code alone.
+[Developer guide](README.md) · [Руководство разработчика](README.ru.md)
 
-## Getting started
+## English
 
-```sh
-git clone https://github.com/PixelPlayerHQ/PixelPlayerOSS.git
-cd PixelPlayerOSS
+Start on the [Android branch](https://github.com/Lucky1376/ToneShelf/tree/android). In `toneshelf`, first enter `android/`. Use JDK 21, SDK 37.0 and the official Kotlin style. Build the [separate QA package](README.md#build-a-separate-apk-for-a-test-phone) for a test phone.
 
-# Universal debug APK for local installation
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug -Ppixelplayer.enableAbiSplits=false
-```
+- Follow the BMad ticket when available. Scope each pull request to one change. Describe the reason and test results. Leave co-author trailers out of commit messages and pull requests.
+- Observe just the required fields of `PlayerUiState` with `map` and `distinctUntilChanged()`. Keep playback ticks out of the library screens. Read the [performance notes](app/performance_analysis.md) before changing list rendering.
+- Use `ImmutableList` in Compose. Avoid copying a large queue during recomposition. Record shared stable models in `app/compose_stability.conf`. Prefer `@ViewModelScoped` for state used by one screen.
+- Use `navigateSafely` for rapid taps and Timber for logs. Keep private data out of diagnostics. Put visible strings in the default and Russian resources.
+- Include a migration and updated `app/schemas` for Room changes. Destructive migrations are limited to debug builds. Run the checks below. Unit tests use JUnit Jupiter.
+- For a bug report, include the app version, device, Android version, source of music and reproduction steps. Follow [security reporting](SECURITY.md) for private issues.
 
-Requirements: **JDK 21**, Android **compile/target SDK 37**, min SDK 30 (Android 11+).
-Kotlin code style is `official`.
+## Русский
 
-## Local checks before opening a PR
+Начните с [ветки Android](https://github.com/Lucky1376/ToneShelf/tree/android). В общей ветке `toneshelf` сначала перейдите в каталог `android/`. Используйте JDK 21, SDK 37.0 и официальный стиль Kotlin. На тестовый телефон ставьте [отдельный пакет QA](README.ru.md#отдельная-сборка-для-телефона).
 
-Please run these and include the results in your PR description:
+- Если есть задача BMad, сверяйтесь с ней. В одном запросе на слияние соберите одно логическое изменение, объясните причину и приведите результаты проверок. В коммитах и запросах на слияние не добавляйте служебные строки о соавторах.
+- Наблюдайте за нужными полями `PlayerUiState` через `map` и `distinctUntilChanged()`. Обновление позиции не должно перерисовывать медиатеку. Перед изменениями списков прочтите [заметки о производительности](app/performance_analysis.md).
+- Передавайте в Compose `ImmutableList`. Избегайте копирования всей очереди при каждой рекомпозиции. Общие стабильные модели внесите в `app/compose_stability.conf`. Для состояния одного экрана предпочтителен `@ViewModelScoped`.
+- Для повторных нажатий используйте `navigateSafely`, для журналов — Timber. Исключайте из диагностики личные данные. Добавляйте строки в основные и русские ресурсы.
+- При изменении Room добавьте миграцию и обновите `app/schemas`. Пересоздание базы с потерей данных допускается только в отладочных сборках. Запустите проверки ниже. Для модульных тестов используйте JUnit Jupiter.
+- В отчёте об ошибке укажите версию плеера, модель, версию Android, источник музыки и шаги для повтора. Для конфиденциальных сообщений см. [безопасность](SECURITY.md).
 
-```sh
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:compileDebugKotlin
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:lintDebug
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:testDebugUnitTest
-```
-
-Run a single test class/method:
+## Checks · Проверки
 
 ```sh
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:testDebugUnitTest \
-  --tests "org.toneshelf.SomeTestClass.someMethod"
+./gradlew :app:compileDebugKotlin :app:lintDebug :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest --tests '*AppReleaseSourceTest'
 ```
-
-> Unit tests use **JUnit Jupiter** (`useJUnitPlatform()`), not JUnit 4 — use
-> `org.junit.jupiter.api.Test`, not `org.junit.Test`.
-
-## Conventions that matter
-
-These are easy to get wrong and will come up in review:
-
-- **Slice `PlayerUiState`, never collect the whole thing.** It updates on every
-  position tick, so collecting all ~30 fields in a screen causes recomposition
-  storms. Map to a small slice + `distinctUntilChanged()`. The reference pattern
-  is `PlayerUiSheetSliceV2` in `UnifiedPlayerSheetV2`. See
-  [performance analysis (in Spanish)](app/performance_analysis.md) before touching list
-  rendering, animations, or `PlayerUiState`.
-- **Prefer `ImmutableList<T>` over `List<T>` in `@Composable` params** for
-  strong-skipping (`kotlinx.collections.immutable`). But `.toImmutableList()` is
-  `O(n)` — don't call it on every recomposition. New widely-used domain models go
-  in `app/compose_stability.conf`.
-- **Navigate with `navController.navigateSafely(...)`** (from
-  `NavControllerExtensions.kt`), never `navController.navigate(...)` directly — it
-  retries on the `IllegalStateException` thrown by rapid taps.
-- **Log with Timber, not `android.util.Log`.** Debug builds plant a `DebugTree`;
-  release uses `ReleaseTree` (WARN/ERROR/WTF only). Raw `Log.x` bypasses the
-  release filter.
-- **Room schema changes require a migration** (schemas are exported to
-  `app/schemas`). Destructive migration is only allowed in debug builds.
-- **`@Singleton` is already the dominant scope** — be cautious about adding more
-  (flagged as a low-end memory risk in the perf audit). Prefer `@ViewModelScoped`
-  for single-consumer state.
-- Keep user-facing strings in `res/values/strings*.xml` (`stringResource(...)`),
-  not hardcoded in Composables.
-
-## Pull requests
-
-- Keep changes focused; one logical change per PR.
-- Describe what changed and why, and include build/test results.
-- Do **not** add a `Co-Authored-By:` trailer to commits or PR bodies.
-
-## Reporting bugs
-
-Open an issue using the bug-report template. Please include your app version,
-device/Android version, and which music source (local / Navidrome / Jellyfin) is
-involved.

@@ -28,6 +28,8 @@
 
 Выберите APK нужной архитектуры. Опция QA использует отдельный пакет `org.toneshelf.qa` и отключает отладку. Для работы с отладчиком соберите обычный debug-вариант.
 
+Чтобы сравнить варианты плеера на одном телефоне, добавьте к команде QA параметр `-Ptoneshelf.studioQa=true`. Получится отдельный пакет `org.toneshelf.qa.studio`. Оба варианта QA устанавливаются рядом с релизом.
+
 ## Где менять код
 
 | Что меняется                               | Где начать                                                                                                       |
@@ -38,6 +40,10 @@
 | Генерация плейлистов и микса               | [AiMix.kt](app/src/main/java/org/toneshelf/data/playlist/AiMix.kt)                                 |
 | Резервные копии `.tnpl` и `.pxpl`          | [data/backup](app/src/main/java/org/toneshelf/data/backup/)                                        |
 | Строки и графика                           | [app/src/main/res](app/src/main/res/)                                                                            |
+| Студия, подставка, карточки и моменты | [presentation/studio](app/src/main/java/org/toneshelf/presentation/studio/) |
+| Звуковая волна | [Waveform.kt](app/src/main/java/org/toneshelf/data/service/player/Waveform.kt) |
+| Итоги, календарь и история | [data/stats](app/src/main/java/org/toneshelf/data/stats/) |
+| Обновление и миграции | [data/update](app/src/main/java/org/toneshelf/data/update/) · [Migrations.kt](app/src/main/java/org/toneshelf/data/database/Migrations.kt) |
 | Тесты                                      | [Модульные](app/src/test/) · [На устройстве](app/src/androidTest/)                                               |
 
 Исходники Kotlin используют пространство имён `org.toneshelf`. Идентификатор приложения задаётся отдельно в [app/build.gradle.kts](app/build.gradle.kts).
@@ -52,12 +58,16 @@
 
 Страница входа Яндекс Музыки открывается в Android System WebView. Коллекция, поиск и плеер работают в ToneShelf. Для полного воспроизведения нужен аккаунт с Яндекс Плюсом.
 
-## Релизная сборка
+Проверьте [VK Музыку](app/src/main/java/org/toneshelf/data/vkmusic/) и [Яндекс Музыку](app/src/main/java/org/toneshelf/data/yandexmusic/) с тестовой учётной записью. Прослушивания из музыкальных сервисов, включая распознанные загрузки, не должны попадать в статистику. Для проверки Wrapped используйте локальную библиотеку или свой медиасервер.
+
+## Проверка сборки без подписи
 
 ```bash
 ./gradlew :app:assembleRelease -Ppixelplayer.enableAbiSplits=true -Ppixelplayer.disableReleaseSigning=true
 ```
 
 Release APK собираются для `arm64-v8a` и `armeabi-v7a`. Версия и код задаются в [gradle.properties](gradle.properties). Параметры CI, исходный ключ обновления и проверка подписи описаны в [инструкции для релиза](docs/toneshelf-android-release.ru.md).
+
+[Изменения](CHANGELOG.md) · [Как внести правки](CONTRIBUTING.md) · [Конфиденциальность](PRIVACY.md) · [Безопасность](SECURITY.md) · [Релизы](https://github.com/Lucky1376/ToneShelf/releases/latest)
 
 Android-версию ToneShelf ведёт **rizza**. [Исходный PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS) · [Лицензия GPL-3.0-or-later](LICENSE) · [Лицензии сторонних компонентов](THIRD_PARTY_NOTICES.md)
