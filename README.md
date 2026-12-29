@@ -20,7 +20,7 @@ Play music from your folders, your home server and your favorite services.</p>
 ## On your computer
 
 <p align="center">
-  <a href="docs/screenshots/1.1.0/desktop-fullscreen.webp"><img src="docs/screenshots/1.1.0/desktop-fullscreen.webp" width="343" alt="Northern Lights in the full-screen player. Animated artwork on the left and lyrics with the current word highlighted on the right"></a>
+  <a href="docs/screenshots/1.1.0/desktop-fullscreen-en.webp"><img src="docs/screenshots/1.1.0/desktop-fullscreen-en.webp" width="343" alt="Northern Lights in the full-screen player. Animated artwork on the left and lyrics with the current word highlighted on the right"></a>
   <a href="docs/screenshots/1.1.0/desktop-library-en.webp"><img src="docs/screenshots/1.1.0/desktop-library-en.webp" width="405" alt="Windows album library with Northern Lights playing in the sidebar"></a>
 </p>
 
@@ -37,7 +37,7 @@ Try **Live cover** on desktop or **Living cover** on Android. The petals in the 
 <p align="center"><img src="docs/toneshelf-android-icon.svg" width="116" alt="ToneShelf for Android"></p>
 
 <p align="center">
-  <a href="docs/screenshots/1.1.0/android-player-en.webp"><img src="docs/screenshots/1.1.0/android-player-en.webp" width="210" alt="Android player with flower-shaped artwork and a waveform seek bar"></a>
+  <a href="docs/screenshots/1.1.0/android-player-en.webp"><img src="docs/screenshots/1.1.0/android-player-en.webp" width="210" alt="Android player with flower-shaped artwork and a wavy seek bar"></a>
   <a href="docs/screenshots/1.1.0/android-lyrics-en.webp"><img src="docs/screenshots/1.1.0/android-lyrics-en.webp" width="210" alt="Android lyrics with word-by-word highlighting"></a>
   <a href="docs/screenshots/1.1.0/android-card-en.webp"><img src="docs/screenshots/1.1.0/android-card-en.webp" width="210" alt="Android track card editor with two lines of lyrics and the cover on a light background"></a>
 </p>
@@ -46,7 +46,7 @@ Try **Live cover** on desktop or **Living cover** on Android. The petals in the 
 
 Open **Player studio** and try Afterglow and Flower. Afterglow carries part of the picture beyond its edges. Flower picks two colors from the cover for its petals. Adjust how much they move and save your favorite combinations in My styles.
 
-_These screenshots show ToneShelf 1.1.0 on Windows and Android playing the demo track “Северное сияние” (Northern Lights). Select any image to open it at full size._
+_These screenshots show ToneShelf 1.1.0 on Windows and Android playing the demo track “Northern Lights” by North. Select any image to open it at full size._
 
 ## What did you play that day?
 
