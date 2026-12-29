@@ -217,7 +217,7 @@ private fun UpdateCard(
                     tr("Если запуск из этой папки запрещён, перенеси файл в папку, где запуск разрешён."), Glyph.Close)
                 LinuxUpdateFormat.DEB, LinuxUpdateFormat.RPM -> StatusCopy(tr("Не удалось открыть системный установщик"),
                     tr("Установи проверенный пакет командой в терминале."), Glyph.Close)
-                else -> StatusCopy(tr("Не удалось запустить установщик"), tr("Попробуй запустить установку ещё раз."), Glyph.Close)
+                else -> StatusCopy(tr("Не удалось запустить установщик"), tr("Открой папку обновления и запусти установщик вручную."), Glyph.Close)
             }
             UpdateError.OPEN_FOLDER -> StatusCopy(tr("Не удалось открыть папку обновления"),
                 tr("Открой папку вручную по пути ниже."), Glyph.Close)
@@ -236,6 +236,7 @@ private fun UpdateCard(
         is UpdateState.Failed -> update.release
         else -> null
     }
+    val showFile = !windowsInstaller || update is UpdateState.Failed
     val container = when (update) {
         is UpdateState.Failed -> colors.errorContainer
         is UpdateState.Available, is UpdateState.Ready -> colors.primaryContainer
@@ -270,7 +271,7 @@ private fun UpdateCard(
             if (update is UpdateState.Downloading) {
                 DownloadProgress(update.received, update.total)
             }
-            if (!windowsInstaller && file != null) {
+            if (showFile && file != null) {
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(file.toString(), style = MaterialTheme.typography.bodyMedium)
@@ -315,7 +316,7 @@ private fun UpdateCard(
                     }
                     UpdateState.Checking, is UpdateState.Installing -> Unit
                 }
-                if (!windowsInstaller && file != null) {
+                if (showFile && file != null) {
                     if (updates.portableArchive) AboutAction(tr("Открыть папку"), Glyph.Forward, updates::openFolder)
                     else TextButton(onClick = updates::openFolder) { Text(tr("Открыть папку")) }
                     TextButton(onClick = onCheck) { Text(tr("Проверить обновления")) }
