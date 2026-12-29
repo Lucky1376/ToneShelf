@@ -37,9 +37,11 @@
 <p align="center"><img src="docs/toneshelf-android-icon.svg" width="116" alt="Значок ToneShelf для Android"></p>
 
 <p align="center">
-  <a href="docs/screenshots/1.1.0/android-player-ru.webp"><img src="docs/screenshots/1.1.0/android-player-ru.webp" width="210" alt="Android · Плеер с обложкой в форме цветка и звуковой волной"></a>
-  <a href="docs/screenshots/1.1.0/android-lyrics-ru.webp"><img src="docs/screenshots/1.1.0/android-lyrics-ru.webp" width="210" alt="Android · Текст песни с пословной подсветкой"></a>
-  <a href="docs/screenshots/1.1.0/android-card-ru.webp"><img src="docs/screenshots/1.1.0/android-card-ru.webp" width="210" alt="Android · Две строки песни на светлой карточке с обложкой"></a>
+  <a href="docs/screenshots/1.1.0/android-home-ru.webp"><img src="docs/screenshots/1.1.0/android-home-ru.webp" width="148" alt="Android · Главная с персональным миксом и треком «Северное сияние» в мини-плеере"></a>
+  <a href="docs/screenshots/1.1.0/android-library-ru.webp"><img src="docs/screenshots/1.1.0/android-library-ru.webp" width="148" alt="Android · Медиатека с обложками альбомов в виде сетки"></a>
+  <a href="docs/screenshots/1.1.0/android-player-ru.webp"><img src="docs/screenshots/1.1.0/android-player-ru.webp" width="146" alt="Android · Плеер с обложкой в форме цветка и звуковой волной"></a>
+  <a href="docs/screenshots/1.1.0/android-lyrics-ru.webp"><img src="docs/screenshots/1.1.0/android-lyrics-ru.webp" width="146" alt="Android · Текст песни с пословной подсветкой"></a>
+  <a href="docs/screenshots/1.1.0/android-card-ru.webp"><img src="docs/screenshots/1.1.0/android-card-ru.webp" width="146" alt="Android · Две строки песни на светлой карточке с обложкой"></a>
 </p>
 
 **Хочется отправить другу пару строчек?** Зажмите первую в тексте песни. В редакторе карточки можно выбрать до четырёх строк, поменять фон и размер обложки. Сохраните картинку в PNG или сразу отправьте её в чат.

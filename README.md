@@ -37,9 +37,11 @@ Try **Live cover** on desktop or **Living cover** on Android. The petals in the 
 <p align="center"><img src="docs/toneshelf-android-icon.svg" width="116" alt="ToneShelf for Android"></p>
 
 <p align="center">
-  <a href="docs/screenshots/1.1.0/android-player-en.webp"><img src="docs/screenshots/1.1.0/android-player-en.webp" width="210" alt="Android player with flower-shaped artwork and a wavy seek bar"></a>
-  <a href="docs/screenshots/1.1.0/android-lyrics-en.webp"><img src="docs/screenshots/1.1.0/android-lyrics-en.webp" width="210" alt="Android lyrics with word-by-word highlighting"></a>
-  <a href="docs/screenshots/1.1.0/android-card-en.webp"><img src="docs/screenshots/1.1.0/android-card-en.webp" width="210" alt="Android track card editor with two lines of lyrics and the cover on a light background"></a>
+  <a href="docs/screenshots/1.1.0/android-home-en.webp"><img src="docs/screenshots/1.1.0/android-home-en.webp" width="144" alt="Android home screen with Your Mix and Northern Lights by North in the mini-player"></a>
+  <a href="docs/screenshots/1.1.0/android-library-en.webp"><img src="docs/screenshots/1.1.0/android-library-en.webp" width="144" alt="Android library showing albums and their covers in a grid"></a>
+  <a href="docs/screenshots/1.1.0/android-player-en.webp"><img src="docs/screenshots/1.1.0/android-player-en.webp" width="148" alt="Android player with flower-shaped artwork and a wavy seek bar"></a>
+  <a href="docs/screenshots/1.1.0/android-lyrics-en.webp"><img src="docs/screenshots/1.1.0/android-lyrics-en.webp" width="148" alt="Android lyrics with word-by-word highlighting"></a>
+  <a href="docs/screenshots/1.1.0/android-card-en.webp"><img src="docs/screenshots/1.1.0/android-card-en.webp" width="148" alt="Android track card editor with two lines of lyrics and the cover on a light background"></a>
 </p>
 
 **Want to send a friend a couple of lines?** Press and hold the first line in the lyrics. Pick up to four lines in the card editor, change the background and resize the artwork. Save the card as a PNG or send it straight to your chat.
