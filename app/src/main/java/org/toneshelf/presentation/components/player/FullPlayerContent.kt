@@ -2049,7 +2049,8 @@ private fun PlayerProgressBarSection(
     val shouldRunRealtimeUpdates = allowRealtimeUpdates && isVisible
     val shouldSampleProgress = shouldRunRealtimeUpdates
     val seekStyle = LocalLook.current.wave
-    val peaks = if (seekStyle == 2) rememberPeaks(song, load = shouldRunRealtimeUpdates) else null
+    // Opening the studio pauses playhead animation, but a newly selected waveform can start immediately.
+    val peaks = if (seekStyle == 2) rememberPeaks(song, load = isVisible) else null
 
     val reportedDuration = totalDurationValue.coerceAtLeast(0L)
     val songId = song.id

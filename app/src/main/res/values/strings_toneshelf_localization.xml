@@ -125,6 +125,19 @@
     <string name="ts_remove">Remove</string>
     <string name="ts_ai_auto_count">Length chosen by AI</string>
     <string name="ts_choose_match">Choose a match yourself</string>
+    <string-array name="toneshelf_android_110_news">
+        <item>Yandex Music and VK Music are now in Music services. Start My Wave or open your VK playlists.</item>
+        <item>Open Player studio to choose how the artwork moves to the music. Save your favorite combinations as styles.</item>
+        <item>Putting your phone on a stand? Turn on Stand mode and rotate the screen to see lyrics next to the cover.</item>
+        <item>Press and hold a lyric you love. Pick up to four lines for a track card and send it to a friend.</item>
+        <item>Pick a day on the listening calendar and play it from start to finish. If you played one song five times in a row, you’ll hear it all five times.</item>
+    </string-array>
+    <string-array name="toneshelf_android_110_improvements">
+        <item>In Moments, add an end time to an old bookmark and loop the excerpt. Adjust either end in steps of a tenth of a second.</item>
+        <item>The waveform starts taking shape as soon as you select it. Press and hold to zoom in on a section.</item>
+        <item>ToneShelf Wrapped now includes monthly recaps. Check Stats for personal records and the first time you heard an artist.</item>
+        <item>Save separate equalizer settings for the speaker, wired headphones and Bluetooth headphones.</item>
+    </string-array>
     <string-array name="toneshelf_android_news">
         <item>AI playlists and Daily Mix from your library.</item>
         <item>JioSaavn streaming, downloads and Navidrome integration.</item>

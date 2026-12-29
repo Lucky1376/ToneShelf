@@ -66,7 +66,7 @@ jobs:
 
       - name: Check Android updater and bundled notices
         working-directory: ${{ steps.project.outputs.path }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest' --tests '*ThirdPartyNoticesTest'
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest' --tests '*ThirdPartyNoticesTest' --tests '*StudioAudioTest'
 
       - name: Build minified release APKs
         working-directory: ${{ steps.project.outputs.path }}
@@ -99,8 +99,8 @@ jobs:
             grep -Fq "name='org.toneshelf' versionCode='$code' versionName='$version'" <<< "$badging"
             grep -Fxq "native-code: '$abi'" <<< "$badging"
             grep -Fxq "minSdkVersion:'30'" <<< "$badging"
-            if (( code <= 10007 )); then
-              echo 'The Android version code must be newer than ToneShelf 1.0.0 (10007).' >&2
+            if (( code <= 10100 )); then
+              echo 'The Android version code must be newer than the first ToneShelf 1.1.0 build (10100).' >&2
               exit 1
             fi
             manifest=$("$aapt" dump xmltree "$apk" --file AndroidManifest.xml)

@@ -72,6 +72,35 @@ class StudioAudioTest {
         assertThat(pcm.position()).isEqualTo(0)
     }
 
+    @Test fun floatingPcmUsesOnlyTheValidRangeAndKeepsTheDecoderPosition() {
+        val data = ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder())
+        data.putFloat(0, 20f).putFloat(4, -1f).putFloat(8, Float.NaN)
+            .putFloat(12, -.5f).putFloat(16, 0f).putFloat(20, 1f)
+        data.position(4)
+        val bins = FloatArray(2)
+        val energy = DoubleArray(2)
+        val counts = IntArray(2)
+        Waveform.accumulate(data, 4, 16, true, 2, 2, 0, 1_000_000, bins, energy, counts)
+        assertThat(data.position()).isEqualTo(4)
+        assertThat(bins.toList()).containsExactly(1f, .5f).inOrder()
+        assertThat(counts.toList()).containsExactly(2, 2).inOrder()
+    }
+
+    @Test fun partialWaveformUsesOnlyDecodedSamplesAndCannotChangeAfterDelivery() {
+        val bins = FloatArray(4)
+        val energy = DoubleArray(4)
+        val counts = IntArray(4)
+        val pcm = ByteBuffer.allocate(4).order(ByteOrder.nativeOrder())
+        pcm.putShort(0, 4096)
+        pcm.putShort(2, 8192)
+        Waveform.accumulate(pcm, 0, 4, false, 4, 1, 0, 1_000_000, bins, energy, counts)
+        val preview = checkNotNull(Waveform.envelope(bins, energy, counts))
+        Waveform.accumulate(pcm, 0, 4, false, 4, 1, 500_000, 1_000_000, bins, energy, counts)
+        val complete = checkNotNull(Waveform.envelope(bins, energy, counts))
+        assertThat(preview.map { it.toInt() and 255 }).containsExactly(128, 255, 0, 0).inOrder()
+        assertThat(complete.map { it.toInt() and 255 }).containsExactly(128, 255, 128, 255).inOrder()
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun outputProfilesOnlyChangeBandsAndRestoreTheBase() = runTest {
         val preferences = mockk<EqualizerPreferencesRepository>()
