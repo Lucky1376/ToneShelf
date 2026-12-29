@@ -8,7 +8,7 @@ Play music from your folders, your home server and your favorite services.</p>
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.1.0"><img src="docs/badges/badge-release.svg?v=f22cbd3417c3" alt="Release: 1.1.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg?v=c4911a0f9aa7" alt="Downloads: 126"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.svg?v=a9a2154c3a34" alt="Downloads: 127"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.svg?v=23676dcbae34" alt="Stars: 4"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.svg?v=e01c58b49c59" alt="License: GPL-3.0+"></a>
   <a href="https://lucky1376.github.io/ToneShelf/"><img src="docs/badges/badge-website.svg" alt="Website"></a>
