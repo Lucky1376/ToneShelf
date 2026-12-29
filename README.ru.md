@@ -1,18 +1,37 @@
-**Русский** | [Английский](README.md)
+**Русский** · [English](README.md)
 
-<p align="center">
-  <img src="docs/toneshelf-hero.svg" width="640" alt="Иллюстрированный логотип ToneShelf с пластинкой">
-</p>
+# ToneShelf для Linux
 
-<p align="center">Музыкальный плеер для локальной коллекции и музыкальных серверов на Linux. На базе PixelPlayerOSS.</p>
+Руководство для разработчиков ветки `linux-v1.1.0`. За поддержку Linux отвечает **velarance**.
 
-[Скачать для Linux](#скачать) · [Все релизы](https://github.com/Lucky1376/ToneShelf/releases)
+[Скачать для Linux](https://github.com/Lucky1376/ToneShelf/releases/latest) · [Изменения](CHANGELOG.md) · [Все платформы](https://github.com/Lucky1376/ToneShelf/blob/toneshelf/README.ru.md)
 
-![Главная ToneShelf на Linux с миксом дня и альбомами из медиатеки](docs/toneshelf-linux.webp)
+## Сборка из исходников
+
+Клонируйте ветку `linux-v1.1.0` на amd64 или arm64 с JDK 21.
+
+```bash
+git clone --branch linux-v1.1.0 https://github.com/Lucky1376/ToneShelf.git
+cd ToneShelf
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
+```
+
+Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль настольного приложения использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
+
+## Где менять код и что проверить
+
+- В [platform/](desktop/src/main/kotlin/pixelplayer/desktop/platform/) живут интеграции с X11, Hyprland, порталом Wayland и MPRIS. Проверьте **Ctrl+K** из трея и освобождение комбинации после выхода. Для **Ctrl+M** оставьте сворачивание в трей.
+- В [ui/](desktop/src/main/kotlin/pixelplayer/desktop/ui/) проверьте **F11** на втором мониторе и перенос плавающего плеера между экранами с разным масштабом. В системных медиакнопках проверьте позицию во время повтора A–B.
+- [GitHub Actions](.github/workflows/desktop-build.yml) запускает тесты в отдельном сеансе D-Bus с GNOME Keyring. [Скрипт упаковки](.github/scripts/package_linux.sh) готовит DEB, RPM, ZIP и AppImage для двух архитектур. Перед отправкой правок укажите, какую графическую сессию и архитектуру вы проверили.
+
+<details>
+<summary>Установка, обновление и работа в Linux</summary>
 
 ## Скачать
 
-Пакеты Linux для amd64 и arm64 доступны на [странице релиза](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0). К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
+Пакеты Linux для amd64 и arm64 доступны на [странице релиза](https://github.com/Lucky1376/ToneShelf/releases/latest). К каждому релизу прилагается `SHA256SUMS`. Java и FFmpeg входят в пакеты Linux.
 
 | Пакет | Как запустить |
 | --- | --- |
@@ -70,19 +89,7 @@
 
 ToneShelf использует Material 3 Expressive, поддерживает светлую и тёмную темы, свой цвет акцента и управление из трея. Интерфейс доступен на русском, английском и упрощённом китайском.
 
-## Сборка из исходников
-
-Клонируйте ветку `linux-v1.1.0` на amd64 или arm64 с JDK 21.
-
-```bash
-git clone --branch linux-v1.1.0 https://github.com/Lucky1376/ToneShelf.git
-cd ToneShelf
-./gradlew -p desktop test
-./gradlew -p desktop run
-./gradlew -p desktop packagePortableZip
-```
-
-Готовые файлы появятся в `desktop/build/compose/binaries/main/`. Модуль настольного приложения использует Kotlin/JVM, Compose Multiplatform, FFmpeg и SQLite.
+</details>
 
 ## Лицензия и авторы
 
