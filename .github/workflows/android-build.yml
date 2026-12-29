@@ -64,9 +64,9 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
-      - name: Check Android updater
+      - name: Check Android updater and bundled notices
         working-directory: ${{ steps.project.outputs.path }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest'
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --tests '*AppReleaseSourceTest' --tests '*ThirdPartyNoticesTest'
 
       - name: Build minified release APKs
         working-directory: ${{ steps.project.outputs.path }}
@@ -98,6 +98,11 @@ jobs:
             badging=$("$aapt" dump badging "$apk")
             grep -Fq "name='org.toneshelf' versionCode='$code' versionName='$version'" <<< "$badging"
             grep -Fxq "native-code: '$abi'" <<< "$badging"
+            grep -Fxq "minSdkVersion:'30'" <<< "$badging"
+            if (( code <= 10007 )); then
+              echo 'The Android version code must be newer than ToneShelf 1.0.0 (10007).' >&2
+              exit 1
+            fi
             manifest=$("$aapt" dump xmltree "$apk" --file AndroidManifest.xml)
             if grep -q '^application-debuggable' <<< "$badging" || grep -Eq 'android:testOnly[^=]*=(true|0xffffffff)' <<< "$manifest"; then
               echo 'Unexpected debuggable or test-only APK' >&2
