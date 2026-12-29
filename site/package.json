@@ -1,0 +1,23 @@
+{
+  "name": "toneshelf-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "peaks": "node scripts/peaks.mjs",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "@mdi/js": "7.4.47",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.2",
+    "typescript": "~6.0.3",
+    "vite": "8.4.6",
+    "vue-tsc": "3.4.5"
+  }
+}
