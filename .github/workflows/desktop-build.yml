@@ -226,6 +226,11 @@ jobs:
           $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/toneshelf-windows"
           $main = "desktop/build/compose/binaries/main"
           Copy-Item -LiteralPath $archive, "$main/exe/ToneShelf-$env:VERSION.exe", "$main/msi/ToneShelf-$env:VERSION.msi" -Destination $stage.FullName
+      - name: Upgrade the published Windows installers from 1.0.0
+        if: needs.version.outputs.packages == 'true' && env.VERSION == '1.1.0' && github.repository == 'Lucky1376/ToneShelf'
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./.github/scripts/check_windows_upgrade.ps1
       - uses: actions/upload-artifact@v6
         if: needs.version.outputs.packages == 'true'
         with:
