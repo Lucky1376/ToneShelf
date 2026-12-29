@@ -112,7 +112,7 @@ Try Living cover, Flower, Strings or the three rings exclusive to this mode.
 ##### Sound and seeking
 - Save EQ presets for speakers, wired headphones and Bluetooth. Switching changes only the bands, keeping volume and gain intact.
 - Increased the maximum gain to +26 dB.
-- Stand mode progress is smoother. A straight bar appears while ToneShelf calculates each local waveform once.
+- Stand mode progress is smoother. Local waveforms now appear as the track is analyzed and load from cache next time.
 
 ##### Services, downloads and settings
 - VK and Yandex Music now start at the top of the shuffled queue, so you hear every song.
@@ -121,8 +121,9 @@ Try Living cover, Flower, Strings or the three rings exclusive to this mode.
 - Updated the download queue and quality controls. Sliders now give haptic feedback.
 - Choose a language and read updates with headings, lists and links inside ToneShelf.
 
-#### Updating from 1.0.0
-On Android, choose the same APK architecture as before. On Windows, close ToneShelf, including the tray icon, and run the EXE or MSI over your existing installation. If you use the portable ZIP, unpack it into a fresh folder. Keep your existing profile.
+#### How to update
+**Android** · Install APK **10101** over 1.0.0 or the first 1.1.0. Choose the same architecture.
+**Windows** · In 1.0.0 and the first 1.1.0, the update button could download the installer but could not start it. Exit ToneShelf from the tray and run the new EXE or MSI above once. Future updates can start from the app. Unpack portable ZIPs into a fresh folder.
 
 #### Credits
 **rizza** · Windows and Android<br>
@@ -241,7 +242,7 @@ The Android app is based on PixelPlayerOSS, maintained by **lostf1sh**. [ToneShe
 ##### Звук и перемотка
 - Добавили отдельные пресеты эквалайзера для динамика, проводных и Bluetooth-наушников. При смене выхода меняются только полосы. Системная громкость и усиление остаются прежними.
 - Подняли верхнюю границу усиления до +26 дБ.
-- Исправили рывки шкалы в режиме для подставки. Звуковая волна локального трека рассчитывается один раз. Пока она готовится, видна прямая шкала.
+- Шкала в режиме для подставки движется плавнее. Звуковая волна появляется по мере анализа трека. В следующий раз она загрузится из кеша.
 
 ##### Сервисы, загрузки и настройки
 - Исправили перемешивание в VK и Яндекс Музыке. Теперь плеер начинает с первого трека новой очереди и не оставляет часть песен позади.
@@ -250,8 +251,9 @@ The Android app is based on PixelPlayerOSS, maintained by **lostf1sh**. [ToneShe
 - Обновили очередь загрузок и выбор качества. При перемещении ползунков теперь чувствуется тактильный отклик.
 - Добавили выбор языка прямо в ToneShelf. Описание обновления теперь открывается в приложении с заголовками, списками и ссылками.
 
-#### Как обновиться с 1.0.0
-На Android выберите APK той же архитектуры, что и раньше. На Windows закройте ToneShelf, в том числе в трее, и запустите EXE или MSI поверх установленной версии. Если вы пользуетесь переносной версией, распакуйте ZIP в новую папку. Удалять профиль не нужно.
+#### Как обновиться
+**Android** · Установите APK **10101** поверх 1.0.0 или первой 1.1.0. Выберите ту же архитектуру.
+**Windows** · В 1.0.0 и первой 1.1.0 плеер скачивал установщик, но не мог его запустить. Выйдите из ToneShelf через трей и один раз запустите новый EXE или MSI по ссылке выше. Дальше обновления можно запускать из плеера. Переносной ZIP распакуйте в новую папку.
 
 #### Авторы
 **rizza** · Windows и Android<br>
