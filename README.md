@@ -6,7 +6,7 @@
 
 # ToneShelf for Android
 
-Developer guide for the `android-1.1.0` branch. The app uses the `org.toneshelf` package ID and requires Android 11 (API 30) or later. It is built with Kotlin, Compose Material 3 Expressive, Media3, Room, and Hilt.
+Developer guide for the `android` branch. The app uses the `org.toneshelf` package ID and requires Android 11 (API 30) or later. It is built with Kotlin, Compose Material 3 Expressive, Media3, Room, and Hilt.
 
 ## Set up the environment
 
