@@ -24,8 +24,12 @@ val nativeArch = when (val arch = System.getProperty("os.arch")) {
 }
 val windowsUpgradeCode = "9DCA7A5D-73E3-4835-8D30-2C2C9DF629C5"
 val legacyWindowsUpgradeCode = "BB1DC253-5F63-47D9-90EC-69C94BC486BC"
-// Each 0.1.0 preview needs its own product code to replace an earlier preview.
-val localProductCode = "15661779-EAD9-423E-A6C9-8F1050B493C3"
+// Reissues need a distinct MSI product code and must accept the same display version.
+val replacementProductCode = when (playerVersion) {
+    "0.1.0" -> "15661779-EAD9-423E-A6C9-8F1050B493C3"
+    "1.1.0" -> "01A2C140-E59D-7ECD-A9DE-C7730CEAA60F"
+    else -> null
+}
 val previousPreviewProductCodes = listOf(
     "C3B85B81-CBEF-351E-8F39-14FB17C6636F",
     "3ECCAD52-1087-4B84-9D48-918128D15B9C",
@@ -34,7 +38,6 @@ val previousPreviewProductCodes = listOf(
     "75B2693A-266B-42C7-B7F4-48A5EB44533E",
     "15661779-EAD9-423E-A6C9-8F1050B493C3",
 )
-val replacePublishedPreview = playerVersion == "0.1.0"
 // Public client ID assigned to ToneShelf in the VK ID developer console.
 val vkIdAppId = providers.gradleProperty("vkIdAppId").map(String::trim).orElse("")
 val versionResources = layout.buildDirectory.dir("generated/desktopVersion")
@@ -186,8 +189,7 @@ if (isWindows) {
         inputs.file(installerJmod)
         inputs.property("legacyWindowsUpgradeCode", legacyWindowsUpgradeCode)
         inputs.property("previousPreviewProductCodes", previousPreviewProductCodes)
-        inputs.property("localProductCode", localProductCode)
-        inputs.property("replacePublishedPreview", replacePublishedPreview)
+        inputs.property("replacementProductCode", replacementProductCode.orEmpty())
         outputs.dir(resources)
         doLast {
             val template = ZipFile(installerJmod.get().asFile).use { zip ->
@@ -232,14 +234,14 @@ if (isWindows) {
 $media""".trimStart('\n')).replace(files, """
 $files
       <ComponentRef Id="ToneShelfInstallLocation"/>""".trimStart('\n'))
-            if (replacePublishedPreview) {
+            if (replacementProductCode != null) {
                 val productId = "Id=\"\$(var.JpProductCode)\""
                 val includeEqualUpgrade = "IncludeMaximum=\"\$(var.JpUpgradeVersionOnlyDetectUpgrade)\""
                 val includeEqualDowngrade = "IncludeMinimum=\"\$(var.JpUpgradeVersionOnlyDetectDowngrade)\""
                 check(listOf(productId, includeEqualUpgrade, includeEqualDowngrade).all { merged.countOccurrences(it) == 1 }) {
                     "The JDK installer template changed. Review the same-version upgrade rules."
                 }
-                merged = merged.replace(productId, "Id=\"$localProductCode\"")
+                merged = merged.replace(productId, "Id=\"$replacementProductCode\"")
                     .replace(includeEqualUpgrade, "IncludeMaximum=\"yes\"")
                     .replace(includeEqualDowngrade, "IncludeMinimum=\"no\"")
             }
