@@ -21,7 +21,7 @@ class ArtistDiscographyTest {
         ),
     )
     private val artist = catalog.artists.single { it.key == "mira" }
-    private val releases = artistDiscography(artist, catalog.albums)
+    private val releases = artistDiscography(artist, catalog.albumsByKey)
 
     @Test
     fun datesGroupByYearAndKeepUnknownYearLastInBothDirections() {

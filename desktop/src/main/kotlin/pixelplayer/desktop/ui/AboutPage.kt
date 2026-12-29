@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -471,7 +470,7 @@ private fun StartupUpdateToggle(checked: Boolean, change: (Boolean) -> Unit) {
                 Text(tr("Сообщать о новой версии при запуске"), style = MaterialTheme.typography.titleMedium)
                 Text(tr("ToneShelf проверит GitHub при запуске."), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-            Switch(checked, onCheckedChange = null)
+            SettingsThumb(checked)
         }
     }
 }

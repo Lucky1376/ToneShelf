@@ -1,5 +1,11 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ColumnScope
@@ -52,12 +58,20 @@ internal fun PlayerMenuItem(
 ) {
     val colors = MaterialTheme.colorScheme
     val selected = chosen == true
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val background by animateColorAsState(when {
+        selected -> colors.secondaryContainer
+        enabled && (hovered || focused) -> colors.surfaceContainerHighest
+        else -> colors.surfaceContainerHigh
+    }, spatialMotion(LocalPixelMotion.current), label = "Menu hover")
     DropdownMenuItem(
+        interactionSource = interaction,
         text = text,
         onClick = onClick,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) colors.secondaryContainer else colors.surfaceContainerHigh)
+            .pressMotion(interaction, .97f).clip(RoundedCornerShape(15.dp)).background(background)
             .then(if (chosen != null) Modifier.semantics { this.selected = chosen } else Modifier),
         enabled = enabled,
         leadingIcon = leadingIcon,

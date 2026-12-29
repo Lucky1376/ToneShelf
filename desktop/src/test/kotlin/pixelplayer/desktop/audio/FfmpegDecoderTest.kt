@@ -36,6 +36,8 @@ class FfmpegDecoderTest {
             for (offset in 0 until pcm.size / 2 step 2) putSample(pcm, offset, 512)
             for (offset in pcm.size / 2 until pcm.size step 2) putSample(pcm, offset, 4096)
             Files.write(file, wav(pcm))
+            val peaks = kotlinx.coroutines.runBlocking { TrackPeaks(file.toString(), 500).scanFile(file.toString())!! }
+            assertTrue(peaks.first() > 0 && peaks.last() > peaks.first() * 4)
             DecodeResources().use { resources ->
                 FfmpegDecoder().open(file.toString(), 300, resources).use { stream ->
                     assertEquals(500L, stream.durationMs)

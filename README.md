@@ -1,14 +1,33 @@
-[Russian](README.ru.md) | **English**
+[Русский](README.ru.md) · **English**
 
-<p align="center">
-  <img src="docs/toneshelf-hero.svg" width="640" alt="ToneShelf illustrated logo with a record sleeve">
-</p>
+# ToneShelf for Linux
 
-<p align="center">A music player for your local collection and music servers on Linux, built on PixelPlayerOSS.</p>
+Developer guide for the `linux` branch. Maintained by **velarance**.
 
-[Download for Linux](#download) · [All releases](https://github.com/Lucky1376/ToneShelf/releases)
+[Download for Linux](https://github.com/Lucky1376/ToneShelf/releases/latest) · [Changes](CHANGELOG.md) · [All platforms](https://github.com/Lucky1376/ToneShelf/tree/toneshelf)
 
-![ToneShelf on Linux with Daily Mix and albums from a demo library](docs/toneshelf-linux.webp)
+## Build from source
+
+Clone the `linux` branch on amd64 or arm64 with JDK 21.
+
+```bash
+git clone --branch linux https://github.com/Lucky1376/ToneShelf.git
+cd ToneShelf
+./gradlew -p desktop test
+./gradlew -p desktop run
+./gradlew -p desktop packagePortableZip
+```
+
+The outputs are under `desktop/build/compose/binaries/main/`. The desktop module uses Kotlin/JVM, Compose Multiplatform, FFmpeg and SQLite.
+
+## Code and release checks
+
+- [platform/](desktop/src/main/kotlin/pixelplayer/desktop/platform/) handles X11, Hyprland, the Wayland portal and MPRIS. Test **Ctrl+K** from the tray and verify the binding is released on exit. Keep **Ctrl+M** for minimizing to the tray.
+- In [ui/](desktop/src/main/kotlin/pixelplayer/desktop/ui/), test **F11** on a second monitor and move floating windows between displays at different scales. Check the system media position during A–B repeat.
+- [GitHub Actions](.github/workflows/desktop-build.yml) runs tests in a D-Bus session with GNOME Keyring. The [packaging script](.github/scripts/package_linux.sh) prepares DEB, RPM, ZIP and AppImage builds for both architectures. Include your desktop session and architecture in test reports.
+
+<details>
+<summary>Installation, updates and Linux controls</summary>
 
 ## Download
 
@@ -34,6 +53,15 @@ For AppImage, choose **Run new version**. ToneShelf saves the new AppImage under
 If you are using `0.5.0-linux.4`, download and install or extract the first compatible stable build with the updater manually. Keep your user profile to retain your library and settings. It is stored in `$XDG_DATA_HOME/toneshelf`, which defaults to `~/.local/share/toneshelf`. [GitHub Releases](https://github.com/Lucky1376/ToneShelf/releases)
 
 ## Features
+
+### Controls in Linux 1.1.0
+
+- Press **Ctrl+K** in ToneShelf to find a track, open settings or view **ToneShelf Wrapped**. You can change the search shortcut. **Ctrl+M** is reserved for the tray.
+- To search from another app or the tray, turn on **Settings → Appearance → Quick search → Open from other apps**. On X11 and Lua-based Hyprland, ToneShelf reserves the shortcut until you quit. Other Wayland desktops need a GlobalShortcuts portal and may ask you to confirm the binding.
+- During playback, type **Floating mini player** or **Floating lyric line** in Quick search. Press **F11** to open the full-screen player with its visualizer and **Esc** to return.
+- Drag an edge or corner to resize a floating window. If it saved an oversized layout, reset its size in **Settings → Appearance**. With multiple monitors, floating windows and Quick search use an opaque theme background so they stay responsive when moved between screens.
+- In **Settings → Appearance → Second screen**, choose a monitor and click **Open second screen**. On Hyprland, the list includes the connector names reported by XWayland. Press **Esc** to close the full-screen player.
+- To sign in to VK Music and Yandex Music, install the embedded Chromium browser when prompted. Clicking through floating lyrics is available only on Windows.
 
 ### Home and library
 
@@ -61,19 +89,7 @@ If you are using `0.5.0-linux.4`, download and install or extract the first comp
 
 ToneShelf uses a Material 3 Expressive theme with light and dark modes, custom accents and tray controls. The interface is available in English, Russian and Simplified Chinese.
 
-## Build from source
-
-Clone the `linux` branch on amd64 or arm64 with JDK 21.
-
-```bash
-git clone --branch linux https://github.com/Lucky1376/ToneShelf.git
-cd ToneShelf
-./gradlew -p desktop test
-./gradlew -p desktop run
-./gradlew -p desktop packagePortableZip
-```
-
-The outputs are under `desktop/build/compose/binaries/main/`. The desktop module uses Kotlin/JVM, Compose Multiplatform, FFmpeg and SQLite.
+</details>
 
 ## License and credits
 

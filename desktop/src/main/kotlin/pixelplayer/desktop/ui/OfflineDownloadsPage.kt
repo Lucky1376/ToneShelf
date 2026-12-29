@@ -2,19 +2,23 @@ package pixelplayer.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.tr
@@ -75,7 +79,7 @@ internal fun OfflineSettingsPage(state: PlayerState, model: PlayerModel, openMan
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Surface(
-                onClick = openManager, modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().interactiveCard(LargeCorner, tr("Управление загрузками"), openManager),
                 shape = LargeCorner, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
             ) {
                 Row(
@@ -298,36 +302,23 @@ internal fun OfflineDownloadsPage(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("{0} треков · {1}", allFiles.size, downloadSize(allFiles.sumOf { it.file.bytes })),
-                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
             if (state.offlineFiles.isNotEmpty() || state.offlinePlaylists.isNotEmpty() || state.offlineTransfers.isNotEmpty()) {
                 TextButton(onClick = { clearAll = true }) { Text(tr("Очистить загрузки сервера"), color = colors.error) }
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            DownloadView.entries.forEachIndexed { index, option ->
-                SegmentedButton(selected = view == option, onClick = {
-                    if (view != option) {
-                        view = option
-                        list.requestScrollToItem(0)
-                    }
-                },
-                    shape = SegmentedButtonDefaults.itemShape(index, DownloadView.entries.size),
-                    icon = { PixelIcon(option.icon, null, Modifier.size(16.dp)) },
-                ) { Text(option.title, maxLines = 1) }
-            }
+        ConnectedChoices(DownloadView.entries.map { Choice(it.title, it.icon) }, view.ordinal) {
+            view = DownloadView.entries[it]
+            list.requestScrollToItem(0)
         }
         if (view != DownloadView.Queue) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query, onValueChange = updateQuery, singleLine = true,
-                    placeholder = { Text(tr("Поиск по скачанному"), maxLines = 1) },
-                    leadingIcon = { PixelIcon(Glyph.Search, null) },
-                    trailingIcon = if (query.isBlank()) null else ({ ToolIcon(Glyph.Close, tr("Очистить поиск")) { updateQuery("") } }),
-                    modifier = Modifier.weight(1f), shape = CircleShape,
-                )
+                MusicSearchField(query, updateQuery, tr("Поиск по скачанному"), Modifier.weight(1f))
                 if (view == DownloadView.Tracks) Box {
-                    FilledTonalButton(onClick = { sortMenu = true }) { Text(sort.title, maxLines = 1) }
+                    FilledTonalButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(sort.title, style = MaterialTheme.typography.titleSmall)
+                    }
                     PlayerMenu(sortMenu, { sortMenu = false }) {
                         DownloadSort.entries.forEach { option ->
                             PlayerMenuItem(text = { Text(option.title) }, chosen = option == sort, onClick = {
@@ -346,15 +337,15 @@ internal fun OfflineDownloadsPage(
                 Text(tr("Повторить неудавшиеся"))
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
-            verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().then(searchArrival(view, LocalPixelMotion.current)), state = list,
+            verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             if (view == DownloadView.Queue) items(serviceTransfers, key = { "service:${it.service}" }) { entry ->
                 Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(entry.service.label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.service.label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                             val progress = entry.progress
                             if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                             else LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
@@ -365,10 +356,10 @@ internal fun OfflineDownloadsPage(
             }
             if (view == DownloadView.Queue) items(state.offlineTransfers, key = { "transfer:${it.key}" }) { entry ->
                 Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val detail = when {
                                 entry.failure != null -> entry.failure
                                 state.offlineFolder == null -> tr("Сначала выбери папку загрузок.")
@@ -377,7 +368,7 @@ internal fun OfflineDownloadsPage(
                                 entry.active -> tr("Скачивается")
                                 else -> tr("В очереди")
                             }
-                            Text(detail, style = MaterialTheme.typography.bodySmall,
+                            Text(detail, style = MaterialTheme.typography.bodyMedium,
                                 color = if (entry.failure != null) colors.error else colors.onSurfaceVariant)
                             if (entry.active && entry.total > 0) {
                                 LinearProgressIndicator({ (entry.received.toDouble() / entry.total).toFloat().coerceIn(0f, 1f) },
@@ -394,40 +385,53 @@ internal fun OfflineDownloadsPage(
                 }
             }
             if (view == DownloadView.Playlists) items(playlists, key = { "playlist:${it.id}" }) { playlist ->
-                Surface(
-                    Modifier.fillMaxWidth().clip(SoftCorner).clickable(onClick = { openPlaylist(playlist.id) }),
-                    shape = SoftCorner, color = colors.surfaceContainerLow,
+                Row(
+                    Modifier.fillMaxWidth().background(colors.surfaceContainerLow, SoftCorner)
+                        .interactiveCard(SoftCorner, playlist.name) { openPlaylist(playlist.id) }.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        PixelIcon(Glyph.Playlist, null, Modifier.size(20.dp))
-                        Text(playlist.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelMedium)
-                        PixelIcon(Glyph.Forward, null, Modifier.size(16.dp))
+                    val first = playlist.tracks.firstOrNull()
+                    val artwork = rememberArtwork(model, first)
+                    if (artwork != null) Cover(artwork, Modifier.size(56.dp), RoundedCornerShape(16.dp))
+                    else Box(Modifier.size(56.dp).clip(CircleShape).background(colors.secondaryContainer), Alignment.Center) {
+                        PixelIcon(Glyph.Playlist, null, Modifier.size(26.dp), colors.onSecondaryContainer)
                     }
+                    Text(playlist.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(tr("{0} из {1}", playlist.tracks.size, playlist.total), style = MaterialTheme.typography.labelLarge)
+                    PixelIcon(Glyph.Forward, null, Modifier.size(22.dp))
                 }
             }
             if (view == DownloadView.Tracks) items(files, key = { it.file.track.path }) { row ->
                 val file = row.file
                 val track = file.track
-                Surface(shape = SoftCorner, color = colors.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).clip(SoftCorner).clickable { model.play(track, tracks) },
-                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Cover(rememberArtwork(model, track), Modifier.size(36.dp), track = track)
-                            Column(Modifier.weight(1f)) {
-                                Text(track.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val detail = row.standalone?.let {
-                                    (listOf(track.artist) + it.services.map(DownloadService::label)).filter(String::isNotBlank).joinToString(" · ")
-                                } ?: track.displayArtist()
-                                Text(detail, style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            DownloadedBadge()
-                        }
-                        Text(downloadSize(file.bytes), style = MaterialTheme.typography.labelSmall)
-                        ToolIcon(Glyph.Close, tr("Удалить загрузку")) { remove = row }
+                val source = remember { MutableInteractionSource() }
+                val current = state.current?.path == track.path
+                val highlight = playbackHighlight(current)
+                Row(
+                    Modifier.fillMaxWidth().trackSurface(current, colors.surfaceContainerLow, 24.dp, highlight)
+                        .tonalStateLayer(source)
+                        .clickable(interactionSource = source, indication = null, role = Role.Button,
+                            onClickLabel = tr("Играть {0}", track.displayTitle())) { model.play(track, tracks) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(rememberArtwork(model, track), Modifier.size(56.dp), RoundedCornerShape(16.dp + 12.dp * highlight), track)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(track.displayTitle(), style = MaterialTheme.typography.titleMedium, fontSize = 18.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val detail = row.standalone?.let {
+                            (listOf(track.artist) + it.services.map(DownloadService::label)).filter(String::isNotBlank).joinToString(" · ")
+                        } ?: track.displayArtist()
+                        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelIcon(Glyph.Download, tr("Скачано"), Modifier.size(18.dp), colors.primary)
+                        Text(downloadSize(file.bytes), style = MaterialTheme.typography.labelLarge)
+                    }
+                    FilledTonalIconButton(onClick = { remove = row }, modifier = Modifier.size(44.dp)) {
+                        PixelIcon(Glyph.Close, tr("Удалить загрузку"), Modifier.size(22.dp))
                     }
                 }
             }

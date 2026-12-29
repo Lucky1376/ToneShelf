@@ -67,7 +67,8 @@ internal fun isDockedPlayer(width: Float, height: Float): Boolean =
     width >= 940f && height >= 515f
 
 internal fun dockedPlayerHeight(availableHeight: Float, width: Float, hasTrack: Boolean, scale: Float = 1f): Float {
-    val preferred = if (hasTrack) (width - 32f).coerceIn(192f, 304f) + 256f else 326f
+    // Reserve room for the header, seek bar, transport, secondary controls and volume.
+    val preferred = if (hasTrack) (width - 32f).coerceIn(192f, 304f) + 308f else 326f
     val minimum = if (hasTrack) 345f else 255f
     return min(availableHeight, (preferred * scale).coerceAtLeast(minimum))
 }

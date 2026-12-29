@@ -7,6 +7,20 @@ import kotlin.test.assertNull
 
 class PlaybackQueueTest {
     @Test
+    fun keepsTwoPreviouslyPlayedTracksAndTwoUpcomingTracksInTheBufferWindow() {
+        val queue = PlaybackQueue<String>()
+        queue.start("A", listOf("A", "B", "C", "D", "E", "F", "G"))
+        repeat(3) { queue.advance() }
+
+        assertEquals(listOf("D", "E", "F", "C", "B"), queue.nearbyTracks())
+        assertEquals("C", queue.back())
+        assertEquals(listOf("C", "D", "E", "B", "A"), queue.nearbyTracks())
+
+        queue.start("G", listOf("G", "A"))
+        assertEquals(listOf("G", "A"), queue.nearbyTracks())
+    }
+
+    @Test
     fun clickingDuplicateConsumesOnlyTheSelectedOccurrenceAndKeepsHistory() {
         val queue = PlaybackQueue<String>()
         queue.start("A", listOf("A", "B", "C", "D"))

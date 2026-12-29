@@ -16,6 +16,7 @@ import kotlin.math.sqrt
  * What the software effect chain should do. Units match the UI and stored preferences:
  * band levels in dB (-15..15), strengths 0..1000, loudness gain in millibels (0..1000).
  */
+@kotlinx.serialization.Serializable
 data class AudioEffectsSettings(
     val equalizerEnabled: Boolean = false,
     val bandLevelsDb: List<Int> = List(EqualizerDsp.BAND_COUNT) { 0 },
@@ -29,6 +30,13 @@ data class AudioEffectsSettings(
     /** Any effect switched on; playback then has to stay on the PCM path (no offload). */
     val anyEnabled: Boolean
         get() = equalizerEnabled || bassBoostEnabled || virtualizerEnabled || loudnessEnabled
+
+    internal fun normalized() = copy(
+        bandLevelsDb = List(EqualizerDsp.BAND_COUNT) { bandLevelsDb.getOrElse(it) { 0 }.coerceIn(-15, 15) },
+        bassBoostStrength = bassBoostStrength.coerceIn(0, 1000),
+        virtualizerStrength = virtualizerStrength.coerceIn(0, 1000),
+        loudnessGainMb = loudnessGainMb.coerceIn(0, 1000),
+    )
 }
 
 /**

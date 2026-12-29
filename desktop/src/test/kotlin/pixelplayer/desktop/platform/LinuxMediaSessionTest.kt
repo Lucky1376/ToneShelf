@@ -68,6 +68,11 @@ class LinuxMediaSessionTest {
                     assertContains(getOutput, "'PlaybackStatus': <'Paused'>")
                     assertContains(getOutput, "'xesam:title': <'Example'>")
                     assertContains(getOutput, "'mpris:length': <int64 2000000>")
+                    val (metadataExit, metadata) = call("$properties.Get", player, "Metadata")
+                    assertEquals(0, metadataExit, metadata)
+                    assertContains(metadata, "'xesam:title': <'Example'>")
+                    assertContains(metadata, "'mpris:length': <int64 2000000>")
+                    assertContains(call("$properties.Get", "org.mpris.MediaPlayer2", "SupportedUriSchemes").second, "<@as []>")
 
                     val (setExit, setOutput) = call("$properties.Set", player, "Volume", "<0.25>")
                     assertEquals(0, setExit, setOutput)
@@ -90,6 +95,7 @@ class LinuxMediaSessionTest {
 
                     switchTrack("Next")
                     withTimeout(5_000) { model.state.first { it.current?.path == nextTrack.toString() } }
+                    assertContains(call("$properties.Get", player, "Metadata").second, "'xesam:title': <'Next'>")
                     assertContains(call("$properties.Get", player, "PlaybackStatus").second, "<'Paused'>")
 
                     val (stopExit, stopOutput) = call("$player.Stop")

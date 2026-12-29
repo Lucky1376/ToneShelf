@@ -69,7 +69,10 @@ private fun readStandardCover(bytes: ByteArray, maximumSide: Int): CoverData? {
             try {
                 val image = if (decoded.width == side && decoded.height == side) decoded else resize(decoded, side)
                 try {
-                    CoverData(image.toComposeImageBitmap(), artworkHue(image))
+                    val bitmap = image.toComposeImageBitmap()
+                    // Skia can reuse the pixels across frames instead of copying a mutable cover.
+                    bitmap.asSkiaBitmap().setImmutable()
+                    CoverData(bitmap, artworkHue(image))
                 } finally {
                     if (image !== decoded) image.flush()
                 }
@@ -82,7 +85,7 @@ private fun readStandardCover(bytes: ByteArray, maximumSide: Int): CoverData? {
     }
 }
 
-internal fun prepareArtistImage(bytes: ByteArray): ByteArray? {
+internal fun validatedArtwork(bytes: ByteArray): ByteArray? {
     val bitmap = decodeCover(bytes, ArtworkSize.THUMBNAIL)?.image?.asSkiaBitmap() ?: return null
     bitmap.close()
     return bytes

@@ -6,6 +6,19 @@ import kotlin.test.assertNotEquals
 
 class LibraryGroupsTest {
     @Test
+    fun `home ranks named albums and artists while keeping the full lookup index`() {
+        val songs = (1..20).map { n ->
+            Track("track-$n", "Song", artist = "Artist $n", album = "Release $n", year = (2000 + n).toString())
+        }
+        val groups = groupLibrary(songs + Track("extra", "Bonus", artist = "Artist 9", year = "2026"))
+        assertEquals(songs.takeLast(16).reversed().map { it.album }, groups.latestAlbums.map { it.title })
+        assertEquals(16, groups.mostRepresentedArtists.size)
+        assertEquals("Artist 9", groups.mostRepresentedArtists.first().name)
+        assertEquals(groups.albums, groups.albums.map { groups.albumsByKey.getValue(it.key) })
+        assertEquals(groups.artists, groups.artists.map { groups.artistsByKey.getValue(it.key) })
+    }
+
+    @Test
     fun `explicit and missing album credits preserve features and escaped names`() {
         val first = Track("rock/a.flac", "  Intro  ", artist = "A;B", albumArtist = "A;B", album = "Night", number = 1)
         val second = first.copy(path = "rock/b.flac", title = "Song [ft. C]", albumArtist = "", number = 2)

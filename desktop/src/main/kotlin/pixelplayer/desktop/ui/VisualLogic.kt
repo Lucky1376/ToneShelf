@@ -149,7 +149,7 @@ internal fun rememberLyricTimeline(state: PlayerState, model: PlayerModel): Lyri
     }
     val raw = if (rows.isEmpty()) null else model.collectPlaybackPosition(state.current?.path)
     val hasWords = remember(rows) { rows.any { it.words.isNotEmpty() } }
-    val moving = hasWords && LocalPixelMotion.current && state.playback.lyricsMotion &&
+    val moving = hasWords && LocalPixelMotion.current && state.playback.lyricsMotion && !state.desktop.game &&
         state.audio.playing && !state.audio.buffering
     val position = lyricPlaybackPosition(raw, moving)
     return remember(rows, position, offset) { LyricTimeline(rows, position, offset) }
@@ -182,21 +182,26 @@ internal fun artworkHue(image: BufferedImage): Float? {
     val hueSums = DoubleArray(24)
     val sampleWidth = min(36, image.width)
     val sampleHeight = min(36, image.height)
+    var opaque = 0
+    var chromatic = 0
     val hsb = FloatArray(3)
     for (row in 0 until sampleHeight) for (column in 0 until sampleWidth) {
         val pixel = image.getRGB(column * image.width / sampleWidth, row * image.height / sampleHeight)
         if (pixel ushr 24 < 128) continue
+        opaque++
         Color.RGBtoHSB((pixel shr 16) and 255, (pixel shr 8) and 255, pixel and 255, hsb)
         val saturation = hsb[1]
         val brightness = hsb[2]
         if (saturation < .16f || brightness < .16f) continue
+        chromatic++
         val hue = hsb[0] * 360f
         val bin = (hue / 15f).roundToInt() % weights.size
         val weight = saturation * saturation * (brightness + .4)
         weights[bin] += weight
         hueSums[bin] += weight * if (bin == 0 && hue > 180) hue - 360 else hue
     }
+    // Tiny colored accents on a monochrome cover shouldn't tint the whole player.
+    if (chromatic == 0 || chromatic < opaque * .05f) return null
     val largest = weights.indices.maxBy { weights[it] }
-    if (weights[largest] == 0.0) return null
     return ((hueSums[largest] / weights[largest] + 360) % 360).toFloat()
 }

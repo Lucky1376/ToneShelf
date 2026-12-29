@@ -3,6 +3,8 @@ package pixelplayer.desktop.online
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.json.Json
@@ -46,7 +48,13 @@ internal data class VkTrack(
     val restricted: Boolean = false,
     val actionHash: String = "",
     val urlHash: String = "",
-)
+    val credits: List<VkArtist> = emptyList(),
+    val release: VkPlaylist? = null,
+) {
+    val artists: List<VkArtist> get() = credits.ifEmpty {
+        listOfNotNull(artist.takeIf(String::isNotBlank)?.let(::VkArtist))
+    }
+}
 
 internal data class VkPlaylist(
     val key: String,
@@ -57,11 +65,22 @@ internal data class VkPlaylist(
     val plays: Long = 0,
     val cover: String = "",
     val accessHash: String = "",
+    val author: String = "",
+    val edition: String = "",
+    val officialAlbum: Boolean = false,
+    val artists: List<VkArtist> = emptyList(),
+    val year: Long? = null,
 )
 
 internal data class VkLibraryPage(val items: List<VkTrack>, val cursor: String?)
 
-internal data class VkSearchPage(val items: List<VkTrack>, val cursor: String?)
+internal data class VkSearchPage(
+    val items: List<VkTrack> = emptyList(),
+    val cursor: String? = null,
+    val artists: List<VkArtist> = emptyList(),
+    val releases: List<VkPlaylist> = emptyList(),
+    val blocks: Map<VkSearchKind, String> = emptyMap(),
+)
 
 internal class VkApiException(val code: Int, message: String) : IOException(message) {
     /** VK refused the music access for this account. */
@@ -78,13 +97,28 @@ internal class VkApiException(val code: Int, message: String) : IOException(mess
  * with track URLs fetched through reload_audio and decoded by [VkUrlUnmask].
  */
 internal class VkAudioClient(private val account: VkMusicAccount) {
-    private val libraryPages = VkCatalogCache<String?, VkLibraryPage>()
-    private val playlistPages = VkCatalogCache<Int, List<VkPlaylist>>()
-    private val playlistContents = VkCatalogCache<String, List<VkTrack>>()
+    private val libraryPages = CatalogCache<String?, VkLibraryPage>()
+    private val playlistPages = CatalogCache<Int, List<VkPlaylist>>()
+    private val playlistContents = CatalogCache<Pair<String, String?>, List<VkTrack>>()
+    private val recommendations = CatalogCache<Unit, VkPlaylist>()
+    private val artistPages = CatalogCache<VkArtist, VkArtistPage>()
+    private val searchPages = CatalogCache<String, VkSearchPage>()
+    private val continuationPages = CatalogCache<String, VkSearchPage>()
+
+    fun cachedSearchContinuation(cursor: String) = continuationPages.peek(cursor)
+
+    suspend fun searchContinuation(cursor: String) =
+        continuationPages.load(cursor, 60) { search("", cursor) }
+
+    fun cachedSearch(query: String) = searchPages.peek(query)
+
+    suspend fun searchOverview(query: String, refreshSeconds: Int = 60) =
+        searchPages.load(query, refreshSeconds) { search(query) }
 
     fun cachedLibrary() = libraryPages.peek(null)
     fun cachedPlaylists() = playlistPages.peek(0)
-    fun cachedPlaylist(playlist: VkPlaylist) = playlistContents.peek(playlist.key)
+    fun cachedPlaylist(playlist: VkPlaylist, section: String? = null) = playlistContents.peek(playlist.key to section)
+    fun cachedRecommendations() = recommendations.peek(Unit)
 
     suspend fun libraryPage(cursor: String?, refreshSeconds: Int) =
         libraryPages.load(cursor, refreshSeconds) { library(cursor) }
@@ -92,16 +126,31 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
     suspend fun playlistPage(offset: Int, refreshSeconds: Int) =
         playlistPages.load(offset, refreshSeconds) { playlists(offset) }
 
-    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int) =
-        playlistContents.load(playlist.key, refreshSeconds) { playlistTracks(playlist) }
+    suspend fun playlistContents(playlist: VkPlaylist, refreshSeconds: Int, section: String? = null) =
+        playlistContents.load(playlist.key to section, refreshSeconds) { playlistTracks(playlist, section) }
+
+    suspend fun recommendationPlaylist(refreshSeconds: Int): VkPlaylist = recommendations.load(Unit, refreshSeconds) {
+        val userId = account.ensureSession()
+        val response = runInterruptible(Dispatchers.IO) {
+            callBlocking(linkedMapOf(
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "general",
+            ))
+        }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
+        val playlists = response.vkPayloadPair()?.second.asVkObject()?.arrayAt("playlists").orEmpty()
+        parseVkForYouPlaylist(playlists) ?: throw IOException(tr("В VK пока нет подборки «Для вас»."))
+    }
 
     suspend fun library(cursor: String?): VkLibraryPage = runInterruptible(Dispatchers.IO) { libraryBlocking(cursor) }
 
     internal fun libraryBlocking(cursor: String?): VkLibraryPage {
-        runBlocking { account.ensureSession() }
+        val userId = runBlocking { account.ensureSession() }
         val response = if (cursor == null) {
             callBlocking(linkedMapOf(
-                "act" to "section", "is_layer" to "0", "owner_id" to (account.cachedUserId ?: 0).toString(), "section" to "all",
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(), "section" to "all",
             ))
         } else {
             val separator = cursor.indexOf('|')
@@ -112,10 +161,14 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
                 "start_from" to cursor.substring(separator + 1),
             ))
         }
+        val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")?.takeIf { it >= 1000 }
+        if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+            throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+        }
         val (items, more) = parseSectionPage(response)
         if (items.isEmpty() && more == null && cursor == null) {
             // Диагностика: показываем, какие куки уходили и что вернул VK.
-            val cookieNames = vkSharedJar.header("https://vk.ru/al_audio.php")
+            val cookieNames = account.sessionCookies.header("https://vk.ru/al_audio.php")
                 .split("; ").mapNotNull { c -> c.substringBefore("=").takeIf { it.isNotBlank() } }
             throw IOException(tr(
                 "al_audio без списка треков. Куки: {0}. Ответ VK: {1}",
@@ -126,33 +179,99 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return VkLibraryPage(items, more)
     }
 
-    suspend fun search(query: String, ownLibrary: Boolean, cursor: String? = null): VkSearchPage =
-        runInterruptible(Dispatchers.IO) { searchBlocking(query, ownLibrary, cursor) }
+    suspend fun search(query: String, cursor: String? = null, block: String? = null): VkSearchPage =
+        runInterruptible(Dispatchers.IO) { searchBlocking(query, cursor, block) }
 
-    internal fun searchBlocking(query: String, ownLibrary: Boolean, cursor: String?): VkSearchPage {
-        runBlocking { account.ensureSession() }
-        val response = if (cursor == null) {
-            callBlocking(linkedMapOf(
-                "act" to "section", "is_layer" to "0", "owner_id" to (account.cachedUserId ?: 0).toString(), "section" to "search", "q" to query,
-            ))
-        } else {
-            val separator = cursor.indexOf('|')
-            if (separator <= 0) return VkSearchPage(emptyList(), null)
-            callBlocking(linkedMapOf(
-                "act" to "load_catalog_section",
-                "section_id" to cursor.substring(0, separator),
-                "start_from" to cursor.substring(separator + 1),
-            ))
+    private fun searchBlocking(query: String, cursor: String?, block: String? = null): VkSearchPage {
+        val userId = runBlocking { account.ensureSession() }
+        val fields = when {
+            cursor != null -> {
+                val parts = cursor.split('|', limit = 2)
+                if (parts.size != 2 || parts.any(String::isBlank)) return VkSearchPage()
+                linkedMapOf("act" to "load_catalog_section", "section_id" to parts[0], "start_from" to parts[1])
+            }
+            block != null -> linkedMapOf(
+                "act" to "load_catalog_section", "section_id" to block, "start_from" to "0",
+            )
+            else -> linkedMapOf(
+                "act" to "section", "is_layer" to "0", "owner_id" to userId.toString(),
+                "section" to "search", "q" to query,
+            )
         }
-        val (items, more) = if (cursor == null) {
-            // Главные результаты поиска приходят HTML-блоком (payload[1][0]) с data-audio;
-            // JSON-блок payload[1][1] — «найдено в текстах», его в выдачу не берём.
-            parseSearchHtmlPage(response).takeIf { it.first.isNotEmpty() }
-                ?: parseSectionPage(response)
-        } else {
-            parseSectionPage(response)
+        val response = callBlocking(fields)
+        val (first, data) = response.vkPayloadPair() ?: return VkSearchPage()
+        val html = when (first) {
+            is JsonPrimitive -> first.content
+            is JsonArray -> first.joinToString("") { (it as? JsonPrimitive)?.content.orEmpty() }
+            else -> ""
         }
-        return VkSearchPage(if (ownLibrary) items.filter { it.ownerId == (account.cachedUserId ?: 0) } else items, more)
+        val structured = data.asVkObject()
+        val (jsonTracks, jsonCursor) = parseSectionPage(response)
+        val htmlTracks = parseVkHtmlTracks(if (block == null && cursor == null) vkOnlySearchTracks(html) else html, userId)
+        val tracks = when {
+            htmlTracks.isNotEmpty() -> htmlTracks
+            block != null || cursor != null || "CatalogBlock__search_global_" !in html -> jsonTracks
+            else -> emptyList()
+        }
+        val next = parseVkSectionCursor(html) ?: jsonCursor
+        val artists = parseVkHtmlArtists(html)
+        val creditsByName = artists.groupBy { it.name.lowercase(Locale.ROOT) }
+        val metadata = structured?.arrayAt("playlists").orEmpty().mapNotNull(::parsePlaylist)
+        return VkSearchPage(
+            items = tracks.map { track ->
+                val artist = creditsByName[track.artist.lowercase(Locale.ROOT)]?.singleOrNull()
+                if (track.credits.isEmpty() && artist != null) track.copy(credits = listOf(artist)) else track
+            },
+            cursor = next,
+            artists = artists,
+            releases = parseVkSearchReleases(html, metadata),
+            blocks = if (cursor == null && block == null) parseVkSearchSections(html) else emptyMap(),
+        )
+    }
+
+    fun cachedArtistPage(artist: VkArtist): VkArtistPage? =
+        artistPages.peek(artist) ?: cachedSearch(artist.name)?.let { overview ->
+            assembleArtistPage(artist, overview)
+        }
+
+    suspend fun artistPage(
+        artist: VkArtist,
+        refreshSeconds: Int,
+        onPreview: (VkArtistPage) -> Unit = {},
+    ): VkArtistPage = artistPages.load(artist, refreshSeconds) {
+        val overview = searchOverview(artist.name)
+        val preview = assembleArtistPage(artist, overview)
+        onPreview(preview)
+        val page = coroutineScope {
+            val tracks = async { artistSearchSection(artist, overview, VkSearchKind.Tracks).items }
+            val releases = async { artistSearchSection(artist, overview, VkSearchKind.Albums).releases }
+            assembleArtistPage(artist, overview, tracks.await(), releases.await())
+        }
+        page.withAlbumTracks(requireArtistIdentity = overview.hasAmbiguousArtist(artist)) { album ->
+            cachedPlaylist(album) ?: playlistTracks(album, section = null)
+        }
+    }
+
+    private fun VkSearchPage.hasAmbiguousArtist(artist: VkArtist) =
+        artists.count { it.name.equals(artist.name, ignoreCase = true) } > 1
+
+    private suspend fun artistSearchSection(artist: VkArtist, overview: VkSearchPage, kind: VkSearchKind): VkSearchPage {
+        val block = overview.blocks[kind] ?: return VkSearchPage()
+        return cachedSearchContinuation("$block|0") ?: search(artist.name, block = block)
+    }
+
+    private fun assembleArtistPage(
+        artist: VkArtist,
+        overview: VkSearchPage,
+        moreTracks: List<VkTrack> = emptyList(),
+        moreReleases: List<VkPlaylist> = emptyList(),
+    ): VkArtistPage {
+        val profile = vkArtistProfile(artist, overview.copy(items = overview.items + moreTracks))
+        val ambiguous = overview.hasAmbiguousArtist(artist)
+        val tracks = (overview.items + moreTracks).filter { vkArtistMatches(it, profile, requireSlug = ambiguous) }
+            .distinctBy(VkTrack::key)
+        val releases = vkArtistAlbums(profile, tracks, overview.releases + moreReleases, requireTrackMatch = ambiguous)
+        return VkArtistPage(profile, tracks, releases)
     }
 
     /**
@@ -239,9 +358,9 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             ?: emptyList()
     }
 
-    suspend fun playlistTracks(playlist: VkPlaylist): List<VkTrack> = runInterruptible(Dispatchers.IO) {
+    private suspend fun playlistTracks(playlist: VkPlaylist, section: String?): List<VkTrack> = runInterruptible(Dispatchers.IO) {
         val userId = runBlocking { account.ensureSession() }
-        val context = when {
+        val context = section ?: when {
             playlist.ownerId == userId -> "my"
             playlist.ownerId < 0 -> "group_list"
             else -> "user_playlists"
@@ -259,10 +378,29 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
             "playlist_id" to playlist.id.toString(),
             "type" to "playlist",
         ))
+        if (section == "general") {
+            val responseOwner = vkLong(response["statsMeta"] as? JsonObject, "id")
+            if (account.cachedUserId != userId || (responseOwner != null && responseOwner != userId)) {
+                throw IOException(tr("VK не принял сессию для музыки — войди заново."))
+            }
+        }
         val (first, _) = response.vkPayloadPair() ?: return@runInterruptible emptyList()
         val rawPlaylist = first.asVkObject()
+        val year = playlist.year ?: rawPlaylist?.albumYear()
         val list = rawPlaylist?.getOrNull("list")?.asVkArray() ?: emptyList()
-        list.mapNotNull { parseTrackArray(it, userId) }
+        list.mapNotNull { parseTrackArray(it, userId) }.distinctBy(VkTrack::key).map { track ->
+            if (playlist.officialAlbum) {
+                val credits = track.credits.map { credit ->
+                    val catalogArtist = playlist.artists.singleOrNull { it.name.equals(credit.name, ignoreCase = true) }
+                    if (catalogArtist == null || credit.slug.isNotBlank()) credit else credit.copy(slug = catalogArtist.slug)
+                }
+                val release = track.release ?: playlist
+                track.copy(credits = credits,
+                    release = if (release.key == playlist.key && year != null && release.year == null) release.copy(year = year) else release,
+                    thumb = track.thumb.ifBlank { playlist.cover },
+                    album = track.album.ifBlank { playlist.title })
+            } else track
+        }
     }
 
     /** Fresh direct URL for a proxy key ("ownerId_id[_actionHash[_urlHash]]"). */
@@ -285,7 +423,7 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         val text = postForm("https://vk.ru/al_audio.php", LinkedHashMap(fields).apply {
             putIfAbsent("al", "1")
             putIfAbsent("claim", "0")
-        }, mapOf("X-Requested-With" to "XMLHttpRequest"))
+        }, mapOf("X-Requested-With" to "XMLHttpRequest"), account.sessionCookies)
         val cleaned = if (text.startsWith("<!--")) text.removePrefix("<!--") else text
         val parsed = runCatching { Json.parseToJsonElement(cleaned) }.getOrNull().asVkObject()
             ?: throw IOException(tr("Не удалось прочитать ответ VK."))
@@ -295,18 +433,11 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return parsed
     }
 
-    private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
-        val payload = this["payload"]?.asVkArray() ?: return null
-        val body = payload.getOrNull(1)?.asVkArray() ?: return null
-        val first = body.getOrNull(0) ?: return null
-        return first to (body.getOrNull(1) ?: JsonObject(emptyMap()))
-    }
-
     /** Tracks + pagination cursor ("sectionId|nextFrom") of a section/load_catalog_section response. */
     private fun parseSectionPage(response: JsonObject): Pair<List<VkTrack>, String?> {
         val (_, data) = response.vkPayloadPair() ?: return emptyList<VkTrack>() to null
         val dataObject = data.asVkObject() ?: return emptyList<VkTrack>() to null
-        val playlist = dataObject.objectAt("playlist") ?: dataObject.objectAt("playlistData")
+        val playlist = dataObject.sectionPlaylist()
         val trackUserId = account.cachedUserId ?: 0
         val items = playlist?.arrayAt("list").orEmpty().mapNotNull { parseTrackArray(it, trackUserId) }
         val sectionId = dataObject.stringAt("section_id") ?: dataObject.stringAt("sectionId") ?: return items to null
@@ -317,27 +448,6 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
         return items to "$sectionId|$nextFrom"
     }
 
-    /** data-audio="…" в HTML-блоке результатов поиска — полный трековый массив. */
-    private val dataAudioRegex = Regex("""data-audio="([^"]+)"""")
-
-    private fun parseSearchHtmlPage(response: JsonObject): Pair<List<VkTrack>, String?> {
-        // first = payload[1][0] — HTML-строка с главными результатами
-        val (first, _) = response.vkPayloadPair() ?: return emptyList<VkTrack>() to null
-        val html = (first as? JsonPrimitive)?.content ?: return emptyList<VkTrack>() to null
-        val userId = account.cachedUserId ?: 0
-        val seen = HashSet<String>()
-        val items = mutableListOf<VkTrack>()
-        for (match in dataAudioRegex.findAll(html)) {
-            val decoded = match.groupValues[1]
-                .replace("&quot;", "\"").replace("&#47;", "/").replace("&#39;", "'")
-                .replace("&nbsp;", " ").replace("&amp;", "&")
-            val element = runCatching { Json.parseToJsonElement(decoded) }.getOrNull() ?: continue
-            val track = parseTrackArray(element, userId) ?: continue
-            if (seen.add(track.key)) items.add(track)
-        }
-        return items to null
-    }
-
     private fun JsonObject.getOrNull(key: String): JsonElement? = when (val value = this[key]) {
         null, is JsonNull -> null
         else -> value
@@ -345,6 +455,23 @@ internal class VkAudioClient(private val account: VkMusicAccount) {
 }
 
 // ---------------------------------- parsing ----------------------------------
+
+private fun JsonObject.vkPayloadPair(): Pair<JsonElement, JsonElement>? {
+    val body = this["payload"].asVkArray()?.getOrNull(1).asVkArray() ?: return null
+    return (body.firstOrNull() ?: return null) to (body.getOrNull(1) ?: JsonObject(emptyMap()))
+}
+
+private fun JsonObject.sectionPlaylist() = objectAt("playlist") ?: objectAt("playlistData")
+
+internal fun JsonObject.vkLibraryPreview(): List<String> =
+    vkPayloadPair()?.second.asVkObject()?.sectionPlaylist()?.arrayAt("list").orEmpty()
+        .asSequence().mapNotNull { item ->
+            fun field(key: String, index: Int) = vkUnescape(item.asVkObject()?.stringAt(key)
+                ?: (item.asVkArray()?.getOrNull(index) as? JsonPrimitive)?.content.orEmpty()).trim()
+            val title = field("title", 3).ifBlank { return@mapNotNull null }
+            val artist = field("artist", 4)
+            if (artist.isBlank()) title else "$title — $artist"
+        }.take(3).toList()
 
 /** Parses an al_audio track array (indices fixed by the web client layout). */
 internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
@@ -357,7 +484,12 @@ internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
             title = vkUnescape(obj.stringAt("title").orEmpty()).ifBlank { tr("Без названия") },
             artist = vkUnescape(obj.stringAt("artist").orEmpty()),
             durationMs = (obj.longAt("duration") ?: 0) * 1000,
+            thumb = obj.objectAt("album")?.objectAt("thumb")?.stringAt("photo_300").orEmpty(),
+            album = obj.objectAt("album")?.stringAt("title")?.let(::vkUnescape).orEmpty(),
             url = obj.stringAt("url").orEmpty(),
+            credits = (parseVkArtistCredits(obj.arrayAt("main_artists")) + parseVkArtistCredits(obj.arrayAt("featured_artists")))
+                .distinctBy(VkArtist::key),
+            release = obj.objectAt("album")?.let(::parsePlaylist)?.copy(officialAlbum = true),
         )
     }
     if (array == null || array.size < 5) return null
@@ -378,17 +510,15 @@ internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
         .replace("&amp;", "&").split(",").map { it.trim() }
     val album = at(19)?.asVkObject()
     val url = VkUrlUnmask.unmask(rawUrl, userId)
-    val mainArtists = at(17)?.asVkArray()
-        ?.mapNotNull { it.asVkObject()?.stringAt("name") }
-        ?.filter { it.isNotBlank() }
-        .orEmpty()
+    val credits = (parseVkArtistCredits(at(17)?.asVkArray()) + parseVkArtistCredits(at(18)?.asVkArray()))
+        .distinctBy(VkArtist::key)
     val artistRaw = (at(4) as? JsonPrimitive)?.content.orEmpty()
     return VkTrack(
         key = "${ownerId}_$id",
         ownerId = ownerId,
         id = id,
         title = vkUnescape((at(3) as? JsonPrimitive)?.content.orEmpty()).ifBlank { tr("Без названия") },
-        artist = vkUnescape(artistRaw).ifBlank { mainArtists.joinToString(", ") },
+        artist = vkUnescape(artistRaw).ifBlank { credits.joinToString(", ") { it.name } },
         durationMs = ((at(5) as? JsonPrimitive)?.content?.toLongOrNull() ?: 0) * 1000,
         album = vkUnescape(album?.stringAt("title").orEmpty()),
         thumb = (album?.objectAt("thumb")?.stringAt("photo_300")
@@ -401,14 +531,19 @@ internal fun parseTrackArray(element: JsonElement, userId: Long): VkTrack? {
         restricted = url.isBlank(),
         actionHash = hashes.getOrNull(2).orEmpty(),
         urlHash = hashes.getOrNull(5).orEmpty(),
+        credits = credits,
+        release = album?.let(::parsePlaylist)?.copy(officialAlbum = true),
     )
 }
+
+private fun JsonObject.albumYear(): Long? =
+    (longAt("year") ?: longAt("release_year") ?: longAt("releaseYear"))?.takeIf { it in 1000L..9999L }
 
 internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
     val obj = element.asVkObject() ?: return null
     val id = obj.longAt("playlist_id") ?: obj.longAt("id") ?: return null
     val ownerId = obj.longAt("owner_id") ?: obj.longAt("ownerId") ?: return null
-    val cover = obj.objectAt("cover")
+    val cover = obj.objectAt("cover") ?: obj.objectAt("thumb")
     return VkPlaylist(
         key = "${ownerId}_$id",
         ownerId = ownerId,
@@ -420,6 +555,10 @@ internal fun parsePlaylist(element: JsonElement): VkPlaylist? {
             ?: cover?.stringAt("photo_135") ?: obj.stringAt("coverUrl")
             ?: obj.stringAt("thumb").orEmpty(),
         accessHash = obj.stringAt("access_hash") ?: obj.stringAt("accessHash").orEmpty(),
+        author = obj.stringAt("authorName")?.let(::vkUnescape).orEmpty(),
+        edition = obj.stringAt("subTitle")?.let(::vkUnescape).orEmpty(),
+        year = obj.albumYear(),
+        officialAlbum = obj.stringAt("isOfficial") in setOf("1", "true"),
     )
 }
 

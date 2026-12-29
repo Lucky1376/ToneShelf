@@ -18,6 +18,7 @@ import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import pixelplayer.desktop.PlayerModel
+import pixelplayer.desktop.library.Track
 import pixelplayer.desktop.audio.AudioOutputProvider
 import pixelplayer.desktop.audio.PCM_FRAME_BYTES
 import pixelplayer.desktop.audio.PCM_RATE
@@ -29,6 +30,44 @@ import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 
 class ServerPlaybackModelTest {
+    @Test
+    fun dayPlaybackKeepsRepeatsAndOnlyManualEarlyAdvanceCountsAsSkip() = runBlocking {
+        val profile = Files.createTempDirectory("toneshelf-history")
+        try {
+            val audio = profile.resolve("a.wav")
+            AudioInputStream(ByteArrayInputStream(ByteArray(16000 * 12)), AudioFormat(8000f, 16, 1, true, false), 96000).use {
+                AudioSystem.write(it, AudioFileFormat.Type.WAVE, audio.toFile())
+            }
+            val a = Track(audio.toString(), "One", "Aria", "Moon", 12000)
+            val b = a.copy(path = Files.copy(audio, profile.resolve("b.wav")).toString(), title = "Two")
+            val missing = a.copy(path = profile.resolve("gone.wav").toString())
+            withContext(Dispatchers.Swing) {
+                PlayerModel(profile, null, TestAudioOutput).use { model ->
+                    withTimeout(12000) { model.startupReady.first { it } }
+                    model.setAppearance(model.state.value.appearance.copy(realWaveform = true))
+                    model.replayHistory(listOf(missing, a, b, a))
+                    val playing = withTimeout(12000) { model.state.first { it.current == a && it.audio.positionMs > 1250 } }
+                    assertEquals(listOf(b, a), playing.queue.map { it.track })
+                    assertTrue(withTimeout(12000) { model.waveform.first { it?.first == a.path } }!!.second.all { it == 0f })
+                    model.next()
+                    withTimeout(12000) { model.state.first { it.current == b && it.audio.positionMs >= 1300 && it.stats.size == 1 } }
+                    model.stopPlayback()
+                    withTimeout(12000) { model.state.first { it.stats.size == 2 } }
+                    val journal = model.listeningJournal()
+                    assertEquals(listOf(a, b), journal.all.events.map { it.track })
+                    assertEquals(listOf(a), journal.all.mostSkipped.map { it.track })
+                    assertEquals("Aria", journal.all.artists.single().name)
+                    assertTrue(journal.all.time >= 2300L)
+                    model.replayHistory(listOf(missing))
+                    withTimeout(5000) { model.state.first { it.error != null } }
+                    assertFalse(model.state.value.audio.playing)
+                }
+            }
+        } finally {
+            profile.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun navidromePlaybackFromBothViewsSharesHistoryAndAppearsInDailyMix() = runBlocking {
         val durationSeconds = 12
@@ -88,6 +127,9 @@ class ServerPlaybackModelTest {
                     playAndStop(connected.dailyMixCatalog.tracks.single())
                     val both = withTimeout(12_000) { model.state.first { it.stats.singleOrNull()?.listenedMs?.let { ms -> ms > firstPlayDuration } == true } }
                     assertEquals(serverTrack.path, both.stats.single().path)
+                    val journal = model.listeningJournal()
+                    assertEquals(2, journal.all.events.size)
+                    assertTrue(journal.all.songs.single().track.path.startsWith("pixelplayer:server-track:"))
 
                     model.disconnectServer()
                     val disconnected = withTimeout(12_000) {
@@ -96,6 +138,7 @@ class ServerPlaybackModelTest {
                     val historyTrack = disconnected.stats.single().track
                     assertEquals("Server Song", historyTrack.title)
                     assertTrue(historyTrack.path.startsWith("pixelplayer:server-track:"))
+                    assertEquals(historyTrack, model.listeningJournal().all.songs.single().track)
                 }
             }
         } finally {

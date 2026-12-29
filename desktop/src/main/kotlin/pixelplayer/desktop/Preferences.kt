@@ -11,7 +11,7 @@ import pixelplayer.desktop.i18n.AppLanguage
 import pixelplayer.desktop.online.LyricsProvider
 import pixelplayer.desktop.online.AiSettings
 import pixelplayer.desktop.online.PlaybackCache
-import pixelplayer.desktop.online.DEFAULT_VK_REFRESH_SECONDS
+import pixelplayer.desktop.online.DEFAULT_LIBRARY_REFRESH_SECONDS
 
 @Serializable
 internal data class Preferences(
@@ -56,7 +56,8 @@ internal data class Preferences(
     val searchScale: Float = 1.15f,
     val jioSaavnDownloadFolder: String? = null,
     val vkDownloadFolder: String? = null,
-    val vkRefreshSeconds: Int = DEFAULT_VK_REFRESH_SECONDS,
+    val yandexRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
+    val vkRefreshSeconds: Int = DEFAULT_LIBRARY_REFRESH_SECONDS,
     val onlineServiceProxy: String? = null,
     val onlineServiceProxyUsername: String = "",
     val useOnlineServiceProxy: Boolean = false,
@@ -65,13 +66,20 @@ internal data class Preferences(
     val playbackCacheEnabled: Boolean = false,
     val playbackCacheLimit: Long = PlaybackCache.DEFAULT_LIMIT,
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
+    val styles: List<PlayerStyle> = emptyList(),
+    val desktop: DesktopSettings = DesktopSettings(),
+    val moments: List<SongMoment> = emptyList(),
+    val smartRules: List<pixelplayer.desktop.library.SmartRule> = emptyList(),
+    val separateSound: Boolean = false,
+    val deviceSounds: Map<String, pixelplayer.desktop.audio.DeviceSound> = emptyMap(),
 )
 
 internal class PreferencesStore(private val path: Path) {
     private val json = Json { ignoreUnknownKeys = true }
-    @Synchronized fun read(): Preferences = if (Files.isRegularFile(path)) {
-        runCatching { decode(Files.readString(path)) }.getOrDefault(Preferences())
-    } else Preferences()
+    @Synchronized fun read(): Preferences {
+        if (Files.isRegularFile(path)) runCatching { decode(Files.readString(path)) }.getOrNull()?.let { return it }
+        return Preferences(appearance = AppearanceSettings.Default)
+    }
 
     fun decode(encoded: String): Preferences = json.decodeFromString(encoded)
     fun encode(value: Preferences): String = json.encodeToString(value)

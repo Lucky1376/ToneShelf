@@ -185,8 +185,8 @@ private class MediaObject(
     override fun OpenUri(uri: String): Unit = throw NotSupported("ToneShelf does not open files from MPRIS")
 
     @Suppress("UNCHECKED_CAST")
-    override fun <A : Any?> Get(interfaceName: String, propertyName: String): A =
-        properties(interfaceName)[propertyName]?.value as? A ?: throw UnknownProperty(propertyName)
+    override fun <A> Get(interfaceName: String, propertyName: String): A =
+        (GetAll(interfaceName)[propertyName] ?: throw UnknownProperty(propertyName)) as A
 
     override fun GetAll(interfaceName: String): Map<String, Variant<*>> = properties(interfaceName)
 

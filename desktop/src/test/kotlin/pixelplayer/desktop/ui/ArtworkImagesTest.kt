@@ -1,6 +1,7 @@
 package pixelplayer.desktop.ui
 
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -22,6 +23,26 @@ import org.jetbrains.skia.Surface
 import pixelplayer.desktop.ArtworkQuality
 
 class ArtworkImagesTest {
+    @Test
+    fun `VK artwork can recover from a failed response without restarting`() = runBlocking {
+        val loader = ArtworkLoader()
+        val key = ArtworkKey("https://example.test/cover", 0, null, ArtworkSize.CARD)
+        val encoded = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+        assertNull(loader.load(key, online = true) { null })
+        assertNotNull(loader.load(key, online = true) { encoded })
+        assertNotNull(loader.load(key, online = true) { error("Expected cache hit") })
+        Unit
+    }
+
+    @Test
+    fun `only enlarged covers need cubic sampling`() {
+        assertEquals(FilterQuality.Medium, coverFilterQuality(1400, 39))
+        assertEquals(FilterQuality.Medium, coverFilterQuality(300, 300))
+        assertEquals(FilterQuality.High, coverFilterQuality(300, 430))
+    }
+
     @Test
     fun repeatedAlbumTracksShareOneRasterInTheBudget() {
         val source = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB)
@@ -53,6 +74,7 @@ class ArtworkImagesTest {
         val encoded = ByteArrayOutputStream().also { ImageIO.write(source, "png", it) }.toByteArray()
         val thumbnail = assertNotNull(decodeCover(encoded, ArtworkSize.THUMBNAIL))
         val hero = assertNotNull(decodeCover(encoded, ArtworkSize.HERO))
+        assertTrue(hero.image.asSkiaBitmap().isImmutable)
         assertEquals(88, thumbnail.image.width)
         assertEquals(88, thumbnail.image.height)
         assertEquals(512, hero.image.width)
