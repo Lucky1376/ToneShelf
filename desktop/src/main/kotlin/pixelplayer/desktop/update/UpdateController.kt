@@ -13,6 +13,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 
+// Desktop.open rejects executables on Windows. Pass the verified file directly, without a shell.
+internal fun windowsInstallerProcess(file: Path): ProcessBuilder {
+    require(file.isAbsolute)
+    val path = file.toString()
+    return when {
+        path.endsWith(".exe", ignoreCase = true) -> ProcessBuilder(path)
+        path.endsWith(".msi", ignoreCase = true) -> {
+            val windows = requireNotNull(System.getenv("SystemRoot"))
+            ProcessBuilder(Path.of(windows, "System32", "msiexec.exe").toString(), "/i", path)
+        }
+        else -> throw IllegalArgumentException("Expected a Windows installer")
+    }
+}
+
 /** Entry points are called on the app's UI dispatcher. */
 internal class UpdateController(
     private val scope: CoroutineScope,
@@ -24,7 +38,7 @@ internal class UpdateController(
     private val openPath: (Path) -> Unit = { path ->
         if (Platform.isWindows()) Desktop.getDesktop().open(path.toFile()) else openUpdatePath(path)
     },
-    private val launchInstaller: (Path) -> Unit = { Desktop.getDesktop().open(it.toFile()) },
+    private val launchInstaller: (Path) -> Unit = { windowsInstallerProcess(it).start() },
 ) {
     val portableArchive = windowsPortableZip || linuxFormat == LinuxUpdateFormat.ZIP
     val usesWindowsInstaller = linuxFormat == null && !windowsPortableZip
