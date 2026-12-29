@@ -39,7 +39,7 @@ val enableComposeCompilerReports = providers.gradleProperty("pixelplayer.enableC
 
 @Suppress("DEPRECATION")
 android {
-    namespace = "com.lostf1sh.pixelplayeross"
+    namespace = "org.toneshelf"
     compileSdk = 37
 
     sourceSets {
@@ -79,8 +79,20 @@ android {
 
     defaultConfig {
         val pixelQa = providers.gradleProperty("toneshelf.pixelQa").orNull == "true"
-        applicationId = if (pixelQa) "org.toneshelf.qa" else "org.toneshelf"
-        manifestPlaceholders["launcherLabel"] = if (pixelQa) "ToneShelf QA" else "@string/app_name"
+        // A separate QA channel can coexist with installs signed on a different workstation.
+        val studioQa = pixelQa && providers.gradleProperty("toneshelf.studioQa").orNull == "true"
+        val installedApplicationId = when {
+            studioQa -> "org.toneshelf.qa.studio"
+            pixelQa -> "org.toneshelf.qa"
+            else -> "org.toneshelf"
+        }
+        applicationId = installedApplicationId
+        resValue("string", "installed_application_id", installedApplicationId)
+        manifestPlaceholders["launcherLabel"] = when {
+            studioQa -> "ToneShelf QA Studio"
+            pixelQa -> "ToneShelf QA"
+            else -> "@string/app_name"
+        }
         minSdk = 30
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
@@ -133,6 +145,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions {
@@ -240,6 +253,8 @@ dependencies {
     implementation(libs.androidx.paging.common)
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.exoplayer.ffmpeg)
@@ -256,6 +271,9 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.converter.gson)
     implementation(libs.okhttp)
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.tables)
+    implementation(libs.commonmark.strikethrough)
     implementation(libs.logging.interceptor)
     implementation(libs.gson)
     implementation(libs.kotlinx.serialization.json)

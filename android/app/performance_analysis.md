@@ -1,3 +1,34 @@
+# Android playback performance · Производительность плеера на Android
+
+[Original PixelPlayer audit in Spanish / Исходный аудит PixelPlayer на испанском](https://github.com/Lucky1376/ToneShelf/blob/4402928c38e80d3477211f96f91cc6b023b350c4/app/performance_analysis.md)
+
+## English
+
+The upstream audit lists hypotheses for older screens. Measure them again in ToneShelf before changing code. Start with [Player studio](src/main/java/org/toneshelf/presentation/studio/), [waveform generation](src/main/java/org/toneshelf/data/service/player/Waveform.kt) and the [player sheet](src/main/java/org/toneshelf/presentation/components/).
+
+1. Compare the first opening of a large library with a second pass. Record frame timing and allocations while scrolling, expanding rows, selecting a genre and changing the queue.
+2. Keep position ticks local to the progress indicator. Observe small slices of `PlayerUiState` and avoid capturing the whole state in list callbacks. Look for repeated genre calculations and conversions of full queues to immutable lists.
+3. Compare a static cover, Afterglow and Stand mode. Watch for overlapping row animations, costly visibility transitions, work during pause and retained screens. Check memory again after leaving the player.
+4. Seek before and after the first waveform is ready. Test pause, resume, rotation, track changes and A–B repeat. Verify that progress moves smoothly and a new song never inherits the previous waveform.
+5. For slow queries, inspect row counts, paging and query plans for file paths. Confirm any proposed index against writes and the Room migration. Check long-lived objects before adding a singleton.
+
+Use a separate QA installation. Report device, refresh rate, library size and build type with the frame trace. Compare cold and warm runs with the same files.
+
+## Русский
+
+В исходном аудите перечислены гипотезы для прежних экранов. Перед изменениями повторите измерения в ToneShelf. Начните со [студии плеера](src/main/java/org/toneshelf/presentation/studio/), [расчёта волны](src/main/java/org/toneshelf/data/service/player/Waveform.kt) и [основного плеера](src/main/java/org/toneshelf/presentation/components/).
+
+1. Сравните первое и повторное открытие большой медиатеки. Запишите длительность кадров и выделения памяти при прокрутке, раскрытии строк, выборе жанра и изменении очереди.
+2. Ограничьте обновления позиции самой шкалой. Наблюдайте за нужными полями `PlayerUiState`, избегайте захвата всего состояния в обработчиках списка. Проверьте повторный расчёт жанров и копирование всей очереди в неизменяемые списки.
+3. Сравните статичную обложку, «Шлейф» и режим для подставки. Проверьте параллельные анимации строк, переходы видимости, работу на паузе и удержание экранов в памяти. Повторите замер после выхода из плеера.
+4. Перемотайте трек до и после расчёта волны. Проверьте паузу, продолжение, поворот экрана, смену трека и повтор A–B. Шкала должна двигаться плавно, волна предыдущей песни не должна оставаться на экране.
+5. Для медленных запросов проверьте объём выборки, загрузку по частям и планы запросов по пути файла. Оцените влияние нового индекса на запись и миграцию Room. Перед добавлением синглтона проверьте время жизни объектов.
+
+Используйте отдельную установку QA. Вместе с трассировкой кадров укажите устройство, частоту экрана, размер библиотеки и тип сборки. Сравнивайте первый и повторный запуск с теми же файлами.
+
+<details>
+<summary>Full audit in Spanish · Полный исходный аудит на испанском</summary>
+
 # Auditoría de Performance UI - PixelPlayer
 
 ## 1. Resumen Ejecutivo
@@ -605,3 +636,5 @@ El refactor que previene que futuros features degraden la performance. Hacerlo d
 ### Filosofía general
 
 Empezar por eliminar trabajo innecesario (recomposiciones fantasma, animaciones excesivas) antes de optimizar trabajo necesario (queries, data structures). El mayor gain de fluidez percibida viene de eliminar lo que nunca debería haberse ejecutado.
+
+</details>

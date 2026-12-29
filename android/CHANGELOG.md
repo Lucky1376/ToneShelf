@@ -1,3 +1,34 @@
+# ToneShelf for Android · История изменений Android
+
+## 1.1.0
+
+### English
+
+- Try cover effects in Player studio and rotate your phone in Stand mode for synchronized lyrics beside the art. Save styles and EQ presets for different outputs.
+- Make track cards, turn bookmarks into A–B loops and seek on a waveform. Stand mode now tracks playback smoothly.
+- Look back at monthly and yearly Wrapped, replay a day and check your library. Statistics use local music and personal servers.
+- Connect VK Music and Yandex Music. We improved shuffle and download folders, added language selection and made release notes readable in the app.
+
+### Русский
+
+- Попробуйте эффекты обложки в студии плеера. В режиме для подставки поверните телефон, чтобы видеть текст рядом с обложкой. Сохраняйте стили и пресеты эквалайзера для разных устройств.
+- Делитесь карточками треков, превращайте закладки в отрывки A–B и перематывайте по звуковой волне. Шкала в режиме для подставки теперь движется плавно.
+- Откройте итоги месяца и года, послушайте целый день заново и проверьте медиатеку. В статистику входят локальная музыка и личные серверы.
+- Подключите VK Музыку и Яндекс Музыку. Мы исправили перемешивание и доступ к папкам загрузок, добавили выбор языка и просмотр описания обновления прямо в приложении.
+
+[Full notes / Все изменения](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.1.0)
+
+## 1.0.0
+
+[First shared release / Первый общий релиз ToneShelf](https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.0.0)
+
+## PixelPlayerOSS
+
+[Upstream history before the fork / История исходного проекта](https://github.com/Lucky1376/ToneShelf/blob/4402928c38e80d3477211f96f91cc6b023b350c4/CHANGELOG.md)
+
+<details>
+<summary>PixelPlayerOSS release history in English · Оригинальная история PixelPlayerOSS на английском</summary>
+
 # Changelog
 
 All notable changes to PixelPlayerOSS will be documented in this file.
@@ -182,3 +213,5 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 ### App polish included in this FOSS release
 - Added smart playlist persistence, duplicate-track scanning, playback speed control, clearer playback/sync failure messages, and retry actions on album/artist detail failures.
 - Improved accessibility for toggle states and song row actions.
+
+</details>

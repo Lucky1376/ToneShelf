@@ -16,5 +16,6 @@
     <exclude domain="sharedpref" path="crash_handler_prefs.xml"/>
     <exclude domain="sharedpref" path="toneshelf_ai_mix.xml"/>
     <exclude domain="sharedpref" path="toneshelf_jiosaavn.xml"/>
+    <exclude domain="sharedpref" path="toneshelf_yandex_music.xml"/>
     <exclude domain="sharedpref" path="toneshelf_soulseek.xml"/>
 </full-backup-content>

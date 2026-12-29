@@ -1,4 +1,4 @@
-# Third-Party Notices
+# Third-Party Notices · Сторонние компоненты
 
 PixelPlayerOSS is licensed under the GNU General Public License v3.0 (GPL-3.0) and includes third-party open-source components.
 
@@ -6,16 +6,18 @@ Portions of this software were originally contributed to the public PixelPlayer 
 
 The full text of every license listed here is bundled in `licenses/texts/`.
 
-## PixelPlayer contributors
+PixelPlayerOSS распространяется по GNU GPL v3.0 и включает сторонние компоненты с открытым кодом. Вклад в исходный публичный проект PixelPlayer под MIT сохраняет эту лицензию и уведомление об авторских правах. Полные тексты лицензий поставляются в `licenses/texts/`.
 
-| Component | Copyright | License |
+## PixelPlayer contributors · Авторы PixelPlayer
+
+| Component / Компонент | Copyright / Авторы | License / Лицензия |
 | --- | --- | --- |
 | PixelPlayer Contributors | Theo Vilardo & open-source contributors | MIT License |
 | PixelPlayerOSS | Theo Vilardo · maintained by lostf1sh | GPL-3.0 |
 
-## Libraries
+## Libraries · Библиотеки
 
-| Component | Copyright | License |
+| Component / Компонент | Copyright / Авторы | License / Лицензия |
 | --- | --- | --- |
 | AndroidX / Jetpack (Compose, Material 3, Media3, Room, Paging, Navigation, Lifecycle, WorkManager, Glance, Security, Graphics Shapes) | The Android Open Source Project | Apache 2.0 |
 | Material Components for Android | Google | Apache 2.0 |
@@ -48,18 +50,20 @@ The full text of every license listed here is bundled in `licenses/texts/`.
 | pinyin4j | Li Min and pinyin4j contributors | BSD 3-Clause |
 | JDOM 2 | Jason Hunter & Brett McLaughlin | JDOM License |
 
-## Bundled fonts
+## Bundled fonts · Шрифты
 
-| Asset | Copyright | License |
+| Asset / Файл | Copyright / Авторы | License / Лицензия |
 | --- | --- | --- |
 | Google Sans Flex (`gflex_variable.ttf`) | Google LLC · `https://fonts.google.com/specimen/Google+Sans+Flex` | SIL Open Font License 1.1 |
 | Roboto Flex (`genre_variable.ttf`) | The Roboto Flex Project Authors · `https://github.com/googlefonts/roboto-flex` | SIL Open Font License 1.1 |
 
-## Bundled data assets
+## Bundled data assets · Данные
 
-| Asset | Source | License |
+| Asset / Файл | Source / Источник | License / Лицензия |
 | --- | --- | --- |
 | Artist genres (`nlp/artist-genres.txt`) | Artist-to-genre labels derived from Wikidata, `https://www.wikidata.org` | CC0 1.0 |
 | Smart Mix concepts (`nlp/concepts.txt`) | Word-to-genre-family/mood concept table generated offline | GPL-3.0 |
 
 See `THIRD_PARTY_NOTICES.md` in the source repository for the fuller dependency review notes.
+
+Сведения о проверке зависимостей приведены в файле `THIRD_PARTY_NOTICES.md` в исходном коде.

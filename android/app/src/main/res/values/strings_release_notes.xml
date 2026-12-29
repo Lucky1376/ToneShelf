@@ -1,0 +1,7 @@
+<resources>
+    <string name="release_notes_sample" translatable="false" />
+    <string name="release_notes_heading">What’s new</string>
+    <string name="release_notes_preview">Release notes preview · QA</string>
+    <string name="release_notes_more">Read more</string>
+    <string name="release_notes_less">Show less</string>
+</resources>
