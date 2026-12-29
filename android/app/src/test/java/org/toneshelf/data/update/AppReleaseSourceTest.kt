@@ -15,13 +15,15 @@ class AppReleaseSourceTest {
             """
             [{"tag_name":"v1.2.0","body":"Windows only","assets":[]},
              {"tag_name":"ToneShelf-v1.1.0","body":"  ## Changes  ","assets":[{
-               "name":"ToneShelf-Android-1.1.0-arm64-v8a-10100.apk",
-               "browser_download_url":"https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v1.1.0/ToneShelf-Android-1.1.0-arm64-v8a-10100.apk"
+               "name":"ToneShelf-Android-1.1.0-arm64-v8a-10101.apk",
+               "browser_download_url":"https://github.com/Lucky1376/ToneShelf/releases/download/ToneShelf-v1.1.0/ToneShelf-Android-1.1.0-arm64-v8a-10101.apk"
              }]}]
             """
         )
         fun latest() = AppReleaseSource.parseToneShelfRelease(records, UpdateChannel.STABLE, listOf("arm64-v8a"))!!
         assertThat(latest().notes).isEqualTo("## Changes")
+        assertThat(latest().isNewerThan("1.1.0", 10100L)).isTrue()
+        assertThat(latest().isNewerThan("1.1.0", 10101L)).isFalse()
         records.getJSONObject(1).put("body", JSONObject.NULL)
         assertThat(latest().notes).isEmpty()
     }

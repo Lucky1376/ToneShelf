@@ -28,7 +28,9 @@ internal object Waveform {
 
     fun cached(song: Song): FloatArray? = memory.get(cacheKey(song))
 
-    suspend fun load(context: Context, song: Song): FloatArray? = withContext(Dispatchers.IO) {
+    private fun ByteArray.levels() = FloatArray(size) { (this[it].toInt() and 255) / 255f }
+
+    suspend fun load(context: Context, song: Song, preview: (FloatArray) -> Unit): FloatArray? = withContext(Dispatchers.IO) {
         if (song.duration !in 1L..7_200_000L) return@withContext null
         val key = cacheKey(song)
         memory.get(key)?.let { return@withContext it }
@@ -51,7 +53,7 @@ internal object Waveform {
                 val data = files.firstOrNull { it.length() == BINS.toLong() }?.readBytes() ?: run {
                     val result = sources.firstNotNullOfOrNull { uri ->
                         try {
-                            analyze(context, uri, song.duration)
+                            analyze(context, uri, song.duration, preview)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -64,13 +66,15 @@ internal object Waveform {
                     result
                 }
                 if (data.size != BINS) null
-                else FloatArray(BINS) { (data[it].toInt() and 255) / 255f }.also { memory.put(key, it) }
+                else data.levels().also { memory.put(key, it) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         }
     }
 
-    private suspend fun analyze(context: Context, uri: Uri, durationMs: Long): ByteArray? {
+    private suspend fun analyze(
+        context: Context, uri: Uri, durationMs: Long, preview: (FloatArray) -> Unit
+    ): ByteArray? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -95,9 +99,11 @@ internal object Waveform {
             var emptyPolls = 0
             val zero = extractor.sampleTime.coerceAtLeast(0L)
             val started = android.os.SystemClock.elapsedRealtime()
+            var nextPreview = started + 65L
             while (true) {
                 currentCoroutineContext().ensureActive()
-                if (emptyPolls > 250 || android.os.SystemClock.elapsedRealtime() - started > 60_000L) return null
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (emptyPolls > 250 || now - started > 60_000L) return null
                 if (!eos) {
                     val input = instance.dequeueInputBuffer(1500)
                     if (input >= 0) {
@@ -124,6 +130,11 @@ internal object Waveform {
                         }
                         instance.releaseOutputBuffer(output,false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                        // Only the final envelope goes to disk or memory. Previews never outlive this request.
+                        if (now >= nextPreview) {
+                            envelope(bins, energy, counts)?.let { preview(it.levels()) }
+                            nextPreview = now + 160L
+                        }
                     }
                     output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val actual = instance.outputFormat

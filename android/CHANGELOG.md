@@ -4,15 +4,19 @@
 
 ### English
 
+Install APK **10101** over 1.0.0 or the first 1.1.0. Choose the same architecture as before.
+
 - Try cover effects in Player studio and rotate your phone in Stand mode for synchronized lyrics beside the art. Save styles and EQ presets for different outputs.
-- Make track cards, turn bookmarks into A–B loops and seek on a waveform. Stand mode now tracks playback smoothly.
+- Make track cards, turn bookmarks into A–B loops and seek on a waveform. Stand mode now tracks playback smoothly. You can start seeking as the waveform fills in.
 - Look back at monthly and yearly Wrapped, replay a day and check your library. Statistics use local music and personal servers.
 - Connect VK Music and Yandex Music. We improved shuffle and download folders, added language selection and made release notes readable in the app.
 
 ### Русский
 
+Установите APK **10101** поверх 1.0.0 или первой 1.1.0. Выберите ту же архитектуру, что и раньше.
+
 - Попробуйте эффекты обложки в студии плеера. В режиме для подставки поверните телефон, чтобы видеть текст рядом с обложкой. Сохраняйте стили и пресеты эквалайзера для разных устройств.
-- Делитесь карточками треков, превращайте закладки в отрывки A–B и перематывайте по звуковой волне. Шкала в режиме для подставки теперь движется плавно.
+- Делитесь карточками треков, превращайте закладки в отрывки A–B и перематывайте по звуковой волне. В режиме для подставки шкала движется плавно. Перематывать можно уже во время расчёта волны.
 - Откройте итоги месяца и года, послушайте целый день заново и проверьте медиатеку. В статистику входят локальная музыка и личные серверы.
 - Подключите VK Музыку и Яндекс Музыку. Мы исправили перемешивание и доступ к папкам загрузок, добавили выбор языка и просмотр описания обновления прямо в приложении.
 
