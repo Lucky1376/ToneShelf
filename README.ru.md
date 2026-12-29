@@ -2,7 +2,7 @@
 
 # ToneShelf для Windows
 
-Руководство по разработке для активной ветки `windows-v1.1.0`. Настольный проект использует Kotlin/JVM, Compose Multiplatform, SQLite и FFmpeg.
+Руководство по разработке для ветки `windows-v1.1.0`. Настольный проект использует Kotlin/JVM, Compose Multiplatform, SQLite и FFmpeg.
 
 ## Запуск и тесты
 
@@ -29,10 +29,20 @@
 ## Упаковка
 
 ```powershell
-.\gradlew.bat -p desktop "-PwixToolsetDir=C:\path\to\WiX" packageExe packageMsi
+.\gradlew.bat -p desktop "-PwixToolsetDir=C:\path\to\WiX" packageExe packageMsi packagePortableZip
 ```
 
-Для EXE и MSI нужен WiX, который поддерживает JDK упаковки. Переносимый архив собирается задачей `packagePortableZip`. Параметры CI и имена артефактов перечислены в [workflow](.github/workflows/desktop-build.yml).
+В GitHub Actions для EXE и MSI используется WiX 3.14.1. Переносимый архив собирается задачей `packagePortableZip`. Параметры CI и имена артефактов перечислены в [файле сборки](.github/workflows/desktop-build.yml).
+
+## Что проверить перед релизом
+
+- Переключите текст и очередь во время воспроизведения. В **F11** проверьте масштаб обложки, синхронизацию по словам и выход через **Esc**.
+- Включите быстрый поиск из других приложений и сверните ToneShelf в трей. Нажмите **Ctrl+K** и наберите запрос без щелчка мышью. Перенесите мини-плеер на другой монитор и измените его размер.
+- Включите пропуск нажатий в плавающей строке. Проверьте, что щелчок получает окно под ней. Верните управление в настройках оформления.
+
+Профиль хранится в `%LOCALAPPDATA%\ToneShelf`. Для экспериментов используйте отдельный каталог с аргументом `--profile=<путь>`. У EXE и MSI общий `windowsUpgradeCode` в [build.gradle.kts](desktop/build.gradle.kts). Сохраните его при обновлении. [Проверка обновления](.github/scripts/check_windows_upgrade.ps1) запускается только на одноразовой машине Windows в Actions.
+
+[Изменения](CHANGELOG.md) · [Скачать сборку](https://github.com/Lucky1376/ToneShelf/releases/latest) · [Все платформы](https://github.com/Lucky1376/ToneShelf/blob/toneshelf/README.ru.md)
 
 ## Как внести изменения
 

@@ -29,10 +29,20 @@ Gradle resolves media dependencies for development. Check packaging on Windows x
 ## Packaging
 
 ```powershell
-.\gradlew.bat -p desktop "-PwixToolsetDir=C:\path\to\WiX" packageExe packageMsi
+.\gradlew.bat -p desktop "-PwixToolsetDir=C:\path\to\WiX" packageExe packageMsi packagePortableZip
 ```
 
-EXE and MSI packaging needs the WiX tools supported by the packaging JDK. Use `packagePortableZip` for the portable build. CI options and artifact names are in the [workflow](.github/workflows/desktop-build.yml).
+EXE and MSI packaging needs WiX 3.14.1 in CI. Use `packagePortableZip` for the portable build. CI options and artifact names are in the [workflow](.github/workflows/desktop-build.yml).
+
+## Release checks
+
+- Toggle lyrics and the queue during playback. In **F11**, check cover scaling, word timing and **Esc**.
+- Enable search from other apps, minimize to the tray and type right after pressing **Ctrl+K**. Move the mini-player to another monitor and resize it.
+- Enable click-through for floating lyrics. Check that the underlying window gets the click, then turn it off in Appearance.
+
+The profile lives in `%LOCALAPPDATA%\ToneShelf`. Use `--profile=<path>` for isolated test data. Keep the shared EXE and MSI `windowsUpgradeCode` in [build.gradle.kts](desktop/build.gradle.kts) stable. The [installer upgrade test](.github/scripts/check_windows_upgrade.ps1) runs only on a disposable Windows machine in Actions.
+
+[Changes](CHANGELOG.md) · [Download](https://github.com/Lucky1376/ToneShelf/releases/latest) · [All platforms](https://github.com/Lucky1376/ToneShelf/tree/toneshelf)
 
 ## Contributing
 
