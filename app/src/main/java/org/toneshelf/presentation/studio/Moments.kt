@@ -56,7 +56,9 @@ internal fun rememberPeaks(song: Song, load: Boolean = true): FloatArray? {
         var peaks by remember { mutableStateOf(Waveform.cached(song)) }
         val canLoad = load && lifecycle.isAtLeast(Lifecycle.State.STARTED)
         LaunchedEffect(canLoad) {
-            if (canLoad && peaks == null) peaks = Waveform.load(context, song)
+            if (canLoad) {
+                peaks = Waveform.load(context, song) { peaks = it }
+            }
         }
         peaks
     }
