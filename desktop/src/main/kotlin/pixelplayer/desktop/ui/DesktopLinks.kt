@@ -120,7 +120,8 @@ internal class DesktopLinkDeck(
     @Volatile private var durationMs = 0L
     @Volatile private var speed = 1f
     private val engine = AudioEngine(FfmpegDecoder(serverDurationMs = { durationMs.takeIf { it > 0 } }),
-        object : AudioOutputProvider by outputs {
+        object : AudioOutputProvider {
+            override fun inventory() = outputs.inventory()
             override fun open(id: String?) = RoomOutput(outputs.open(id)) { speed }
         })
     private var current = ""

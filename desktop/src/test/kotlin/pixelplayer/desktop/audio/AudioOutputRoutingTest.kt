@@ -2,6 +2,7 @@ package pixelplayer.desktop.audio
 
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.nio.file.Path
 import java.io.ByteArrayInputStream
 import javax.sound.sampled.AudioFileFormat
@@ -9,6 +10,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.swing.Swing
 import org.junit.jupiter.api.io.TempDir
@@ -18,15 +20,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import pixelplayer.desktop.PreferencesStore
+import pixelplayer.desktop.ui.DesktopLinkDeck
 
 class AudioOutputRoutingTest {
     @Test
     fun roomKeepsMuteAndFollowsTheSelectedDevice(@TempDir profile: Path) = runBlocking(Dispatchers.Swing) {
         val provider = FakeOutputs()
-        val file = profile.resolve("room.wav").toFile()
-        AudioInputStream(ByteArrayInputStream(ByteArray(320_000)), AudioFormat(16_000f, 16, 1, true, false), 160_000).use {
-            AudioSystem.write(it, AudioFileFormat.Type.WAVE, file)
-        }
+        val file = roomFixture(profile, durationMs = 10_000)
         PlayerModel(profile, null, provider).use { model ->
             withTimeout(10_000) {
                 model.startupReady.first { it }
@@ -50,6 +50,27 @@ class AudioOutputRoutingTest {
             } finally {
                 deck.close()
             }
+        }
+    }
+
+    @Test
+    fun roomOutputAppliesDriftCorrectionThroughTheEngine(@TempDir profile: Path) = runBlocking {
+        val durationMs = 4_000
+        val framesAtNormalSpeed = durationMs * PCM_RATE / 1_000L
+        val provider = FakeOutputs()
+        val file = roomFixture(profile, durationMs)
+        val deck = DesktopLinkDeck(this, provider, MutableStateFlow(AudioOutputSelection(exclusiveRequested = true)))
+        try {
+            deck.rate(1.015f)
+            deck.open(file.path, 0, true, durationMs.toLong())
+            withTimeout(12_000) {
+                while (!deck.sample().ended && !deck.sample().failed) delay(10)
+            }
+            assertTrue(deck.sample().ended)
+            assertEquals(durationMs.toLong(), deck.sample().position)
+            assertTrue(provider.writtenFrames.get() in (framesAtNormalSpeed - 4_000)..(framesAtNormalSpeed - 1_000))
+        } finally {
+            deck.close()
         }
     }
 
@@ -225,6 +246,15 @@ class AudioOutputRoutingTest {
         }
     }
 
+    private fun roomFixture(profile: Path, durationMs: Int): java.io.File {
+        val file = profile.resolve("room.wav").toFile()
+        val frames = durationMs * 16
+        AudioInputStream(ByteArrayInputStream(ByteArray(frames * 2)), AudioFormat(16_000f, 16, 1, true, false), frames.toLong()).use {
+            AudioSystem.write(it, AudioFileFormat.Type.WAVE, file)
+        }
+        return file
+    }
+
     private fun decoder(decodes: LinkedBlockingQueue<Long>) = DecoderFactory { _, start, _ ->
         decodes.add(start)
         object : PcmStream {
@@ -243,6 +273,7 @@ class AudioOutputRoutingTest {
     private class FakeOutputs : AudioOutputProvider {
         @Volatile var inventory = BOTH
         val opened = LinkedBlockingQueue<String>()
+        val writtenFrames = AtomicLong()
         override fun inventory() = inventory
         @Volatile var supportsExclusive = true
         @Volatile var stallExclusive = false
@@ -267,7 +298,9 @@ class AudioOutputRoutingTest {
                         "Test output stalled", exclusiveFailureOverride = ExclusiveOutputFailure.Stalled,
                     )
                     Thread.sleep(3)
-                    playedFrames += count / PCM_FRAME_BYTES
+                    val frames = count / PCM_FRAME_BYTES
+                    playedFrames += frames
+                    writtenFrames.addAndGet(frames.toLong())
                 }
                 override fun close() { if (direct) activeExclusive-- }
             }
