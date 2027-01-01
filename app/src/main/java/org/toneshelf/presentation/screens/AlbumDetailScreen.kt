@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -40,6 +41,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import org.toneshelf.library.isPinned
+import androidx.compose.material.icons.rounded.PushPin
+import org.toneshelf.presentation.components.DetailHeroMenuAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Shuffle
@@ -139,7 +143,7 @@ fun AlbumDetailScreen(
     playlistViewModel: PlaylistViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val isMiniPlayerVisible by remember {
         derivedStateOf { stablePlayerState.currentSong != null }
     }
@@ -271,11 +275,16 @@ fun AlbumDetailScreen(
                         playerViewModel.playPause()
                     }
                 }
-                val albumMenuActions = rememberSongCollectionMenuActions(
+                val shelf by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+                val pin = remember(album) { album.pinKey() }
+                val pinLabel = stringResource(if (shelf.pins.isPinned(pin)) R.string.shelf_unpin else R.string.shelf_pin)
+                val albumMenuActions = (rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
                     onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
-                )
+                ) + DetailHeroMenuAction(pinLabel, Icons.Rounded.PushPin) {
+                    playerViewModel.pin("album", pin)
+                }).toImmutableList()
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val minTopBarHeight = 64.dp + statusBarHeight
@@ -332,18 +341,21 @@ fun AlbumDetailScreen(
                 // Drawn by the floating layer, with a same-sized placeholder in the list.
                 val heroChip: @Composable () -> Unit = {
                     val artistName = album.albumArtist?.takeIf { it.isNotBlank() } ?: album.artist
-                    DetailHeroArtistChip(
-                        name = artistName,
-                        imageUrl = albumArtist?.effectiveImageUrl,
-                        onClick = albumArtist?.let { artist ->
-                            {
-                                navController.navigateSafelyReplacing(
-                                    route = Screen.ArtistDetail.createRoute(artist.id),
-                                    patternToPop = Screen.ArtistDetail.route
-                                )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HomePinButton(playerViewModel, "album", pin)
+                        DetailHeroArtistChip(
+                            name = artistName,
+                            imageUrl = albumArtist?.effectiveImageUrl,
+                            onClick = albumArtist?.let { artist ->
+                                {
+                                    navController.navigateSafelyReplacing(
+                                        route = Screen.ArtistDetail.createRoute(artist.id),
+                                        patternToPop = Screen.ArtistDetail.route
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
                 val showDownloadAction = cloudSongs.isNotEmpty()
                 val heroDock = rememberDetailHeroDock(

@@ -259,6 +259,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "connections") { org.toneshelf.connect.OpenLinks(playerViewModel.links, settings = true) }
             // Persistent docked search bar
             item {
                 Surface(

@@ -16,6 +16,9 @@ interface FavoritesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(favorites: List<FavoritesEntity>)
 
+    @androidx.room.Update(entity = FavoritesEntity::class)
+    suspend fun updateRanks(ranks: List<FavoriteRank>)
+
     @Query("DELETE FROM favorites WHERE songId = :songId")
     suspend fun removeFavorite(songId: Long)
 

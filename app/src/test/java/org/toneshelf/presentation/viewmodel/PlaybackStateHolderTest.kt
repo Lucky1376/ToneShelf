@@ -55,6 +55,7 @@ class PlaybackStateHolderTest {
         queueStateHolder: QueueStateHolder = this.queueStateHolder
     ) = PlaybackStateHolder(
         dualPlayerEngine = dualPlayerEngine,
+        chapterController = mockk { every { chaptersOf(any()) } returns null },
         userPreferencesRepository = userPreferencesRepository,
         queueStateHolder = queueStateHolder,
         appContext = appContext

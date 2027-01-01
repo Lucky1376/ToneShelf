@@ -180,7 +180,7 @@ internal fun MomentEditor(song: Song, player: PlayerViewModel, playing: Boolean,
     StudioHeader(stringResource(R.string.studio_moments), back, true)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         org.toneshelf.presentation.components.OptimizedAlbumArt(song.albumArtUriString,song.title,
-            Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)))
+            Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)), coil.size.Size(192, 192))
         Column(Modifier.weight(1f)) {
             Text(song.title, maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleMedium)
             Text(song.displayArtist,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)

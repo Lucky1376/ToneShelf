@@ -363,7 +363,7 @@ fun LibraryAlbumsTab(
                                 }
                             }
                             val hasActiveSong by remember {
-                                playerViewModel.stablePlayerState
+                                playerViewModel.displayPlayerState
                                     .map { it.currentSong != null && it.currentSong != Song.emptySong() }
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = false)
@@ -444,7 +444,7 @@ fun LibraryAlbumsTab(
                             }
 
                             val hasActiveSong by remember {
-                                playerViewModel.stablePlayerState
+                                playerViewModel.displayPlayerState
                                     .map { it.currentSong != null && it.currentSong != Song.emptySong() }
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = false)
@@ -625,7 +625,7 @@ fun LibraryArtistsTab(
                         }
 
                         val hasActiveSong by remember {
-                            playerViewModel.stablePlayerState
+                            playerViewModel.displayPlayerState
                                 .map { it.currentSong != null && it.currentSong != Song.emptySong() }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)

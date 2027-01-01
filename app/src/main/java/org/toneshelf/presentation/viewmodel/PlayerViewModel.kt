@@ -58,6 +58,11 @@ import org.toneshelf.data.model.Lyrics
 import org.toneshelf.data.model.LyricsSourcePreference
 import org.toneshelf.data.model.SearchFilterType
 import org.toneshelf.data.model.Song
+import org.toneshelf.connect.AndroidLinks
+import org.toneshelf.connect.LinkHub
+import org.toneshelf.connect.isLinkSource
+import org.toneshelf.connect.local
+import org.toneshelf.connect.withRoomPlayer
 import org.toneshelf.data.model.SortOption
 import org.toneshelf.data.model.toLibraryTabIdOrNull
 import org.toneshelf.data.provider.SharedArtworkContentProvider
@@ -325,6 +330,40 @@ class PlayerViewModel @Inject constructor(
     private val _playerUiState = MutableStateFlow(PlayerUiState())
     val playerUiState: StateFlow<PlayerUiState> = _playerUiState.asStateFlow()
 
+    private val linkSession = MutableStateFlow<LinkHub?>(null)
+    internal val links by lazy {
+        LinkHub(AndroidLinks(context, this, musicRepository, listeningStatsTracker.playbackStatsRepository) { mediaController })
+            .also { hub ->
+                linkSession.value = hub
+                viewModelScope.launch {
+                    hub.state.map { it.active }.distinctUntilChanged().collect { dualPlayerEngine.trackSpeed.link(it) }
+                }
+            }
+    }
+    private val linkedPlayback get() = linkSession.value?.active == true
+
+    private fun blockNonFile(songs: List<Song>): Boolean {
+        val song = songs.firstOrNull { !it.isLinkSource() } ?: return false
+        if (!song.contentUriString.startsWith("toneshelf-cue:")) return links.blockService()
+        links.notice(links.t("Дорожку CUE можно слушать отдельно. В комнате нужен отдельный аудиофайл.",
+            "CUE tracks play locally. Sharing requires an individual audio file."))
+        return true
+    }
+
+    private fun refuseBatch(songs: List<Song>): Boolean {
+        if (!linkedPlayback) return false
+        if (blockNonFile(songs)) return true
+        if (links.state.value.host == null) return links.blockPersonal()
+        if (songs.size > 20) {
+            links.notice(links.t("Выберите до 20 треков для комнаты.", "Choose up to 20 room tracks."))
+            return true
+        }
+        songs.take(if (links.state.value.allowed) 20 else 1).forEach { links.offer(it.local()) }
+        return true
+    }
+
+    internal fun refusePlayback(song: Song): Boolean = linkedPlayback && refuseBatch(listOf(song))
+
     val queueFlow: StateFlow<ImmutableList<Song>> = _playerUiState
         .map { it.currentPlaybackQueue }
         .distinctUntilChanged()
@@ -347,6 +386,25 @@ class PlayerViewModel @Inject constructor(
      * Keep a dedicated position flow for real-time UI elements (seek bars, lyrics timing).
      */
     val currentPlaybackPosition: StateFlow<Long> = playbackStateHolder.currentPosition
+
+    // Only the presentation layer follows the room. Keep the saved queue and local analytics intact.
+    internal val displayPlayerState = linkSession.flatMapLatest { hub ->
+        if (hub == null) stablePlayerState else stablePlayerState.withRoomPlayer(hub, context.cacheDir) { id ->
+            allSongsFlow.value.firstOrNull { it.id == id }?.albumArtUriString?.takeIf {
+                org.toneshelf.utils.LocalArtworkUri.isLocalArtworkUri(it) || it.startsWith("file:") || it.startsWith("content:")
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), stablePlayerState.value)
+    internal val displayPosition by lazy {
+        combine(currentPlaybackPosition, links.state) { local, link ->
+            if (link.takesPlayback) link.now.position else local
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), currentPlaybackPosition.value)
+    }
+    internal val displayQueue by lazy {
+        combine(queueFlow, displayPlayerState, links.state) { queue, state, link ->
+            if (link.takesPlayback) listOfNotNull(state.currentSong).toPlaybackQueue() else queue
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), queueFlow.value)
+    }
     val playbackHistory = listeningStatsTracker.playbackHistory
 
     private val lyricsLoadCallback = object : LyricsLoadCallback {
@@ -486,6 +544,45 @@ class PlayerViewModel @Inject constructor(
             initialValue = ThemePreference.ALBUM_ART
         )
 
+    val shelfOptions = userPreferencesRepository.shelfOptionsFlow.stateIn(
+        viewModelScope, SharingStarted.Eagerly, org.toneshelf.library.ShelfOptions(fadeIn = 500, fadeOut = 500)
+    )
+
+    val cueFolders by lazy { userPreferencesRepository.cueFoldersFlow }
+    fun setCueFolder(uri: String, enable: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.cueFolder(uri, enable)
+            syncManager.incrementalSync()
+        }
+    }
+
+    val hiddenTracks by lazy { musicRepository.hiddenTracks() }
+    fun hideSong(song: Song) {
+        if (song.isLinkSource() || song.contentUriString.startsWith("toneshelf-cue:")) {
+            viewModelScope.launch { musicRepository.hideSong(song) }
+        }
+    }
+    fun restoreSong(path: String) {
+        viewModelScope.launch { musicRepository.restoreSong(path) }
+    }
+
+    suspend fun favoritesForOrdering(): List<Song> {
+        val ids = musicRepository.getFavoriteSongIdsSorted(
+            playerUiState.value.currentFavoriteSortOption, org.toneshelf.data.model.StorageFilter.ALL
+        )
+        return resolvePlaybackQueueFromSortedIds(ids)
+    }
+    fun orderFavorites(ids: List<String>) {
+        viewModelScope.launch {
+            musicRepository.orderFavorites(ids)
+            sortFavoriteSongs(SortOption.LikedManual)
+        }
+    }
+
+    fun updateShelf(transform: (org.toneshelf.library.ShelfOptions) -> org.toneshelf.library.ShelfOptions) {
+        viewModelScope.launch { userPreferencesRepository.updateShelf(transform) }
+    }
+
     val navBarCornerRadius: StateFlow<Int> = userPreferencesRepository.navBarCornerRadiusFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 32)
 
     val navBarStyle: StateFlow<String> = userPreferencesRepository.navBarStyleFlow
@@ -608,7 +705,18 @@ class PlayerViewModel @Inject constructor(
     val activeTimerDurationMinutes: StateFlow<Int?> = sleepTimerStateHolder.activeTimerDurationMinutes
     val playCount: StateFlow<Float> = sleepTimerStateHolder.playCount
 
-    val playbackSpeed = userPreferencesRepository.playbackSpeedFlow
+    val playbackSpeed by lazy { dualPlayerEngine.trackSpeed.effective(userPreferencesRepository.playbackSpeedFlow) }
+
+    fun setTrackSpeed(value: Float) {
+        if (linkedPlayback) return
+        val id = mediaController?.currentMediaItem?.mediaId ?: return
+        dualPlayerEngine.trackSpeed.choose(id, value)
+    }
+
+    fun setDefaultSpeed(value: Float) {
+        dualPlayerEngine.trackSpeed.clear()
+        viewModelScope.launch { userPreferencesRepository.setPlaybackSpeed(value) }
+    }
     val writeLyricsToAudio = userPreferencesRepository.writeLyricsToAudio
     val showLyricsCapsule = userPreferencesRepository.showLyricsCapsuleFlow
     fun hideLyricsCapsule() {
@@ -786,6 +894,7 @@ class PlayerViewModel @Inject constructor(
         failureMessage: String,
         sortedIdsProvider: suspend () -> List<Long>
     ) {
+        if (refusePlayback(song)) return
         cancelPendingFullQueuePlayback()
         cancelPendingDirectPlayback()
         val requestToken = fullQueuePlaybackToken
@@ -831,6 +940,7 @@ class PlayerViewModel @Inject constructor(
     internal val serviceQueueLoading = loadingServiceQueue.asStateFlow()
 
     internal fun shuffleServiceQueue(queueName: String, errorMessage: Int, load: suspend () -> List<Song>) {
+        if (linkedPlayback && links.blockService()) return
         cancelPendingFullQueuePlayback()
         val token = fullQueuePlaybackToken
         loadingServiceQueue.value = true
@@ -966,34 +1076,14 @@ class PlayerViewModel @Inject constructor(
         playbackStateHolder.initialize(coroutineScope = viewModelScope)
         themeStateHolder.initialize(viewModelScope)
 
-        viewModelScope.launch {
-            val snapshot = runCatching {
-                userPreferencesRepository.getPlaybackQueueSnapshotOnce()
-            }.getOrNull() ?: return@launch
 
-            val currentItem = if (snapshot.currentMediaId != null) {
-                snapshot.items.find { it.mediaId == snapshot.currentMediaId }
-            } else {
-                snapshot.items.getOrNull(snapshot.currentIndex)
-            } ?: return@launch
-
-            val artworkUri = currentItem.artworkUri?.takeIf { it.isNotBlank() } ?: return@launch
-
-            themeStateHolder.extractAndGenerateColorScheme(
-                albumArtUriAsUri = artworkUri.toUri(),
-                currentSongUriString = artworkUri,
-                isPreload = false
-            )
-        }
-
-        stablePlayerState
+        displayPlayerState
             .map { it.currentSong?.albumArtUriString?.takeIf { uri -> uri.isNotBlank() } }
             .distinctUntilChanged()
             // mapLatest cancels the in-flight extraction for songs skipped over during a rapid
             // next/previous burst, so only the latest song's palette is computed. With the
             // neighbour preload below, that song is usually a cache hit already.
             .mapLatest { artworkUri ->
-                delay(110)
                 themeStateHolder.extractAndGenerateColorScheme(
                     albumArtUriAsUri = artworkUri?.toUri(),
                     currentSongUriString = artworkUri,
@@ -2081,6 +2171,7 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         indexInQueue: Int? = null
     ) {
+        if (refusePlayback(song)) return
         if (cancelPendingQueueBuild) {
             cancelPendingFullQueuePlayback()
         }
@@ -2128,6 +2219,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playSongAtPosition(song: Song, startPositionMs: Long, loopEndMs: Long? = null) {
+        if (refusePlayback(song)) return
         bookmarkPlaybackJob?.cancel()
         bookmarkPlaybackJob = viewModelScope.launch {
             MomentLoop.active.value = null
@@ -2483,6 +2575,9 @@ class PlayerViewModel @Inject constructor(
             }
 
             val count = mediaItems.size
+            if (requestId == lastQueueUpdateRequestId) automaticIndices.value = mediaItems.indices.filterTo(hashSetOf()) {
+                MediaItemBuilder.queueSource(mediaItems[it]) == MediaItemBuilder.AUTOMATIC
+            }
             if (count == 0) {
                 if (requestId != lastQueueUpdateRequestId) return@launch
                 val emptySignature = QueueTimelineSignature(
@@ -2734,12 +2829,7 @@ class PlayerViewModel @Inject constructor(
         }
         syncPlaybackPositionFromPlayer(mediaItem.mediaId, currentPosition)
 
-        song?.let { currentSongValue ->
-            viewModelScope.launch {
-                val uri = currentSongValue.albumArtUriString?.toUri()
-                val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
-                themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
-            }
+        song?.let {
             loadLyricsForCurrentSong()
         }
     }
@@ -2777,11 +2867,6 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
                 syncPlaybackPositionFromPlayer(mediaItem.mediaId, initialPosition)
-                viewModelScope.launch {
-                    val uri = song.albumArtUriString?.toUri()
-                    val currentUri = playbackStateHolder.stablePlayerState.value.currentSong?.albumArtUriString
-                    themeStateHolder.extractAndGenerateColorScheme(uri, currentUri)
-                }
                 loadLyricsForCurrentSong()
                 if (playerCtrl.isPlaying) {
                     _isSheetVisible.value = true
@@ -2863,6 +2948,10 @@ class PlayerViewModel @Inject constructor(
                 transitionSchedulerJob = viewModelScope.launch {
                     mediaItem?.let { transitionedItem ->
                         val song = resolveSongFromMediaItem(transitionedItem)
+                        if (song != null && linkedPlayback && !song.isLinkSource()) {
+                            playerCtrl.pause()
+                            blockNonFile(listOf(song))
+                        }
                         
                         val resolvedDuration = if (song != null) {
                             playbackStateHolder.resolveDurationForPlaybackState(
@@ -3005,6 +3094,7 @@ class PlayerViewModel @Inject constructor(
     private var yandexWaveJob: Job? = null
 
     internal fun playYandexWave(songs: List<Song>, startSong: Song, cursor: YandexWaveCursor?, name: String) {
+        if (linkedPlayback && links.blockService()) return
         playSongs(songs, startSong, name)
         val seed = cursor ?: return
         val playbackRequest = directPlaybackToken
@@ -3037,6 +3127,7 @@ class PlayerViewModel @Inject constructor(
 
     fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null,
                   chronological: Boolean = false) {
+        if (refusePlayback(startSong)) return
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -3089,6 +3180,14 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         startAtZero: Boolean = true
     ) {
+        if (linkedPlayback) {
+            if (links.state.value.host != null) {
+                songsToPlay.randomOrNull()?.let { refusePlayback(it) }
+                return
+            }
+            if (blockNonFile(songsToPlay)) return
+            if (links.blockPersonal()) return
+        }
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -3116,7 +3215,17 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    internal fun playSavedAudio(uri: Uri) {
+        viewModelScope.launch {
+            val indexed = allSongsFlow.value.firstOrNull { it.contentUriString == uri.toString() }
+            val song = indexed ?: externalMediaStateHolder.buildExternalSongFromUri(uri, captureFolderInfo = false)?.song
+            if (song == null) sendToast(context.getString(R.string.external_playback_error))
+            else showAndPlaySong(song)
+        }
+    }
+
     fun playExternalUri(uri: Uri) {
+        if (linkedPlayback && links.blockPersonal()) return
         viewModelScope.launch {
             val externalResult = externalMediaStateHolder.buildExternalSongFromUri(uri)
             if (externalResult == null) {
@@ -3179,27 +3288,11 @@ class PlayerViewModel @Inject constructor(
         } else {
             setPreparingSong(null)
         }
-        viewModelScope.launch(dispatchers.io) {
-            val albumArtUri = song.albumArtUriString
-            if (albumArtUri.isNullOrBlank()) {
-                themeStateHolder.extractAndGenerateColorScheme(
-                    albumArtUriAsUri = null,
-                    currentSongUriString = null,
-                    isPreload = false
-                )
-            } else {
-                themeStateHolder.extractAndGenerateColorScheme(
-                    albumArtUriAsUri = albumArtUri.toUri(),
-                    currentSongUriString = albumArtUri,
-                    isPreload = false
-                )
-            }
-        }
     }
 
     private fun isLocalPlaybackSong(song: Song): Boolean {
         val scheme = MediaItemBuilder.playbackUri(song).scheme?.lowercase()
-        return scheme == null || scheme in LOCAL_PLAYBACK_SCHEMES
+        return scheme == null || scheme == "toneshelf-cue" || scheme in LOCAL_PLAYBACK_SCHEMES
     }
 
     private fun clearPreparingSongIfMatching(mediaId: String? = null) {
@@ -3274,12 +3367,44 @@ class PlayerViewModel @Inject constructor(
 
 
 
+    private val pendingResume = MutableStateFlow<Pair<Song, Long>?>(null)
+    val resumeRequest = pendingResume.asStateFlow()
+    private var resumeAnswer: kotlinx.coroutines.CompletableDeferred<Boolean?>? = null
+
+    fun answerResume(answer: Boolean?) { resumeAnswer?.complete(answer) }
+
+    private suspend fun resumePosition(song: Song): Long? {
+        resumeAnswer?.complete(null)
+        val mode = shelfOptions.value.resume
+        if (mode == "off" || linkedPlayback || song.duration < 900_000L ||
+            (!song.isLinkSource() && !song.contentUriString.startsWith("toneshelf-cue:"))) return 0L
+        val offset = withContext(dispatchers.io) {
+            context.getSharedPreferences("long_recordings", android.content.Context.MODE_PRIVATE).getLong(song.id, 0L)
+        }
+        val position = org.toneshelf.library.resumablePosition(song.duration, offset) ?: return 0L
+        if (mode != "ask") return position
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean?>()
+        resumeAnswer = answer
+        pendingResume.value = song to position
+        try {
+            return when (answer.await()) { true -> position; false -> 0L; null -> null }
+        } finally {
+            if (resumeAnswer === answer) {
+                pendingResume.value = null
+                resumeAnswer = null
+            }
+        }
+    }
+
     private suspend fun internalPlaySongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
         if (songsToPlay.isEmpty()) {
             clearPreparingSongIfMatching()
             return
         }
         val effectiveStartSong = songsToPlay.firstOrNull { it.id == startSong.id } ?: songsToPlay.first()
+        if (refusePlayback(effectiveStartSong)) return
+        val startAt = resumePosition(effectiveStartSong) ?: run { clearPreparingSongIfMatching(); return }
+        dualPlayerEngine.suggestionsDismissed = false
 
         if (playlistId != null && queueName != "None") {
             appShortcutManager.updateLastPlaylistShortcut(playlistId, queueName)
@@ -3309,7 +3434,7 @@ class PlayerViewModel @Inject constructor(
             dualPlayerEngine.cancelNext()
             val enginePlayer = dualPlayerEngine.masterPlayer
 
-            enginePlayer.setMediaItem(startMediaItem, 0L)
+            enginePlayer.setMediaItem(startMediaItem, startAt)
             enginePlayer.prepare()
             enginePlayer.play()
             _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
@@ -3351,6 +3476,7 @@ class PlayerViewModel @Inject constructor(
 
 
     private fun loadAndPlaySong(song: Song) {
+        if (refusePlayback(song)) return
         cancelPendingFullQueuePlayback()
         beginPreparingSong(song)
         playbackStateHolder.updateStablePlayerState {
@@ -3375,7 +3501,9 @@ class PlayerViewModel @Inject constructor(
             if (controller.currentMediaItem?.mediaId == song.id) {
                 if (!controller.isPlaying) controller.play()
             } else {
-                controller.setMediaItem(mediaItem)
+                val startAt = resumePosition(song) ?: return@launch
+                dualPlayerEngine.suggestionsDismissed = false
+                controller.setMediaItem(mediaItem, startAt)
                 controller.prepare()
                 controller.play()
             }
@@ -3404,6 +3532,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleShuffle(currentSongOverride: Song? = null) {
+        if (linkedPlayback && links.blockPersonal()) return
         cancelPendingFullQueuePlayback()
         val currentQueue = _playerUiState.value.currentPlaybackQueue.toList()
         val currentSong = currentSongOverride
@@ -3421,6 +3550,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun cycleRepeatMode() {
+        if (linkedPlayback && links.blockPersonal()) return
         playbackStateHolder.cycleRepeatMode()
     }
 
@@ -3429,6 +3559,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavorite() {
+        if (linkedPlayback && links.blockPersonal()) return
         val currentSong = playbackStateHolder.stablePlayerState.value.currentSong ?: return
         toggleFavoriteSpecificSong(currentSong)
     }
@@ -3506,6 +3637,7 @@ class PlayerViewModel @Inject constructor(
 
     /** Queues [song] the way the swipe-to-queue setting says, and confirms it with a toast. */
     fun queueSongFromSwipe(song: Song) {
+        if (swipeToQueueAction.value != SwipeToQueueAction.OFF && refusePlayback(song)) return
         when (swipeToQueueAction.value) {
             SwipeToQueueAction.OFF -> return
             SwipeToQueueAction.ADD_TO_QUEUE -> {
@@ -3519,25 +3651,27 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addSongToQueue(song: Song) {
-        mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
-            controller.addMediaItem(mediaItem)
-        }
+    fun addSongToQueue(song: Song) = queueSongs(listOf(song), MediaItemBuilder.MANUAL)
+    fun addSongNextToQueue(song: Song) = queueSongs(listOf(song), MediaItemBuilder.MANUAL, next = true)
+    fun addSongLast(song: Song) = queueSongs(listOf(song), MediaItemBuilder.LAST)
+
+    private fun queueSongs(songs: List<Song>, source: String, next: Boolean = false) {
+        if (songs.isEmpty() || refuseBatch(songs)) return
+        dualPlayerEngine.restoreFullMasterTimelineIfWindowed()
+        val player = dualPlayerEngine.masterPlayer
+        val index = org.toneshelf.utils.queueInsertionIndex(
+            player.currentMediaItemIndex, player.mediaItemCount, next, source == MediaItemBuilder.LAST
+        ) { MediaItemBuilder.queueSource(player.getMediaItemAt(it)) }
+        player.addMediaItems(index, songs.map { MediaItemBuilder.withQueueSource(buildPlaybackMediaItem(it), source) })
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
     }
 
-    fun addSongNextToQueue(song: Song) {
-        mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
+    private val automaticIndices = MutableStateFlow<Set<Int>>(emptySet())
+    val suggestedPositions = automaticIndices.asStateFlow()
 
-            val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
-            } else {
-                controller.mediaItemCount
-            }
-
-            controller.addMediaItem(insertionIndex, mediaItem)
-        }
+    fun clearSuggestions() {
+        dualPlayerEngine.suggestionsDismissed = true
+        dualPlayerEngine.removeSuggestions()
     }
 
     private fun buildPlaybackMediaItem(song: Song, playlistId: String? = null): MediaItem =
@@ -3551,20 +3685,21 @@ class PlayerViewModel @Inject constructor(
         songs: List<Song>,
         onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection
     ) {
-        if (songs.isEmpty()) return
+        if (songs.isEmpty() || refusePlayback(songs.first())) return
         playSongs(songs, songs.first(), context.getString(R.string.queue_name_selected_songs))
         onSelectionFinished()
     }
 
     /**
-     * Adds all selected songs to the end of the queue.
+     * Adds selected songs after previous hand-picked songs.
      * Clears selection after adding.
      */
     fun addSelectedToQueue(
         songs: List<Song>,
         onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection
     ) {
-        songs.forEach { addSongToQueue(it) }
+        if (refuseBatch(songs)) return
+        queueSongs(songs, MediaItemBuilder.MANUAL)
         viewModelScope.launch {
             val n = songs.size
             _toastEvents.emit(
@@ -3576,14 +3711,14 @@ class PlayerViewModel @Inject constructor(
 
     /**
      * Adds all selected songs to play next, preserving selection order.
-     * Songs are inserted in reverse order so they play in the correct sequence.
      * Clears selection after adding.
      */
     fun addSelectedAsNext(
         songs: List<Song>,
         onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection
     ) {
-        songs.reversed().forEach { addSongNextToQueue(it) }
+        if (refuseBatch(songs)) return
+        queueSongs(songs, MediaItemBuilder.MANUAL, next = true)
         viewModelScope.launch {
             val n = songs.size
             _toastEvents.emit(
@@ -3721,7 +3856,7 @@ class PlayerViewModel @Inject constructor(
             try {
                 val songs = getSongsForGenres(genres)
                 if (songs.isNotEmpty()) {
-                    songs.forEach { addSongToQueue(it) }
+                    queueSongs(songs, MediaItemBuilder.MANUAL)
                     val n = songs.size
                     _toastEvents.emit(
                         context.resources.getQuantityString(R.plurals.n_songs_added_to_queue, n, n),
@@ -4201,6 +4336,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playPause() {
+        if (linkedPlayback && links.takesPlayback) {
+            links.togglePlayback()
+            return
+        }
+        if (mediaController?.isPlaying != true && stablePlayerState.value.currentSong?.let(::refusePlayback) == true) return
         val controller = mediaController
         if (controller == null || !controller.isConnected) {
             playbackStateHolder.playPause()
@@ -4246,10 +4386,24 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekTo(position: Long) {
+        if (linkedPlayback && links.takesPlayback) return links.command("seek", position)
+        if (linkedPlayback) links.markSeek(position)
         playbackStateHolder.seekTo(position)
     }
 
+    val playingChapters get() = playbackStateHolder.chapterController.chapters
+
+    fun staysInChapteredSong(songId: String?, position: Long, next: Boolean): Boolean {
+        if (linkedPlayback && links.takesPlayback) return false
+        return if (next) playbackStateHolder.nextChapterStartMs(songId, position) != null
+        else playbackStateHolder.previousChapterStartMs(songId, position) != null
+    }
+
     fun nextSong() {
+        if (linkedPlayback) {
+            if (links.takesPlayback) return links.command("next")
+            if (links.hostNext()) return
+        }
         AdvancedPerformanceDiagnostics.recordEventIfEnabled(
             type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
             name = "next_requested",
@@ -4258,6 +4412,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun previousSong() {
+        if (linkedPlayback && links.takesPlayback) return links.command("previous")
         AdvancedPerformanceDiagnostics.recordEventIfEnabled(
             type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
             name = "previous_requested",
@@ -4274,6 +4429,7 @@ class PlayerViewModel @Inject constructor(
 
     /** Steps back to the previous track even past the restart threshold of [previousSong]. */
     fun forcePreviousSong() {
+        if (linkedPlayback && links.takesPlayback) return links.command("previous")
         AdvancedPerformanceDiagnostics.recordEventIfEnabled(
             type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
             name = "previous_requested",
@@ -4437,6 +4593,7 @@ class PlayerViewModel @Inject constructor(
 
 
     override fun onCleared() {
+        linkSession.value?.close()
         // Captured before super.onCleared() so the owner checks below compare against the
         // exact scope this instance bound the singleton holders to.
         val ownerScope = viewModelScope
@@ -4490,6 +4647,10 @@ class PlayerViewModel @Inject constructor(
 
     fun dismissPlaylistAndShowUndo() {
         setMiniPlayerDismissing(false)
+        if (linkedPlayback && links.takesPlayback) {
+            links.open()
+            return
+        }
         playlistDismissUndoStateHolder.dismissPlaylistAndShowUndo(
             scope = viewModelScope,
             currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
@@ -5264,11 +5425,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playSong(song: Song) {
+        if (refusePlayback(song)) return
         viewModelScope.launch {
             val controller = mediaController ?: return@launch
             val mediaItem = buildResolvedPlaybackMediaItem(song)
 
-            controller.setMediaItem(mediaItem)
+            val startAt = resumePosition(song) ?: return@launch
+            dualPlayerEngine.suggestionsDismissed = false
+            controller.setMediaItem(mediaItem, startAt)
             controller.prepare()
             controller.play()
 

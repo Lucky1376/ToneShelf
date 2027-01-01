@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +46,7 @@ fun PlayerSeekBar(
     currentPosition: Long,
     totalDuration: Long,
     onSeek: (Long) -> Unit,
+    seekBlocked: (() -> Unit)? = null,
     onSeekPreview: ((Long?) -> Unit)? = null,
     isPlaying: Boolean,
     modifier: Modifier = Modifier
@@ -60,22 +60,17 @@ fun PlayerSeekBar(
         }
     }
 
-    var isUserSeeking by remember { mutableStateOf(false) }
-    var lastSeekFinishedTime by remember { mutableStateOf(0L) }
-    var targetSeekFraction by remember { mutableFloatStateOf(-1f) }
-    var seekFraction by remember { mutableFloatStateOf(progressFraction) }
+    var drag by remember(totalDuration, seekBlocked) { mutableStateOf<Float?>(null) }
+    var target by remember(totalDuration, seekBlocked) { mutableStateOf<Float?>(null) }
     val lastHapticStep = remember { intArrayOf(-1) }
-
-    LaunchedEffect(progressFraction, isUserSeeking) {
-        if (!isUserSeeking) {
-            val now = System.currentTimeMillis()
-            val timeSinceSeek = now - lastSeekFinishedTime
-            val diffFraction = kotlin.math.abs(progressFraction - targetSeekFraction)
-            if (targetSeekFraction < 0f || timeSinceSeek > 5000L || diffFraction < 0.04f) {
-                seekFraction = progressFraction
-                targetSeekFraction = -1f
-            }
+    LaunchedEffect(target) {
+        if (target != null) {
+            kotlinx.coroutines.delay(1200)
+            target = null
         }
+    }
+    LaunchedEffect(progressFraction, target) {
+        if (target?.let { kotlin.math.abs(progressFraction - it) < .04f } == true) target = null
     }
 
     Row(
@@ -96,10 +91,11 @@ fun PlayerSeekBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 0.dp),
-            value = { seekFraction },
+            enabled = seekBlocked == null,
+            onReadOnlyTap = seekBlocked,
+            value = { drag ?: target ?: progressFraction },
             onValueChange = { newFraction ->
-                isUserSeeking = true
-                seekFraction = newFraction
+                drag = newFraction
                 onSeekPreview?.invoke((newFraction * totalDuration).roundToLong())
                 val quantized = (newFraction.coerceIn(0f, 1f) * 20f).toInt()
                 if (quantized != lastHapticStep[0]) {
@@ -108,12 +104,10 @@ fun PlayerSeekBar(
                 }
             },
             onValueCommit = { finalFraction ->
-                seekFraction = finalFraction
+                drag = null
+                target = finalFraction
                 onSeek((finalFraction * totalDuration).roundToLong())
                 onSeekPreview?.invoke(null)
-                targetSeekFraction = finalFraction
-                lastSeekFinishedTime = System.currentTimeMillis()
-                isUserSeeking = false
             },
             strokeWidth = 5.dp,
             thumbRadius = 8.dp,

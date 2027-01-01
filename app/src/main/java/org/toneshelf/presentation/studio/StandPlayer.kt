@@ -77,6 +77,7 @@ internal fun StandPlayer(
     player: PlayerViewModel, pause: () -> Unit, previous: () -> Unit, next: () -> Unit, close: () -> Unit
 ) {
     val look = studio.look
+    val canSeek = !song.id.startsWith("room:") || org.toneshelf.connect.canControlPlayer(player.links)
     val scheme = MaterialTheme.colorScheme
     val (a, b) = look.accents(scheme)
     val motion = rememberMotion(song.id, playing && (look.background || look.standEffect != 0))
@@ -163,7 +164,7 @@ internal fun StandPlayer(
             }
             val words: @Composable (Modifier) -> Unit = { modifier ->
                 if (showLyrics) key(song.id) {
-                    StandLyrics(lyrics, look, player.currentPlaybackPosition, offset, playing, ink,
+                    StandLyrics(lyrics, look, player.displayPosition, offset, playing, ink,
                         playbackSpeed, song.duration, player::seekTo, modifier)
                 }
             }
@@ -214,11 +215,11 @@ internal fun StandPlayer(
                     Row(dock.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         AnimatedVisibility(controls) { Box(Modifier.padding(end = 16.dp)) { transport() } }
-                        StandTimeline(song, player.currentPlaybackPosition, playing, playbackSpeed, ink,
+                        StandTimeline(song, player.displayPosition, playing, playbackSpeed, ink, canSeek,
                             player::seekTo, Modifier.weight(1f))
                     }
                 } else {
-                    StandTimeline(song, player.currentPlaybackPosition, playing, playbackSpeed, ink, player::seekTo,
+                    StandTimeline(song, player.displayPosition, playing, playbackSpeed, ink, canSeek, player::seekTo,
                         dock.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 8.dp))
                     AnimatedVisibility(controls, dock.padding(bottom = 56.dp),
                         enter = fadeIn(), exit = fadeOut()) { transport() }
@@ -231,11 +232,11 @@ internal fun StandPlayer(
 @Composable
 private fun StandTimeline(
     song: Song, position: StateFlow<Long>, playing: Boolean, playbackSpeed: Float,
-    ink: Color, seek: (Long) -> Unit, modifier: Modifier,
+    ink: Color, enabled: Boolean, seek: (Long) -> Unit, modifier: Modifier,
 ) {
     val duration = song.duration
     if (duration <= 0L) return
-    key(song.id) {
+    key(song.id, enabled) {
         val sampled = position.collectAsStateWithLifecycle()
         var drag by remember { mutableStateOf<Float?>(null) }
         val now by rememberInterpolatedPlaybackPosition(
@@ -244,7 +245,7 @@ private fun StandTimeline(
             playbackSpeed = playbackSpeed,
             positionOverrideMs = null,
         )
-        Slider(drag ?: (now.toFloat() / duration).coerceIn(0f, 1f), { drag = it }, modifier,
+        Slider(drag ?: (now.toFloat() / duration).coerceIn(0f, 1f), { drag = it }, modifier, enabled = enabled,
             onValueChangeFinished = {
                 drag?.let { seek((duration * it).roundToLong()) }
                 drag = null

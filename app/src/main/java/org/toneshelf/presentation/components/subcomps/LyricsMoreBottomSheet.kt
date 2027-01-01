@@ -104,6 +104,7 @@ fun LyricsMoreBottomSheet(
 ) {
     val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var removeAll by remember { mutableStateOf(false) }
+    val sharedSong = songKey?.startsWith("room:") == true
     var showResetDialog by remember(songKey) { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -127,7 +128,7 @@ fun LyricsMoreBottomSheet(
 
             val itemBackgroundColor = contentColor.copy(alpha = 0.08f)
 
-            Column(
+            if (!sharedSong) Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -344,7 +345,7 @@ fun LyricsMoreBottomSheet(
                 }
             }
 
-            val isSyncVisible = showSyncedLyrics
+            val isSyncVisible = !sharedSong && showSyncedLyrics
             val isRomanizationVisible = hasRomanizedLyrics
             val isTranslationVisible = hasTranslatedLyrics
             val isImmersiveVisible = showSyncedLyrics && immersiveLyricsEnabled
@@ -585,7 +586,7 @@ fun LyricsMoreBottomSheet(
             
             Spacer(modifier = Modifier.height(8.dp))
 
-            Box(
+            if (!sharedSong) Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))

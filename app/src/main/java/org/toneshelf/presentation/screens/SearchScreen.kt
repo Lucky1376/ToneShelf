@@ -185,6 +185,8 @@ fun SearchScreen(
     val searchScreenEnteredAt = remember { android.os.SystemClock.elapsedRealtime() }
     var searchQuery by rememberSaveable { mutableStateOf(playerViewModel.searchQuery) }
     var onlineSource by rememberSaveable { mutableStateOf<OnlineDownloadSource?>(null) }
+    val linked = org.toneshelf.connect.linkActive(playerViewModel.links)
+    LaunchedEffect(linked) { if (linked) onlineSource = null }
     val statusBarTopInset = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
@@ -270,7 +272,7 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = SearchUiSlice())
     val currentFilter = searchUiState.selectedSearchFilter
     val genres by playerViewModel.genres.collectAsStateWithLifecycle()
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
@@ -566,7 +568,7 @@ fun SearchScreen(
                                     }
                                     listOf(OnlineDownloadSource.JIOSAAVN, OnlineDownloadSource.SOULSEEK).forEach { source ->
                                         FilterChip(selected = onlineSource == source, onClick = {
-                                            onlineSource = if (onlineSource == source) null else source
+                                            onlineSource = if (onlineSource == source || playerViewModel.links.blockService()) null else source
                                             keyboardController?.hide()
                                         }, label = { Text(source.label) })
                                     }
@@ -617,7 +619,7 @@ fun SearchScreen(
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
                             val source = onlineSource
-                            if (source != null) {
+                            if (source != null && !linked) {
                                 OnlineSearchResults(source, searchQuery, playerViewModel)
                             } else Crossfade(
                                 targetState = searchResults.isEmpty(),
@@ -1178,7 +1180,7 @@ fun SearchResultsList(
     onPlaylistSelectionToggle: (Playlist) -> Unit = {}
 ) {
     val localDensity = LocalDensity.current
-    val playerStableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val playerStableState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
 
     if (results.isEmpty()) {
         Box(

@@ -18,5 +18,8 @@ data class FavoritesEntity(
     @SerializedName(value = "isFavorite", alternate = ["is_favorite"])
     val isFavorite: Boolean = true,
     @SerializedName(value = "timestamp", alternate = ["addedAt", "added_at"])
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val manualRank: Int? = null,
 )
+
+data class FavoriteRank(val songId: Long, val manualRank: Int)

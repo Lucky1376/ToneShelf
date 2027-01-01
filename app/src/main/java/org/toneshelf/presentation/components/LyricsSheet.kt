@@ -273,6 +273,7 @@ fun LyricsSheet(
     colorScheme: ColorScheme,
     onBackClick: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    seekBlocked: (() -> Unit)?,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrev: () -> Unit,
@@ -502,11 +503,13 @@ fun LyricsSheet(
         tween(durationMillis = 450, easing = FastOutSlowInEasing)
     }
 
+    val sharedSong = currentSong?.id?.startsWith("room:") == true
+    val openedInRoom = remember { sharedSong }
     var showFetchLyricsDialog by remember(currentSong?.id) { mutableStateOf(false) }
     var wasResetTriggered by remember { mutableStateOf(false) }
-    var showSaveLyricsDialog by remember { mutableStateOf(false) }
-    var showSyncControls by remember { mutableStateOf(false) }
-    var previewSeekPositionMs by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
+    var showSaveLyricsDialog by remember(currentSong?.id) { mutableStateOf(false) }
+    var showSyncControls by remember(currentSong?.id) { mutableStateOf(false) }
+    var previewSeekPositionMs by remember(currentSong?.id, seekBlocked) { mutableStateOf<Long?>(null) }
 
     poster?.let { (track, words, selected) ->
         org.toneshelf.presentation.studio.TrackPoster(track, words, { poster = null }, selected) {
@@ -586,7 +589,9 @@ fun LyricsSheet(
     }
 
     LaunchedEffect(currentSong, lyrics, isLoadingLyrics) {
-        if (currentSong != null && lyrics == null && !isLoadingLyrics) {
+        if (currentSong != null && sharedSong != openedInRoom) {
+            onBackClick()
+        } else if (currentSong != null && !sharedSong && lyrics == null && !isLoadingLyrics) {
             if (!wasResetTriggered) {
                 showFetchLyricsDialog = true
             }
@@ -833,7 +838,9 @@ fun LyricsSheet(
                                         else -> Alignment.TopStart
                                     }
                                 ) {
-                                    if (isLoadingLyrics) {
+                                    if (sharedSong) {
+                                        Text(stringResource(R.string.lyrics_not_found), color = contentColor)
+                                    } else if (isLoadingLyrics) {
                                         LyricsLoadingPlaceholder(
                                             contentColor = contentColor,
                                             accentColor = lyricHighlightColor,
@@ -915,7 +922,7 @@ fun LyricsSheet(
 
                     false -> {
                         lyrics?.plain?.let { plain ->
-                            val canFindSyncedLyrics = !hasSyncedLyrics
+                            val canFindSyncedLyrics = !sharedSong && !hasSyncedLyrics
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = staticListState,
@@ -1088,6 +1095,7 @@ fun LyricsSheet(
                         accentColor = accentColor,
                         totalDuration = stablePlayerState.totalDuration,
                         onSeekTo = onSeekTo,
+                        seekBlocked = seekBlocked,
                         onSeekPreviewChange = { previewSeekPositionMs = it },
                         isPlaying = isPlaying
                     )
@@ -1288,6 +1296,7 @@ private fun LyricsPlaybackSeekBar(
     accentColor: Color,
     totalDuration: Long,
     onSeekTo: (Long) -> Unit,
+    seekBlocked: (() -> Unit)?,
     onSeekPreviewChange: (Long?) -> Unit,
     isPlaying: Boolean,
     modifier: Modifier = Modifier
@@ -1301,6 +1310,7 @@ private fun LyricsPlaybackSeekBar(
         currentPosition = playbackPosition,
         totalDuration = totalDuration,
         onSeek = onSeekTo,
+        seekBlocked = seekBlocked,
         onSeekPreview = onSeekPreviewChange,
         isPlaying = isPlaying,
         modifier = modifier
@@ -1591,6 +1601,9 @@ fun LyricLineRow(
         derivedStateOf { positionProvider() in lineStartTime..<lineEndTimeMs }
     }
     // Every line being sung keeps full focus, also when it is not the one the list follows.
+    val lineType = org.toneshelf.library.LocalReadingStyle.current.line(isCurrentLine)
+    val mainStyle = lineType.style(style.copy(fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal))
+    val lineWeight = mainStyle.fontWeight ?: FontWeight.Normal
     val focusDistance = if (isCurrentLine) 0 else distanceFromCurrent.coerceAtLeast(1)
     val decorativeMotionEnabled = useAnimatedLyrics && ValueAnimator.areAnimatorsEnabled()
     val unhighlightedColor = LocalContentColor.current.copy(alpha = 0.45f)
@@ -1736,8 +1749,9 @@ fun LyricLineRow(
                 positionProvider = positionProvider,
                 rangeStartMs = lineStartTime,
                 rangeEndMs = lineEndTimeMs,
-                style = style,
-                fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
+                style = mainStyle,
+                fontWeight = lineWeight,
+                outline = lineType.outline,
                 reserveBoldWidth = true,
                 highlightedColor = accentColor,
                 unhighlightedColor = unsungWordColor,
@@ -1749,17 +1763,13 @@ fun LyricLineRow(
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = boxAlignment) {
                 Text(
                     text = sanitizedLine,
-                    style = style,
+                    style = mainStyle,
                     color = Color.Transparent,
                     fontWeight = FontWeight.Bold,
                     textAlign = textAlign
                 )
-                Text(
-                    text = sanitizedLine,
-                    style = style,
-                    color = lineColor,
-                    fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = textAlign
+                org.toneshelf.library.LyricText(
+                    sanitizedLine, Modifier, lineColor, mainStyle.copy(textAlign = textAlign), lineType.outline
                 )
             }
         }
@@ -1903,14 +1913,9 @@ fun PlainLyricsLine(
 
     Column(modifier = modifier.then(longClickModifier), horizontalAlignment = horizontalAlignment) {
         if (primaryText.isNotBlank()) {
-            Text(
-                text = primaryText,
-                style = style,
-                color = LocalContentColor.current.copy(alpha = 0.7f),
-                textAlign = textAlign,
-                modifier = Modifier.fillMaxWidth()
-            )
-
+            val lineType = org.toneshelf.library.LocalReadingStyle.current.other
+            org.toneshelf.library.LyricText(primaryText, Modifier.fillMaxWidth(), LocalContentColor.current.copy(alpha = 0.7f),
+                lineType.style(style.copy(textAlign = textAlign)), lineType.outline)
             if (showRomanization && romanizationText.isNotBlank()) {
                 Text(
                     text = romanizationText,
@@ -2251,10 +2256,10 @@ private fun LyricsTrackInfo(
 
     val albumShape = CircleShape
 
-    val currentRotation = remember { Animatable(0f) }
-    
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) {
+    val currentRotation = remember(song.id) { Animatable(0f) }
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(isPlaying, focused) {
+        if (isPlaying && focused) {
             while (true) {
                 currentRotation.animateTo(
                     targetValue = currentRotation.value + 360f,

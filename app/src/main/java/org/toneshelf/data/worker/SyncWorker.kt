@@ -19,6 +19,9 @@ import org.toneshelf.data.database.ArtistEntity
 import org.toneshelf.data.database.MusicDao
 import org.toneshelf.data.database.SongArtistCrossRef
 import org.toneshelf.data.database.SongEntity
+import org.toneshelf.data.cue.CueLibraryScanner
+import org.toneshelf.data.database.CueCandidate
+import org.toneshelf.data.database.CueTrackSource
 import org.toneshelf.data.database.SourceType
 import org.toneshelf.data.database.serializeArtistRefs
 import org.toneshelf.data.diagnostics.AdvancedPerformanceDiagnostics
@@ -306,7 +309,7 @@ constructor(
 
                     val progressBatchSize = 50
 
-                    val songsToInsert = fetchMusicFromMediaStore(
+                    val scanned = fetchMusicFromMediaStore(
                         fetchTimestamp,
                         syncPlan.forceMetadata,
                         directoryResolver,
@@ -325,6 +328,33 @@ constructor(
                                 PROGRESS_PHASE to phaseOrdinal
                             )
                         )
+                    }
+
+                    val cueFolders = userPreferencesRepository.cueFoldersFlow.first()
+                    val cueTracks = mutableListOf<CueTrackSource>()
+                    val songsToInsert = if (cueFolders.isEmpty()) scanned else {
+                        val candidates = if (syncPlan.resetExistingLocalData) mutableMapOf()
+                            else musicDao.cueCandidates().associateBy { it.id }.toMutableMap()
+                        val changed = scanned.associate { it.entity.id to it.entity }
+                        for (song in changed.values) candidates[song.id] = CueCandidate(song.id, song.filePath, song.duration)
+                        val hidden = musicDao.hiddenTracks().first().mapTo(hashSetOf()) { it.path }
+                        val entries = CueLibraryScanner(applicationContext).scan(
+                            cueFolders, candidates.values.filterNot { it.path in hidden }
+                        )
+                        val ids = entries.flatMap { listOf(it.source.trackId, it.source.imageId) }.distinct()
+                        val stored = ids.chunked(400).flatMap { musicDao.getSongsByIdsForSync(it) }.associateBy { it.id }
+                        scanned + entries.mapNotNull { part ->
+                            val source = part.source
+                            val image = changed[source.imageId] ?: stored[source.imageId] ?: return@mapNotNull null
+                            val old = stored[source.trackId]
+                            val song = part.song(image, old?.isFavorite == true)
+                            cueTracks.add(source)
+                            if (!syncPlan.forceProcessAll && old != null && song.copy(
+                                    albumId = old.albumId, artistId = old.artistId, artistsJson = old.artistsJson,
+                                    albumArtistId = old.albumArtistId, lyrics = old.lyrics
+                                ) == old) return@mapNotNull null
+                            ScannedSong(song.copy(lyrics = old?.lyrics), listOf(song.artistName), false, old?.albumId)
+                        }
                     }
 
                     Timber.tag(TAG)
@@ -378,7 +408,7 @@ constructor(
                             )
                         )
                     }
-                    if (!persistLocalScan(indexedSongs, syncPlan.resetExistingLocalData, albumGrouping)) {
+                    if (!persistLocalScan(indexedSongs, syncPlan.resetExistingLocalData, albumGrouping, cueTracks, cueFolders)) {
                         return@withContext Result.retry()
                     }
 
@@ -551,8 +581,11 @@ constructor(
     private suspend fun persistLocalScan(
         indexedSongs: MultiArtistProcessResult?,
         rebuild: Boolean,
-        albumGrouping: LocalAlbumGroupingSettings
+        albumGrouping: LocalAlbumGroupingSettings,
+        cueTracks: List<CueTrackSource>,
+        cueFolders: Set<String>
     ): Boolean = localScanCommitMutex.withLock {
+        if (cueFolders != userPreferencesRepository.cueFoldersFlow.first()) return@withLock false
         if (userPreferencesRepository.getLocalAlbumGroupingSettings().indexVersion != albumGrouping.indexVersion) {
             return@withLock false
         }
@@ -567,6 +600,7 @@ constructor(
             val (songs, albums, artists, crossRefs) = indexedSongs
             musicDao.incrementalSyncMusicData(songs, albums, artists, crossRefs, deletedSongIds = emptyList())
         }
+        musicDao.setActiveCueTracks(cueTracks)
         if (albumGrouping.requiresReindex) {
             userPreferencesRepository.markLocalAlbumGroupingApplied(albumGrouping.indexVersion)
         }
@@ -907,8 +941,7 @@ constructor(
             (existing.titleUserEdited || existing.title == raw.title) &&
             (existing.artistUserEdited || existing.artistName == raw.artist) &&
             (existing.albumUserEdited || existing.albumName == raw.album) &&
-            (existing.albumUserEdited || existing.albumId == raw.albumId) &&
-            (existing.artistUserEdited || existing.artistId == raw.artistId) &&
+            // The database assigns its own album and artist IDs after resolving the tags.
             existing.duration == raw.duration &&
             existing.trackNumber == raw.trackNumber &&
             existing.discNumber == raw.discNumber &&

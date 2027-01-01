@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import org.toneshelf.library.lyricStroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -214,6 +215,7 @@ internal fun SyncedWordFlow(
     highlightStyle: LyricsWordHighlightStyle,
     emphasisEnabled: Boolean,
     lyricsAlignment: String,
+    outline: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val clusterStartTimes = remember(clusters) { clusters.map { it.startTimeMs } }
@@ -254,6 +256,7 @@ internal fun SyncedWordFlow(
                     style = style,
                     fontWeight = fontWeight,
                     reserveBoldWidth = reserveBoldWidth,
+                    outline = outline,
                     highlightedColor = highlightedColor,
                     unhighlightedColor = unhighlightedColor,
                     highlightStyle = highlightStyle,
@@ -283,6 +286,7 @@ private fun LyricWordCluster(
     unhighlightedColor: Color,
     highlightStyle: LyricsWordHighlightStyle,
     emphasisEnabled: Boolean,
+    outline: Int,
     textAlign: TextAlign
 ) {
     val isActive = phase == LyricWordPhase.Active
@@ -341,7 +345,7 @@ private fun LyricWordCluster(
             fontWeight = fontWeight,
             textAlign = textAlign,
             onTextLayout = { layoutHolder.layout = it },
-            modifier = sweepModifier
+            modifier = Modifier.lyricStroke(outline, highlightedColor) { layoutHolder.layout }.then(sweepModifier)
         )
     }
 }

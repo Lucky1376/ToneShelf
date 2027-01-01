@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_continuation">Keep listening</string>
+    <string name="shelf_autoplay">Similar tracks at the end</string>
+    <string name="shelf_autoplay_note">Choose from your library by artist, genre and album.</string>
+    <string name="shelf_clear_auto">Remove suggestions</string>
+    <string name="shelf_suggested">Suggested</string>
+    <string name="shelf_resume">Resume long recordings</string>
+    <string name="shelf_resume_note">Remember the position in recordings of 15 minutes or more.</string>
+    <string name="shelf_ask">Ask first</string>
+    <string name="shelf_auto">Automatically</string>
+    <string name="shelf_begin">From start</string>
+    <string name="shelf_continue_play">Continue</string>
+    <string name="shelf_question">Resume playback?</string>
+    <string name="shelf_fade_in">Fade in on play</string>
+    <string name="shelf_fade_out">Fade out on pause</string>
+    <string name="shelf_ms">%1$d ms</string>
+    <string name="shelf_last">Play last</string>
+    <string name="shelf_remaining">Show remaining time</string>
+    <string name="shelf_duration">Show duration</string>
+    <string name="shelf_hold">Hold to compare</string>
+    <string name="shelf_dry">Without effects</string>
+    <string name="shelf_undo">Undo</string>
+    <string name="shelf_curve_help">Drag a point or double-tap to reset the band.</string>
+    <string name="shelf_preset">Playlist equalizer</string>
+    <string name="shelf_device_sound">Device sound</string>
+    <string name="shelf_preset_active">Playlist preset · %1$s</string>
+    <string name="shelf_pin">Pin to Home</string>
+    <string name="shelf_unpin">Unpin from Home</string>
+    <string name="shelf_pins">Pinned</string>
+    <string name="shelf_home">Home sections</string>
+    <string name="shelf_home_note">Arrange and hide sections</string>
+    <string name="shelf_mix">Your mix</string>
+    <string name="shelf_daily">Daily mix</string>
+    <string name="shelf_recent">Recently played</string>
+    <string name="shelf_added">Recently added</string>
+    <string name="shelf_stats">Listening stats</string>
+    <string name="shelf_recap">Year in review</string>
+    <string name="shelf_playlist">Playlist</string>
+    <string name="shelf_home_empty">Choose sections for Home</string>
+    <string name="shelf_layout">Layout and actions</string>
+    <string name="shelf_manual">Custom order</string>
+    <string name="shelf_hide">Hide from library</string>
+    <string name="shelf_hide_note">The file stays on your device. You can restore the track in Library settings.</string>
+    <string name="shelf_hidden">Hidden tracks</string>
+    <string name="shelf_restore">Restore</string>
+    <string name="shelf_hide_ok">Hide</string>
+    <string name="shelf_cancel">Cancel</string>
+    <string name="shelf_send">Send to device</string>
+    <string name="shelf_menu">Track menu</string>
+    <string name="shelf_customize">Customize menu</string>
+    <string name="shelf_menu_note">Choose and arrange commands</string>
+    <string name="shelf_tone">Set as ringtone</string>
+    <string name="shelf_file">Delete file or manage download</string>
+    <string name="shelf_room_queue">Add to room queue</string>
+    <string name="shelf_linked_speed">Speed is fixed at 1× during shared playback.</string>
+    <string name="shelf_speed_track">Only this track</string>
+    <string name="shelf_speed_global">All tracks</string>
+    <string name="shelf_buttons">Player buttons</string>
+    <string name="shelf_buttons_note">Up to five buttons fit. Other commands appear under More.</string>
+    <string name="shelf_timer">Sleep timer</string>
+    <string name="shelf_equalizer">Equalizer</string>
+    <string name="shelf_queue">Queue</string>
+    <string name="shelf_lyrics">Lyrics</string>
+    <string name="shelf_info">Track details</string>
+    <string name="shelf_more">More</string>
+    <string name="shelf_chapter_numbered">Chapter %1$d</string>
+    <string name="shelf_chapters_title">Chapters</string>
+    <string name="shelf_chapters_show">Show chapters</string>
+    <string name="shelf_skip_chapters">Previous and Next use chapters</string>
+    <string name="shelf_skip_chapters_detail">Chapters are markers within one recording, such as a podcast. This changes the buttons only for files with chapters.</string>
+    <string name="shelf_cue">CUE albums</string>
+    <string name="shelf_cue_add">Choose a folder for CUE sheets</string>
+    <string name="shelf_cue_info">A .cue file lists song boundaries in one long audio file. Choose the folder with both files to see individual tracks.</string>
+    <string name="shelf_cue_denied">Choose a folder on this device or SD card and allow read access.</string>
+    <string name="shelf_cue_remove">Disconnect</string>
+    <string-array name="shelf_accent_names">
+        <item>Amber</item>
+        <item>Lavender</item>
+        <item>Peach</item>
+        <item>Rose</item>
+        <item>Mint</item>
+        <item>Blue</item>
+        <item>Turquoise</item>
+        <item>Olive</item>
+    </string-array>
+    <string name="shelf_nav_collapse">Compact while scrolling</string>
+    <string name="shelf_nav_collapse_note">Hide navigation labels as you scroll down. Scroll up to show them.</string>
+    <string name="shelf_menu_blur">Blur behind menus</string>
+    <string name="shelf_menu_blur_info">Soften the background behind sheets and dialogs.</string>
+    <string name="shelf_hidden_open">Open hidden tracks (%1$d)</string>
+    <string name="shelf_hidden_search">Search hidden tracks</string>
+    <string name="shelf_hidden_empty">No matching tracks</string>
+    <string name="shelf_hidden_help">Find and restore tracks hidden from your library.</string>
+    <string name="shelf_next_now">Play immediately next</string>
+    <string name="shelf_manual_tail">After other queued requests</string>
+    <string name="shelf_queue_help">“Play immediately next” goes ahead of every request. “After other queued requests” keeps the order of your requests before the album or playlist continues.</string>
+    <string name="shelf_more_controls">Show all player controls</string>
+    <string name="shelf_fewer_controls">Keep two player controls</string>
+    <string name="shelf_move_left">Move left</string>
+    <string name="shelf_move_right">Move right</string>
+    <string name="shelf_order_done">Done</string>
+    <string name="shelf_order_up">Move up</string>
+    <string name="shelf_order_down">Move down</string>
+</resources>

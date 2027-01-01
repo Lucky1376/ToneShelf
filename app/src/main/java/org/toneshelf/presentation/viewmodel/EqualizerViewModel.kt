@@ -170,13 +170,52 @@ class EqualizerViewModel @Inject constructor(
             val nextMode = when (currentMode) {
                 UserPreferencesRepository.EqualizerViewMode.SLIDERS -> UserPreferencesRepository.EqualizerViewMode.GRAPH
                 UserPreferencesRepository.EqualizerViewMode.GRAPH -> UserPreferencesRepository.EqualizerViewMode.HYBRID
-                UserPreferencesRepository.EqualizerViewMode.HYBRID -> UserPreferencesRepository.EqualizerViewMode.SLIDERS
+                UserPreferencesRepository.EqualizerViewMode.HYBRID -> UserPreferencesRepository.EqualizerViewMode.CURVE
+                UserPreferencesRepository.EqualizerViewMode.CURVE -> UserPreferencesRepository.EqualizerViewMode.SLIDERS
             }
             equalizerPreferencesRepository.setEqualizerViewMode(nextMode)
         }
     }
     
+    val playlistPreset = equalizerManager.playlistPreset.asStateFlow()
+    private val pendingUndo = MutableStateFlow<EqualizerUiState?>(null)
+    val undo = pendingUndo.asStateFlow()
+    private var lastControl: String? = null
+    private var lastChange = 0L
+
+    private fun keepEdit(control: String? = null) {
+        val now = System.nanoTime() / 1_000_000L
+        if (control == null || control != lastControl || now - lastChange >= 350) pendingUndo.value = uiState.value
+        lastControl = control
+        lastChange = now
+    }
+
+    fun compare(dry: Boolean) { equalizerManager.compareDry.value = dry }
+
+    fun undoSound() {
+        val saved = pendingUndo.value ?: return
+        pendingUndo.value = null
+        lastControl = null
+        persistBandLevelsJob?.cancel()
+        persistBassBoostJob?.cancel()
+        persistVirtualizerJob?.cancel()
+        persistLoudnessJob?.cancel()
+        _uiState.update { it.copy(
+            isEnabled = saved.isEnabled, currentPreset = saved.currentPreset, bandLevels = saved.bandLevels,
+            editingPresetName = saved.editingPresetName, bassBoostEnabled = saved.bassBoostEnabled,
+            bassBoostStrength = saved.bassBoostStrength, virtualizerEnabled = saved.virtualizerEnabled,
+            virtualizerStrength = saved.virtualizerStrength, loudnessEnhancerEnabled = saved.loudnessEnhancerEnabled,
+            loudnessEnhancerStrength = saved.loudnessEnhancerStrength
+        ) }
+        equalizerManager.restoreEdit(org.toneshelf.data.equalizer.AudioEffectsSettings(
+            saved.isEnabled, saved.bandLevels, saved.bassBoostEnabled, saved.bassBoostStrength.toInt(),
+            saved.virtualizerEnabled, saved.virtualizerStrength.toInt(), saved.loudnessEnhancerEnabled, saved.loudnessEnhancerStrength.toInt()
+        ))
+        persistLatestStateAsync()
+    }
+
     fun setEnabled(enabled: Boolean) {
+        keepEdit()
         equalizerManager.setEnabled(enabled)
         _uiState.update { current ->
             current.copy(isEnabled = enabled)
@@ -192,6 +231,7 @@ class EqualizerViewModel @Inject constructor(
     
     fun selectPreset(preset: EqualizerPreset) {
         persistBandLevelsJob?.cancel()
+        keepEdit()
         equalizerManager.applyPreset(preset)
         _uiState.update { current ->
             current.copy(
@@ -212,6 +252,8 @@ class EqualizerViewModel @Inject constructor(
         if (bandIndex !in _uiState.value.bandLevels.indices) return
         val clampedLevel = level.coerceIn(-15, 15)
 
+        if (uiState.value.bandLevels[bandIndex] == clampedLevel) return
+        keepEdit("band" + bandIndex)
         equalizerManager.setBandLevel(bandIndex, clampedLevel)
         val updatedBands = equalizerManager.settings.value.bandLevelsDb
         _uiState.update { current ->
@@ -269,6 +311,7 @@ class EqualizerViewModel @Inject constructor(
     }
 
     fun setBassBoostEnabled(enabled: Boolean) {
+        keepEdit()
         equalizerManager.setBassBoostEnabled(enabled)
         _uiState.update { current ->
             current.copy(bassBoostEnabled = enabled)
@@ -280,6 +323,7 @@ class EqualizerViewModel @Inject constructor(
     
     fun setBassBoostStrength(strength: Int) {
         val clampedStrength = strength.coerceIn(0, 1000)
+        keepEdit("BassBoost")
         equalizerManager.setBassBoostStrength(clampedStrength)
         _uiState.update { current ->
             current.copy(bassBoostStrength = clampedStrength.toFloat())
@@ -293,6 +337,7 @@ class EqualizerViewModel @Inject constructor(
     }
 
     fun setVirtualizerEnabled(enabled: Boolean) {
+        keepEdit()
         equalizerManager.setVirtualizerEnabled(enabled)
         _uiState.update { current ->
             current.copy(virtualizerEnabled = enabled)
@@ -304,6 +349,7 @@ class EqualizerViewModel @Inject constructor(
     
     fun setVirtualizerStrength(strength: Int) {
         val clampedStrength = strength.coerceIn(0, 1000)
+        keepEdit("Virtualizer")
         equalizerManager.setVirtualizerStrength(clampedStrength)
         _uiState.update { current ->
             current.copy(virtualizerStrength = clampedStrength.toFloat())
@@ -317,6 +363,7 @@ class EqualizerViewModel @Inject constructor(
     }
 
     fun setLoudnessEnhancerEnabled(enabled: Boolean) {
+        keepEdit()
         equalizerManager.setLoudnessEnhancerEnabled(enabled)
         _uiState.update { current ->
             current.copy(loudnessEnhancerEnabled = enabled)
@@ -328,6 +375,7 @@ class EqualizerViewModel @Inject constructor(
 
     fun setLoudnessEnhancerStrength(strength: Int) {
         val clampedStrength = strength.coerceIn(0, EqualizerDsp.MAX_LOUDNESS_MB)
+        keepEdit("LoudnessEnhancer")
         equalizerManager.setLoudnessEnhancerStrength(clampedStrength)
         _uiState.update { current ->
             current.copy(loudnessEnhancerStrength = clampedStrength.toFloat())
@@ -409,6 +457,7 @@ class EqualizerViewModel @Inject constructor(
         persistVirtualizerJob?.cancel()
         persistLoudnessJob?.cancel()
         persistLatestStateAsync()
+        compare(false)
         super.onCleared()
         Timber.tag(TAG).d("ViewModel cleared")
     }

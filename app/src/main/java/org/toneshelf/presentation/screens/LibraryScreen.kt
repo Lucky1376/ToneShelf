@@ -2,6 +2,7 @@
 
 package org.toneshelf.presentation.screens
 
+import androidx.compose.material.icons.rounded.DragIndicator
 import org.toneshelf.ui.theme.withInterfaceFont
 
 import org.toneshelf.presentation.navigation.navigateSafely
@@ -66,7 +67,6 @@ import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material.icons.rounded.ViewModule
 import org.toneshelf.presentation.components.ToggleSegmentButton
@@ -1048,15 +1048,33 @@ fun LibraryScreen(
                         }
 
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+                        var reorder by remember(currentTabId) { mutableStateOf(false) }
+                        var favoriteOrder by remember(currentTabId) { mutableStateOf<List<Song>?>(null) }
+                        LaunchedEffect(reorder, currentTabId) {
+                            if (reorder && currentTabId == LibraryTabId.LIKED) {
+                                favoriteOrder = playerViewModel.favoritesForOrdering()
+                            }
+                        }
+                        if (reorder && currentTabId == LibraryTabId.PLAYLISTS) {
+                            val items = playlistUiState.playlists.associate { it.id to it.name }
+                            org.toneshelf.library.OrderEditor(
+                                stringResource(R.string.shelf_manual), items, org.toneshelf.library.LayoutOrder(),
+                                androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ru",
+                                dismiss = { reorder = false }, hide = false
+                            ) { result ->
+                                playerViewModel.updateShelf { it.copy(playlists = result.order) }
+                                playlistViewModel.sortPlaylists(SortOption.PlaylistManual)
+                            }
+                        }
                         val visiblePlaylists = playlistUiState.playlists
                         val isLibraryLoading by libraryViewModel.isLoadingLibrary.collectAsStateWithLifecycle()
                         val hasCurrentSong by remember(playerViewModel) {
-                            playerViewModel.stablePlayerState
+                            playerViewModel.displayPlayerState
                                 .map { state -> state.currentSong != null && state.currentSong != Song.emptySong() }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
                         val isShuffleEnabled by remember(playerViewModel) {
-                            playerViewModel.stablePlayerState
+                            playerViewModel.displayPlayerState
                                 .map { it.isShuffleEnabled }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
@@ -1263,6 +1281,31 @@ fun LibraryScreen(
                             }
                         }
 
+                        if (visibleCurrentTabId == LibraryTabId.LIKED && !hasSelectionInCurrentTab) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (reorder) {
+                                    TextButton(onClick = { reorder = false; favoriteOrder = null }) {
+                                        Text(stringResource(android.R.string.cancel))
+                                    }
+                                    FilledTonalButton(onClick = {
+                                        favoriteOrder?.let { playerViewModel.orderFavorites(it.map(Song::id)) }
+                                        reorder = false
+                                        favoriteOrder = null
+                                    }, enabled = favoriteOrder?.isNotEmpty() == true) {
+                                        Text(stringResource(R.string.shelf_order_done))
+                                    }
+                                } else {
+                                    FilledTonalButton(onClick = { reorder = true }) {
+                                        Icon(Icons.Rounded.DragIndicator, null, Modifier.size(19.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.shelf_manual))
+                                    }
+                                }
+                            }
+                        }
                         if (visibleCurrentTabId == LibraryTabId.PLAYLISTS && !hasSelectionInCurrentTab) {
                             org.toneshelf.presentation.studio.LibraryTools(playerViewModel, playlistViewModel)
                         }
@@ -1301,7 +1344,8 @@ fun LibraryScreen(
                                 selectedOption = selectedOptionForSheet,
                                 onDismiss = { playerViewModel.hideSortingSheet() },
                                 onOptionSelected = { option ->
-                                    onSortOptionChanged(option)
+                                    if (option == SortOption.PlaylistManual) reorder = true
+                                    else onSortOptionChanged(option)
                                     playerViewModel.hideSortingSheet()
                                 },
                                 onDirectionToggle = { option ->
@@ -1658,6 +1702,10 @@ fun LibraryScreen(
                                         val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
+                                            reorderSongs = favoriteOrder.takeIf { reorder },
+                                            moveFavorite = { from, to ->
+                                                favoriteOrder = favoriteOrder?.toMutableList()?.apply { add(to, removeAt(from)) }
+                                            },
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
@@ -1881,14 +1929,18 @@ fun LibraryScreen(
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {
-                    playerViewModel.addSongToQueue(currentSong)
+                    if (!playerViewModel.refusePlayback(currentSong)) {
+                        playerViewModel.addSongToQueue(currentSong)
+                        playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
+                    }
                     showSongInfoBottomSheet = false
-                    playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
                 },
                 onAddNextToQueue = {
-                    playerViewModel.addSongNextToQueue(currentSong)
+                    if (!playerViewModel.refusePlayback(currentSong)) {
+                        playerViewModel.addSongNextToQueue(currentSong)
+                        playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
+                    }
                     showSongInfoBottomSheet = false
-                    playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
                 },
                 onAddToPlayList = {
                     playlistSheetSongs = persistentListOf(currentSong)
@@ -2945,10 +2997,10 @@ fun LibraryFoldersTab(
     // Rows observe their own playback state; the tab itself only follows which song is current.
     // The seed is read once inside remember so the StateFlow is not read during composition.
     val initialCurrentSong = remember(playerViewModel) {
-        playerViewModel.stablePlayerState.value.currentSong
+        playerViewModel.displayPlayerState.value.currentSong
     }
     val currentSong by remember(playerViewModel) {
-        playerViewModel.stablePlayerState
+        playerViewModel.displayPlayerState
             .map { it.currentSong }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = initialCurrentSong)

@@ -149,7 +149,7 @@ fun ArtistDetailScreen(
     // Kept as State and read only by the album list and the expand-all button, so a header tap
     // does not recompose the whole screen.
     val albumExpansionOverrides = viewModel.albumExpansionOverrides.collectAsStateWithLifecycle()
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val selection = remember(artistId) { DetailSongSelection<String>() }
     val isSelectionMode = selection.isActive
     val haptic = LocalHapticFeedback.current

@@ -38,10 +38,11 @@ internal fun LibraryPlaybackAwareSongItem(
     onLongPress: () -> Unit = {},
     onSwipeToQueue: (() -> Unit)? = null,
     onMoreOptionsClick: (Song) -> Unit,
+    showMoreOptionsButton: Boolean = true,
     onClick: () -> Unit
 ) {
     val playbackUiState by remember(song.id, playerViewModel) {
-        playerViewModel.stablePlayerState
+        playerViewModel.displayPlayerState
             .map { state ->
                 val isCurrentSong = state.currentSong?.id == song.id
                 LibrarySongPlaybackUiState(
@@ -67,6 +68,7 @@ internal fun LibraryPlaybackAwareSongItem(
         onLongPress = onLongPress,
         onSwipeToQueue = onSwipeToQueue,
         onMoreOptionsClick = onMoreOptionsClick,
+        showMoreOptionsButton = showMoreOptionsButton,
         onClick = onClick
     )
 }

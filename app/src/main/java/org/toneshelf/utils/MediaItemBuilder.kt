@@ -92,6 +92,19 @@ object MediaItemBuilder {
      * playlist's default and per-pair transition rules, so every place that rebuilds a queued
      * item (session resolution, queue reshuffle, snapshot restore) has to carry it over.
      */
+    const val EXTRA_QUEUE_SOURCE = "org.toneshelf.queueSource"
+    const val MANUAL = "manual"
+    const val AUTOMATIC = "automatic"
+    const val LAST = "last"
+
+    fun queueSource(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_QUEUE_SOURCE)
+
+    fun withQueueSource(item: MediaItem, source: String?): MediaItem {
+        if (source == null || queueSource(item) == source) return item
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply { putString(EXTRA_QUEUE_SOURCE, source) }
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
+
     const val EXTRA_PLAYLIST_ID = "playlistId"
 
     fun playlistIdOf(item: MediaItem): String? =
@@ -124,18 +137,14 @@ object MediaItemBuilder {
     const val EXTERNAL_EXTRA_NAVIDROME_ID = EXTERNAL_EXTRA_PREFIX + "NAVIDROME_ID"
 
     fun build(song: Song): MediaItem {
-        return MediaItem.Builder()
-            .setMediaId(song.id)
-            .setUri(playbackUri(song))
+        return playbackItem(song.id, song.contentUriString, song.path, song.mimeType)
             .setMimeType(playbackMimeType(song))
             .setMediaMetadata(buildMediaMetadataForSong(song))
             .build()
     }
 
     fun buildForExternalController(context: Context, song: Song): MediaItem {
-        return MediaItem.Builder()
-            .setMediaId(song.id)
-            .setUri(playbackUri(song))
+        return playbackItem(song.id, song.contentUriString, song.path, song.mimeType)
             .setMimeType(playbackMimeType(song))
             .setMediaMetadata(
                 buildMediaMetadataForSong(
@@ -144,6 +153,24 @@ object MediaItemBuilder {
                 )
             )
             .build()
+    }
+
+    fun playbackItem(id: String, uri: String, path: String? = null, mime: String? = null): MediaItem.Builder {
+        val builder = MediaItem.Builder().setMediaId(id)
+        if (!uri.startsWith("toneshelf-cue:")) return builder.setUri(playbackUri(uri, path, mime))
+        val source = Uri.parse(uri)
+        val fields = source.pathSegments
+        // Never fall back to playing an entire album for an invalid or incomplete clip.
+        val invalid = builder.setUri(Uri.EMPTY)
+        if (source.authority != "track" || fields.size != 3 ||
+            id.toLongOrNull()?.let { org.toneshelf.data.cue.isCueSongId(it) } != true) return invalid
+        val image = fields[0].toLongOrNull()?.takeIf { it > 0 } ?: return invalid
+        val start = fields[1].toLongOrNull()?.takeIf { it >= 0 } ?: return invalid
+        val end = fields[2].toLongOrNull()?.takeIf { it > start && it <= Long.MAX_VALUE / 1000 } ?: return invalid
+        return builder.setUri(android.content.ContentUris.withAppendedId(
+            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, image
+        )).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(start).setEndPositionMs(end).build())
     }
 
     fun playbackUri(song: Song): Uri = playbackUri(

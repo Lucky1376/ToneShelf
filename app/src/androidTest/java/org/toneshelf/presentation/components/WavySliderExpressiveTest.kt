@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,6 +43,26 @@ class WavySliderExpressiveTest {
     private fun reportedProgress(): Float {
         val node = composeRule.onNodeWithContentDescription(LABEL).fetchSemanticsNode()
         return node.config[SemanticsProperties.ProgressBarRangeInfo].current
+    }
+
+    @Test
+    fun guestCanReadButCannotPreviewOrCommitASeek() {
+        var position by mutableFloatStateOf(.23f)
+        var notices = 0
+        composeRule.setContent {
+            WavySliderExpressive(value = { position }, enabled = false, isPlaying = false,
+                onValueChange = { error("Guest preview") }, onValueCommit = { error("Guest seek") },
+                onReadOnlyTap = { notices++ }, semanticsLabel = LABEL)
+        }
+        val bar = composeRule.onNodeWithContentDescription(LABEL)
+        bar.performTouchInput { click(percentOffset(.85f, .5f)) }
+        composeRule.waitForIdle()
+        assertThat(notices).isEqualTo(1)
+        assertThat(reportedProgress()).isWithin(TOLERANCE).of(.23f)
+        bar.performTouchInput { swipeRight() }
+        composeRule.runOnUiThread { position = .29f }
+        composeRule.waitForIdle()
+        assertThat(reportedProgress()).isWithin(TOLERANCE).of(.29f)
     }
 
     @Test

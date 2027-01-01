@@ -100,6 +100,7 @@ object LocalArtworkUri {
         contentUriString: String
     ): String? {
         val normalizedStoredUri = storedUri?.takeIf { it.isNotBlank() } ?: return null
+        if (contentUriString.startsWith("toneshelf-cue:") && isLocalArtworkUri(normalizedStoredUri)) return normalizedStoredUri
         if (!isLikelyLocalMedia(contentUriString)) {
             return normalizedStoredUri
         }

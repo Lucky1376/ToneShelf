@@ -52,6 +52,7 @@ The Jellyfin FFmpeg decoder bundled in the APK is GPL-3.0, consistent with the P
 | AndroidX and Jetpack Compose | Activity, AppCompat, Benchmark, Compose, Glance, Hilt extensions, Lifecycle, Media3, Navigation, Paging, Room, Security, WorkManager | Apache-2.0, AOSP/AndroidX source |
 | Google libraries | Material Components, Gson, Guava transitive pieces, KSP/Gradle plugin ecosystem pieces where applicable | Apache-2.0 or compatible Google-published licenses |
 | JetBrains/Kotlin libraries | Kotlin stdlib, coroutines, serialization, immutable collections | Apache-2.0 |
+| QR invitations / QR-приглашения | CameraX 1.5.2, ZXing Core 3.5.4 | Apache-2.0 |
 | Square libraries | OkHttp, Retrofit | Apache-2.0 |
 | Ktor/Netty | Ktor server CIO/core, Netty transitive libraries | Apache-2.0 |
 | Audio and metadata / Звук и теги | JAudioTagger, Vorbis Java | LGPL/MPL/BSD-family upstream licenses. Verify current POMs when versions change |

@@ -673,6 +673,7 @@ private fun createTestPreferencesRepository(): UserPreferencesRepository {
     every { repository.groupByAlbumArtistFlow } returns flowOf(false)
     coEvery { repository.getLocalAlbumGroupingSettings() } returns LocalAlbumGroupingSettings()
     every { repository.artistSettingsRescanRequiredFlow } returns flowOf(false)
+    every { repository.cueFoldersFlow } returns flowOf(emptySet())
     every { repository.allowedDirectoriesFlow } returns flowOf(emptySet())
     every { repository.blockedDirectoriesFlow } returns flowOf(emptySet())
     every { repository.minTracksPerAlbumFlow } returns flowOf(1)

@@ -199,7 +199,7 @@ fun AudioBookmarksScreen(
     // A bookmark loses its song when the file is re-indexed under a new id, or when a backup is
     // restored before the library was scanned; move those onto the song's current id.
     LaunchedEffect(Unit) { bookmarksViewModel.relinkOrphanedBookmarks() }
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val isMiniplayerVisible = stablePlayerState.currentSong != null
 
     ScreenWrapper(

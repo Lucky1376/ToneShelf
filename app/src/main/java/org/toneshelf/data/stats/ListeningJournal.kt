@@ -11,13 +11,15 @@ import java.util.Locale
 
 internal data class JournalPlay(
     val id: String, val start: Long, val end: Long, val date: LocalDate,
-    val sessionStart: Long = start, val sessionEnd: Long = end
+    val sessionStart: Long = start, val sessionEnd: Long = end,
+    val source: String = "", val device: String = "", val counted: Boolean = true
 ) {
     val duration get() = end - start
 }
 
 internal data class PlaysGroup(val label: String, val plays: List<JournalPlay>) {
     val duration = plays.sumOf { it.duration }
+    val count = plays.count { it.counted }
 }
 
 internal data class JournalPeriod(
@@ -62,10 +64,12 @@ internal fun bestRun(days: Collection<LocalDate>): List<LocalDate> {
 
 /** A snapshot for one visit. Reading history never starts a network scan. */
 internal class ListeningJournal(
-    events: List<PlaybackEvent>,
+    private val events: List<PlaybackEvent>,
     val songs: Map<String, Song>,
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
+    val devices = events.associate { it.source.orEmpty() to it.device.orEmpty() }
+    fun fromDevice(id: String) = ListeningJournal(events.filter { it.source.orEmpty() == id }, songs, zone)
     private val skipLog = mutableListOf<JournalPlay>()
     private val heard = mutableMapOf<String, LocalDate>()
     private val artistNames = mutableMapOf<String, List<String>>()
@@ -80,8 +84,8 @@ internal class ListeningJournal(
             if (!personalSongId(event.songId) || songs[event.songId]?.isPersonalTrack() == false) continue
             val end = event.endTimestamp ?: event.timestamp
             if (event.skipped == true) {
-                skipLog += JournalPlay(event.songId, end, end, date(end))
-                continue
+                skipLog += JournalPlay(event.songId, end, end, date(end), source = event.source.orEmpty(), device = event.device.orEmpty())
+                if (event.durationMs == 0L) continue
             }
             var start = event.startTimestamp ?: (end - event.durationMs).coerceAtLeast(0L)
             if (start >= end || start < 0L || end - start > 7 * 86_400_000L) continue
@@ -93,7 +97,8 @@ internal class ListeningJournal(
                 val day = date(start)
                 val stop = minOf(end, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
                 if (stop <= start) break
-                add(JournalPlay(event.songId, start, stop, day, sessionStart, end))
+                add(JournalPlay(event.songId, start, stop, day, sessionStart, end, event.source.orEmpty(), event.device.orEmpty(),
+                    start == sessionStart && (event.counted ?: (event.skipped != true))))
                 start = stop
             }
         }
@@ -136,7 +141,7 @@ internal class ListeningJournal(
         val artists = group { artists(it.id) }
         return JournalPeriod(
             plays, listenedTime(plays), listenedTime(entries.filter { it.date >= previous && it.date < first }),
-            days, bestRun(days.keys), bySong(known), artists,
+            days, bestRun(days.keys), bySong(known.filter { it.counted }), artists,
             group { song ->
                 if (song.album.isBlank() || song.album == "<unknown>") emptyList()
                 else listOf(song.album + " · " + (song.albumArtist?.ifBlank { null } ?: song.artist))

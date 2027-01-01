@@ -1,5 +1,7 @@
 package org.toneshelf.ui.theme
 
+import org.toneshelf.library.titles
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -166,6 +168,7 @@ fun PixelPlayerTheme(
     colorSchemePairOverride: ColorSchemePair? = null,
     themePreset: String = ThemePreset.DEFAULT,
     interfaceAppearance: InterfaceAppearance = InterfaceAppearance(),
+    reading: org.toneshelf.library.ReadingStyle = org.toneshelf.library.ReadingStyle(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -211,13 +214,16 @@ fun PixelPlayerTheme(
     CompositionLocalProvider(
         LocalDensity provides interfaceDensity,
         LocalUseSystemFont provides interfaceAppearance.useSystemFont,
+        org.toneshelf.library.LocalReadingStyle provides reading,
         LocalPixelPlayerDarkTheme provides (darkTheme || isAmoled),
         LocalPixelPlayerAmoledTheme provides isAmoled
     ) {
         MaterialTheme(
             colorScheme = finalColorScheme,
             motionScheme = MotionScheme.expressive(),
-            typography = if (interfaceAppearance.useSystemFont) SystemTypography else Typography,
+            typography = remember(interfaceAppearance.useSystemFont, reading.title) {
+                (if (interfaceAppearance.useSystemFont) SystemTypography else Typography).titles(reading.title)
+            },
             shapes = Shapes,
             content = content
         )

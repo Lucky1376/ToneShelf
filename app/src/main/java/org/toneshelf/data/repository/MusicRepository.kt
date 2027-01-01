@@ -341,6 +341,11 @@ interface MusicRepository {
         storageFilter: org.toneshelf.data.model.StorageFilter
     ): List<Long>
 
+    fun hiddenTracks(): Flow<List<org.toneshelf.data.database.HiddenTrack>>
+    suspend fun hideSong(song: Song)
+    suspend fun restoreSong(path: String)
+    suspend fun orderFavorites(ids: List<String>)
+
     suspend fun getFavoriteSongIdsSorted(
         sortOption: org.toneshelf.data.model.SortOption,
         storageFilter: org.toneshelf.data.model.StorageFilter

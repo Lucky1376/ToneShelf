@@ -300,7 +300,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
 ) {
     if (!shouldRenderHost) return
 
-    val currentPlaybackQueue by playerViewModel.queueFlow.collectAsStateWithLifecycle()
+    val currentPlaybackQueue by playerViewModel.displayQueue.collectAsStateWithLifecycle()
     val latestPlaybackQueue = rememberUpdatedState(currentPlaybackQueue)
     val latestQueueSourceName = rememberUpdatedState(currentQueueSourceName)
     val inactiveTimerValueDisplayState = rememberUpdatedState<String?>(null)

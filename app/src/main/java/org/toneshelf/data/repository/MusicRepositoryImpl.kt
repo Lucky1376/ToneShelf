@@ -68,6 +68,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
+import org.toneshelf.library.MusicTerms
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -574,28 +576,22 @@ class MusicRepositoryImpl @Inject constructor(
         }.flowOn(Dispatchers.IO)
     }
 
+    // Reuse the small label projection across keystrokes, never the full song/lyrics rows.
+    private val searchLabels by lazy {
+        combine(userPreferencesRepository.allowedDirectoriesFlow, userPreferencesRepository.blockedDirectoriesFlow) { allowed, blocked ->
+            computeAllowedDirs(allowed, blocked)
+        }.flatMapLatest { (parents, filter) -> musicDao.searchLabels(parents, filter) }
+            .shareIn(repositoryScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+    }
+
     override fun searchSongs(query: String): Flow<List<Song>> {
-        if (query.isBlank()) return flowOf(emptyList())
-        return combine(
-            userPreferencesRepository.allowedDirectoriesFlow,
-            userPreferencesRepository.blockedDirectoriesFlow
-        ) { allowedDirs, blockedDirs ->
-            allowedDirs to blockedDirs
-        }.flatMapLatest { (allowedDirs, blockedDirs) ->
-            flow {
-                val (allowedParentDirs, applyDirectoryFilter) =
-                    computeAllowedDirs(allowedDirs, blockedDirs)
-                emit(
-                    musicDao.searchSongsLimited(
-                        query = query,
-                        allowedParentDirs = allowedParentDirs,
-                        applyDirectoryFilter = applyDirectoryFilter,
-                        limit = SEARCH_RESULTS_LIMIT
-                    )
-                )
-            }.flatMapLatest { it }
-        }.map { entities ->
-            entities.map { it.toSong() }
+        val terms = MusicTerms(query)
+        if (!terms.active) return flowOf(emptyList())
+        return searchLabels.mapLatest { labels ->
+            val ids = terms.ranked(labels, SEARCH_RESULTS_LIMIT, { it.title }, { it.credits }).map { it.id }
+            if (ids.isEmpty()) return@mapLatest emptyList()
+            val found = musicDao.getSongsByIdsListSimple(ids).associateBy { it.id }
+            ids.mapNotNull { found[it]?.toSong() }
         }.flowOn(Dispatchers.IO)
     }
 
@@ -639,26 +635,25 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override fun searchAlbums(query: String, minTracks: Int): Flow<List<Album>> {
-        if (query.isBlank()) return flowOf(emptyList())
-        return musicDao.searchAlbums(query, emptyList(), false, minTracks).map { entities ->
-            entities.map { it.toAlbum() }
-        }.flowOn(Dispatchers.IO)
+        val terms = MusicTerms(query)
+        if (!terms.active) return flowOf(emptyList())
+        return getAlbums(StorageFilter.ALL, minTracks).map { albums ->
+            terms.ranked(albums, name = { it.title }, fields = { it.artist + " " + it.albumArtist.orEmpty() })
+        }.flowOn(Dispatchers.Default)
     }
 
     override fun searchArtists(query: String): Flow<List<Artist>> {
-        if (query.isBlank()) return flowOf(emptyList())
-        return musicDao.searchArtists(query, emptyList(), false).map { entities ->
-            entities.map { it.toArtist() }
+        val terms = MusicTerms(query)
+        if (!terms.active) return flowOf(emptyList())
+        return cachedDirFilter.flatMapLatest { filter ->
+            musicDao.searchArtists("", filter.allowedParentDirs, filter.applyFilter)
+        }.map { artists ->
+            terms.ranked(artists, name = { it.name }).map { it.toArtist() }
         }.withFolderArtwork().flowOn(Dispatchers.IO)
     }
 
-    override suspend fun searchPlaylists(query: String): List<Playlist> {
-        if (query.isBlank()) return emptyList()
-        return playlistPreferencesRepository.userPlaylistsFlow.first()
-            .filter { playlist ->
-                playlist.name.contains(query, ignoreCase = true)
-            }
-    }
+    override suspend fun searchPlaylists(query: String): List<Playlist> =
+        MusicTerms(query).ranked(playlistPreferencesRepository.userPlaylistsFlow.first(), name = { it.name })
 
     override fun searchAll(query: String, filterType: SearchFilterType): Flow<List<SearchResultItem>> {
         if (query.isBlank()) return flowOf(emptyList())
@@ -1144,6 +1139,14 @@ class MusicRepositoryImpl @Inject constructor(
             )?.storageKey
         )
     }
+
+    override fun hiddenTracks() = musicDao.hiddenTracks()
+    override suspend fun hideSong(song: Song) =
+        musicDao.hide(org.toneshelf.data.database.HiddenTrack(song.path, song.title + " · " + song.displayArtist))
+    override suspend fun restoreSong(path: String) = musicDao.show(path)
+    override suspend fun orderFavorites(ids: List<String>) = favoritesDao.updateRanks(
+        ids.mapNotNull(String::toLongOrNull).distinct().mapIndexed { rank, id -> org.toneshelf.data.database.FavoriteRank(id, rank) }
+    )
 
     override suspend fun getFavoriteSongIdsSorted(
         sortOption: SortOption,

@@ -45,6 +45,7 @@ class ThemeStateHolder @Inject constructor(
 
     private val _currentAlbumArtColorSchemePair = MutableStateFlow<ColorSchemePair?>(null)
     val currentAlbumArtColorSchemePair: StateFlow<ColorSchemePair?> = _currentAlbumArtColorSchemePair.asStateFlow()
+    private val paletteRevision = java.util.concurrent.atomic.AtomicLong()
     private val _currentAlbumArtUri = MutableStateFlow<String?>(null)
     val currentAlbumArtUri: StateFlow<String?> = _currentAlbumArtUri.asStateFlow()
 
@@ -100,11 +101,13 @@ class ThemeStateHolder @Inject constructor(
                     if (!paletteChanged) return@collect
 
                     val uri = _currentAlbumArtUri.value ?: return@collect
+                    val request = paletteRevision.incrementAndGet()
                     val refreshedScheme = getCurrentArtworkColorScheme(
                         albumArtUri = uri,
                         paletteStyle = style,
                         colorAccuracyLevel = accuracy
                     )
+                    if (request != paletteRevision.get() || _currentAlbumArtUri.value != uri) return@collect
                     _currentAlbumArtColorSchemePair.value = refreshedScheme
                     individualAlbumColorSchemes[uri]?.value = refreshedScheme
                 }
@@ -122,33 +125,25 @@ class ThemeStateHolder @Inject constructor(
         currentSongUriString: String?,
         isPreload: Boolean = false
     ): Unit = traceAsyncSection("ThemeStateHolder.extractAndGenerateColorScheme") {
-        try {
-            if (albumArtUriAsUri == null) {
-                if (!isPreload && currentSongUriString == null) {
-                    _currentAlbumArtColorSchemePair.value = null
-                    _currentAlbumArtUri.value = null
-                }
-                return@traceAsyncSection
-            }
-
-            val uriString = albumArtUriAsUri.toString()
-            val schemePair = getCurrentArtworkColorScheme(
-                albumArtUri = uriString,
-                paletteStyle = currentPaletteStyle,
-                colorAccuracyLevel = currentPaletteAccuracy
-            )
-
-            if (!isPreload && currentSongUriString == uriString) {
-                _currentAlbumArtColorSchemePair.value = schemePair
-                _currentAlbumArtUri.value = uriString
-            }
+        val uri = albumArtUriAsUri?.toString()?.takeIf(String::isNotBlank)
+        if (!isPreload && uri != currentSongUriString) return@traceAsyncSection
+        val request = if (isPreload) -1L else paletteRevision.incrementAndGet()
+        if (!isPreload && (uri == null || uri != _currentAlbumArtUri.value)) {
+            _currentAlbumArtColorSchemePair.value = null
+            _activePlayerColorSchemePair.value = null
+            _currentAlbumArtUri.value = uri
+        }
+        if (uri == null) return@traceAsyncSection
+        val pair = try {
+            getCurrentArtworkColorScheme(uri, currentPaletteStyle, currentPaletteAccuracy)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            if (!isPreload && albumArtUriAsUri != null && currentSongUriString == albumArtUriAsUri.toString()) {
-                _currentAlbumArtColorSchemePair.value = null
-                _currentAlbumArtUri.value = null
-            }
+        } catch (_: Exception) {
+            null
+        }
+        currentCoroutineContext().ensureActive()
+        if (request == paletteRevision.get() && uri == _currentAlbumArtUri.value) {
+            _currentAlbumArtColorSchemePair.value = pair
         }
     }
 
@@ -168,13 +163,14 @@ class ThemeStateHolder @Inject constructor(
             .forEach { (uri, flow) -> requestAlbumColorSchemeGeneration(uri, flow) }
 
         val currentUri = _currentAlbumArtUri.value?.takeIf(LocalArtworkUri::isLocalArtworkUri) ?: return
+        val request = paletteRevision.incrementAndGet()
         _currentAlbumArtColorSchemePair.value = null
         val scheme = getCurrentArtworkColorScheme(
             albumArtUri = currentUri,
             paletteStyle = currentPaletteStyle,
             colorAccuracyLevel = currentPaletteAccuracy
         )
-        if (_currentAlbumArtUri.value == currentUri) {
+        if (request == paletteRevision.get() && _currentAlbumArtUri.value == currentUri) {
             _currentAlbumArtColorSchemePair.value = scheme
             individualAlbumColorSchemes[currentUri]?.value = scheme
         }
@@ -319,6 +315,7 @@ class ThemeStateHolder @Inject constructor(
         uriString: String?,
         regenerateAllStyles: Boolean = false
     ) {
+         val request = if (uriString == null || uriString == _currentAlbumArtUri.value) paletteRevision.incrementAndGet() else -1
          if (uriString == null) {
              _currentAlbumArtColorSchemePair.value = null
              _currentAlbumArtUri.value = null
@@ -358,7 +355,7 @@ class ThemeStateHolder @Inject constructor(
              activeFlow.value = newScheme
          }
          
-         if (_currentAlbumArtUri.value == uriString) {
+         if (request == paletteRevision.get() && _currentAlbumArtUri.value == uriString) {
              Timber.tag("ThemeStateHolder").d("Updating global color scheme flow directly.")
              _currentAlbumArtColorSchemePair.value = newScheme
          } else {

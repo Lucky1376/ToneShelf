@@ -232,7 +232,7 @@ internal fun StudioPanel(studio: PlayerStudio, song: Song, playing: Boolean, clo
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     playerCoverEffects.indices.chunked(2).forEach { group ->
                         ConnectedChoiceRow(group, look.effect, { studio.look = look.copy(effect = it) }) { index ->
-                            StudioCover(song, look.copy(effect = index, amount = 1f, shape = 3), sample, false, Modifier.size(32.dp))
+                            StudioCover(song, look.copy(effect = index, amount = 1f, shape = 3), sample, false, Modifier.size(32.dp), coil.size.Size(112, 112))
                             Spacer(Modifier.width(10.dp))
                             Text(stringResource(playerCoverEffects[index].label), style = MaterialTheme.typography.labelLarge)
                         }

@@ -138,6 +138,25 @@ fun EmbeddedQueuePane(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     modifier: Modifier = Modifier
 ) {
+    val links = playerViewModel.links
+    val room = org.toneshelf.presentation.components.rememberRoomQueue(links)
+    if (room.hasSharedQueue) {
+        val scroll = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        Surface(modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column {
+                QueueHeader(
+                    queueSourceName = room.roomTitle.ifEmpty { room.now.by },
+                    queueCount = room.nextUp.size,
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    onLocateCurrentSong = { scope.launch { scroll.animateScrollToItem(0) } },
+                    onClose = onClose
+                )
+                org.toneshelf.presentation.components.RoomQueueList(links, room, Modifier.weight(1f), scroll)
+            }
+        }
+        return
+    }
     val currentSongIndex = remember(queue, currentSongId, currentMediaItemIndex) {
         if (currentMediaItemIndex in queue.indices && queue[currentMediaItemIndex].id == currentSongId) {
             currentMediaItemIndex
@@ -184,7 +203,7 @@ fun EmbeddedQueuePane(
     val activeTimerDurationMinutes = playerViewModel.activeTimerDurationMinutes.collectAsStateWithLifecycle()
     val playCount = playerViewModel.playCount.collectAsStateWithLifecycle()
     val isEndOfTrackTimerActive = playerViewModel.isEndOfTrackTimerActive.collectAsStateWithLifecycle()
-    val playbackSpeed = settingsViewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val playbackSpeed = playerViewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
 
     BackHandler(enabled = isFabExpanded) {
         isFabExpanded = false
@@ -793,8 +812,7 @@ fun EmbeddedQueuePane(
 
         if (showSpeedSheet) {
             PlaybackSpeedBottomSheet(
-                speed = playbackSpeed.value,
-                onSpeedChange = settingsViewModel::setPlaybackSpeed,
+                player = playerViewModel,
                 onDismiss = { showSpeedSheet = false }
             )
         }

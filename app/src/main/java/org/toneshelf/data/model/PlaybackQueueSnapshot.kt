@@ -12,6 +12,7 @@ data class PlaybackQueueItemSnapshot(
     val artworkUri: String? = null,
     val durationMs: Long? = null,
     val playlistId: String? = null,
+    val queueSource: String? = null,
 )
 
 @Serializable
@@ -25,3 +26,11 @@ data class PlaybackQueueSnapshot(
     val shuffleEnabled: Boolean = false,
     val savedAtEpochMs: Long = System.currentTimeMillis(),
 )
+
+internal fun List<PlaybackQueueItemSnapshot>.occurrence(index: Int, id: String?): Int {
+    if (index in indices && (id == null || this[index].mediaId == id)) return index
+    return indexOfFirst { it.mediaId == id }.takeIf { it >= 0 } ?: index.coerceIn(0, lastIndex.coerceAtLeast(0))
+}
+
+internal fun restoreWindow(index: Int, count: Int): IntRange =
+    if (count <= 256) 0 until count else maxOf(0, index - 8)..minOf(count - 1, index + 16)

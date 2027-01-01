@@ -1,5 +1,7 @@
 package org.toneshelf.presentation.screens
 
+import org.toneshelf.library.isPinned
+import androidx.compose.material.icons.rounded.PushPin
 import org.toneshelf.presentation.components.SwipeToQueueBox
 import org.toneshelf.presentation.components.rememberSwipeToQueue
 import android.widget.Toast
@@ -185,7 +187,7 @@ fun PlaylistDetailScreen(
     navController: NavController
 ) {
     val uiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
-    val playerStableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val playerStableState by playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val hasCurrentSong by remember {
         derivedStateOf { playerStableState.currentSong != null }
     }
@@ -411,6 +413,9 @@ fun PlaylistDetailScreen(
                     }
                 },
                 actions = {
+                    if (currentPlaylist != null && isEditablePlaylist) {
+                        HomePinButton(playerViewModel, "playlist", currentPlaylist.pinKey(), enabled = !isSelectionMode)
+                    }
                     IconButton(
                         enabled = !isSelectionMode,
                         onClick = {
@@ -829,7 +834,7 @@ fun PlaylistDetailScreen(
                                 val song = entry.value
                                 val selectionKey = entry.index to song.id
                                 val playbackUiState by remember(song.id, playerViewModel) {
-                                    playerViewModel.stablePlayerState
+                                    playerViewModel.displayPlayerState
                                         .map { state ->
                                             val isCurrent = state.currentSong?.id == song.id
                                             LibrarySongPlaybackUiState(
@@ -1004,6 +1009,36 @@ fun PlaylistDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+                val shelf by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+                val eq: org.toneshelf.presentation.viewmodel.EqualizerViewModel = hiltViewModel()
+                val sound by eq.uiState.collectAsStateWithLifecycle()
+                var showSounds by remember { mutableStateOf(false) }
+                val presets = sound.allAvailablePresets
+                val selected = shelf.playlistPresets[playlistId]
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    PlaylistActionItem(
+                        icon = painterResource(R.drawable.outline_graph_1_24),
+                        label = stringResource(R.string.shelf_preset) + " · " +
+                            (presets.find { it.name == selected }?.displayName ?: stringResource(R.string.shelf_device_sound)),
+                        shape = getSegmentedItemShape(0, 1),
+                        onClick = { showSounds = true }
+                    )
+                    androidx.compose.material3.DropdownMenu(expanded = showSounds, onDismissRequest = { showSounds = false }) {
+                        for (preset in listOf(null) + presets) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(preset?.displayName ?: stringResource(R.string.shelf_device_sound)) },
+                                trailingIcon = { if (selected == preset?.name) Text("✓") },
+                                onClick = {
+                                    playerViewModel.updateShelf {
+                                        it.copy(playlistPresets = if (preset == null) it.playlistPresets - playlistId
+                                            else it.playlistPresets + (playlistId to preset.name))
+                                    }
+                                    showSounds = false
+                                }
+                            )
+                        }
                     }
                 }
                 // One segmented group: 4dp apart, only the group's outer corners round.

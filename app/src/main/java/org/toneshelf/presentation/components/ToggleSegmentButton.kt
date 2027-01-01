@@ -82,7 +82,8 @@ fun ToggleSegmentButton(
     activeCornerRadius: Dp = 8.dp,
     onClick: () -> Unit,
     imageVector: ImageVector,
-    contentDesc: String
+    contentDesc: String,
+    inactiveCornerRadius: Dp = 8.dp
 ) {
     ToggleSegmentButtonContainer(
         modifier = modifier,
@@ -91,7 +92,8 @@ fun ToggleSegmentButton(
         activeColor = activeColor,
         inactiveColor = inactiveColor,
         activeCornerRadius = activeCornerRadius,
-        onClick = onClick
+        onClick = onClick,
+        inactiveCornerRadius = inactiveCornerRadius
     ) {
         Icon(
             imageVector = imageVector,
@@ -200,6 +202,7 @@ private fun ToggleSegmentButtonContainer(
     inactiveColor: Color,
     activeCornerRadius: Dp,
     onClick: () -> Unit,
+    inactiveCornerRadius: Dp = 8.dp,
     content: @Composable () -> Unit
 ) {
     val targetBgColor = if (active) activeColor else inactiveColor
@@ -209,7 +212,7 @@ private fun ToggleSegmentButtonContainer(
         label = ""
     )
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) activeCornerRadius else 8.dp,
+        targetValue = if (active) activeCornerRadius else inactiveCornerRadius,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = ""
     )

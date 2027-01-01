@@ -33,7 +33,7 @@ import timber.log.Timber
 @Singleton
 class ListeningStatsTracker @Inject constructor(
     private val dailyMixManager: DailyMixManager,
-    private val playbackStatsRepository: PlaybackStatsRepository,
+    internal val playbackStatsRepository: PlaybackStatsRepository,
     private val scrobbleManager: ScrobbleManager
 ) {
     private var currentSession: ActiveSession? = null

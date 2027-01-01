@@ -16,6 +16,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SongArtistCrossRef::class,
         SongEngagementEntity::class,
         FavoritesEntity::class,
+        HiddenTrack::class,
+        CueTrackSource::class,
         LyricsEntity::class,
         PlaylistEntity::class,
         PlaylistSongEntity::class,
@@ -27,7 +29,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AudioBookmarkEntity::class,
         OfflineTrackEntity::class
     ],
-    version = 7,
+    views = [VisibleSong::class],
+    version = 9,
     exportSchema = true
 )
 abstract class PixelPlayerDatabase : RoomDatabase() {

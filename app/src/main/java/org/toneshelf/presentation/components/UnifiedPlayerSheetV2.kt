@@ -1,5 +1,7 @@
 package org.toneshelf.presentation.components
 
+import org.toneshelf.presentation.navigation.navigateSafely
+import org.toneshelf.presentation.navigation.Screen
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -167,11 +169,11 @@ fun UnifiedPlayerSheetV2(
         }
     }
 
-    val infrequentPlayerStateReference = playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val infrequentPlayerStateReference = playerViewModel.displayPlayerState.collectAsStateWithLifecycle()
     val infrequentPlayerState = infrequentPlayerStateReference.value
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
 
-    val currentPositionState = playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
+    val currentPositionState = playerViewModel.displayPosition.collectAsStateWithLifecycle()
     val positionToDisplayProvider = remember(currentPositionState) {
         { currentPositionState.value }
     }
@@ -790,6 +792,10 @@ fun UnifiedPlayerSheetV2(
                                 onQueueDragStart = sheetActionHandlers.beginQueueDrag,
                                 onQueueDrag = sheetActionHandlers.dragQueueBy,
                                 onQueueRelease = sheetActionHandlers.endQueueDrag,
+                                onOpenEqualizer = {
+                                    playerViewModel.collapsePlayerSheet()
+                                    navController.navigateSafely(Screen.Equalizer.createRoute())
+                                },
                                 onSongInfoClick = { song -> sheetActionHandlers.onSelectedSongForInfoChange(song) }
                             )
                         }

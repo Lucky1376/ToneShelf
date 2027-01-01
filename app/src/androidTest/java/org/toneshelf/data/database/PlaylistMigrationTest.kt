@@ -67,6 +67,38 @@ class PlaylistMigrationTest {
         }
     }
 
+    @Test
+    fun sevenToEightPreservesFavoriteDatesAndExistingLists() {
+        migrationHelper.createDatabase(DATABASE_NAME, 7).apply {
+            execSQL("INSERT INTO favorites(songId, isFavorite, timestamp) VALUES (41,1,6789)")
+            execSQL("INSERT INTO playlist_songs(playlist_id, song_id, sort_order) VALUES ('old','41',0)")
+            close()
+        }
+        migrationHelper.runMigrationsAndValidate(DATABASE_NAME, 8, true, MIGRATION_7_8).use { db ->
+            db.query("SELECT timestamp, manualRank FROM favorites WHERE songId = 41").use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getLong(0)).isEqualTo(6789L)
+                assertThat(it.isNull(1)).isTrue()
+            }
+            assertThat(db.playlistSongIds("old")).containsExactly("41")
+            db.query("SELECT id FROM visible_songs").use { assertThat(it.count).isEqualTo(0) }
+        }
+    }
+
+    @Test
+    fun sevenToNineKeepsFavoritesAcrossBothMigrations() {
+        migrationHelper.createDatabase(DATABASE_NAME, 7).use { db ->
+            db.execSQL("INSERT INTO favorites(songId, isFavorite, timestamp) VALUES (41,1,6789)")
+        }
+        migrationHelper.runMigrationsAndValidate(DATABASE_NAME, 9, true, MIGRATION_7_8, MIGRATION_8_9).use { db ->
+            db.query("SELECT timestamp FROM favorites WHERE songId = 41").use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getLong(0)).isEqualTo(6789L)
+            }
+            db.query("SELECT id FROM visible_songs").use { assertThat(it.count).isEqualTo(0) }
+        }
+    }
+
     private fun SupportSQLiteDatabase.playlistSongIds(playlistId: String): List<String> {
         return query(
             "SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY sort_order",

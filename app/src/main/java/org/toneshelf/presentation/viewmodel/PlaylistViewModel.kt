@@ -1,5 +1,6 @@
 package org.toneshelf.presentation.viewmodel
 
+import org.toneshelf.library.inCustomOrder
 import android.net.Uri
 import android.content.Intent
 import android.widget.Toast
@@ -121,15 +122,19 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    private var manualOrder = emptyList<String>()
+
     private fun loadPlaylistsAndInitialSortOption() {
         viewModelScope.launch {
             val initialSortOptionName = playlistPreferencesRepository.playlistsSortOptionFlow.first()
             val initialSortOption = resolvePlaylistSortOption(initialSortOptionName)
             _uiState.update { it.copy(currentPlaylistSortOption = initialSortOption) }
 
-            playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
-                val currentSortOption =
-                    _uiState.value.currentPlaylistSortOption
+            kotlinx.coroutines.flow.combine(
+                playlistPreferencesRepository.userPlaylistsFlow, playlistPreferencesRepository.manualPlaylistOrder
+            ) { playlists, order -> playlists to order }.collect { (playlists, order) ->
+                manualOrder = order
+                val currentSortOption = _uiState.value.currentPlaylistSortOption
                 val sortedPlaylists = sortPlaylistsList(playlists, currentSortOption)
                 _uiState.update { it.copy(playlists = sortedPlaylists.toImmutableList()) }
             }
@@ -788,6 +793,7 @@ class PlaylistViewModel @Inject constructor(
         sortOption: SortOption
     ): List<org.toneshelf.data.model.Playlist> {
         return when (sortOption) {
+            SortOption.PlaylistManual -> playlists.inCustomOrder(manualOrder) { it.id }
             SortOption.PlaylistNameAZ -> playlists.sortedWith(
                 compareBy<org.toneshelf.data.model.Playlist> { it.name.lowercase() }
                     .thenByDescending { it.lastModified }

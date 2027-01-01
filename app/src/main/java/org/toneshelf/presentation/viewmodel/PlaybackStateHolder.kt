@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import org.toneshelf.data.service.player.DualPlayerEngine
 import org.toneshelf.data.preferences.PreviousButtonBehavior
 import org.toneshelf.data.preferences.UserPreferencesRepository
+import org.toneshelf.data.preferences.restartsAtPosition
 import org.toneshelf.data.preferences.shouldRestartCurrentTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -37,6 +38,7 @@ import kotlin.math.abs
 @Singleton
 class PlaybackStateHolder @Inject constructor(
     private val dualPlayerEngine: DualPlayerEngine,
+    val chapterController: org.toneshelf.data.chapters.ChapterController,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val queueStateHolder: QueueStateHolder,
     @param:ApplicationContext private val appContext: Context
@@ -385,10 +387,29 @@ class PlaybackStateHolder @Inject constructor(
     /** The "Previous button" preference as last read, for event-time decisions in the UI. */
     fun currentPreviousButtonBehavior(): PreviousButtonBehavior = previousButtonBehavior
 
+    fun nextChapterStartMs(songId: String?, positionMs: Long): Long? =
+        chapterController.chaptersOf(songId)?.nextStartMs(positionMs)
+
+    /** Where [previousSong] goes because of the chapters of [songId], or null when it treats the song as a whole. */
+    fun previousChapterStartMs(songId: String?, positionMs: Long): Long? =
+        chapterController.chaptersOf(songId)?.previousStartMs(positionMs, previousButtonBehavior::restartsAtPosition)
+
+    /** To the previous chapter of the song, if it has one, else to the previous song. */
     fun previousSong() {
         val controller = activeLocalPlayer()
         val behavior = previousButtonBehavior
         val positionMs = controller.currentPosition
+        val songId = controller.currentMediaItem?.mediaId
+        val chapterStartMs = previousChapterStartMs(songId, positionMs)
+        if (chapterStartMs != null) {
+            val restartsChapter =
+                chapterController.chaptersOf(songId)?.chapterAt(positionMs)?.startMs == chapterStartMs
+            val wasPaused = !controller.playWhenReady
+            seekTo(chapterStartMs)
+            // As for whole songs, starting the same one over is no skip.
+            if (!restartsChapter) resumeAfterSkip(controller, wasPaused)
+            return
+        }
         val hasPrevious = controller.hasPreviousMediaItem()
         if (behavior.shouldRestartCurrentTrack(positionMs, hasPrevious)) {
             Timber.tag(TAG).d("Previous restarts the track (behavior=%s, position=%d ms)", behavior, positionMs)
@@ -417,8 +438,12 @@ class PlaybackStateHolder @Inject constructor(
     fun nextSong() {
         val player = activeLocalPlayer()
         val wasPaused = !player.playWhenReady
-        // On the last item with repeat off the seek is a no-op; resuming there would only
-        // unpause the song the user tried to leave.
+        val chapter = nextChapterStartMs(player.currentMediaItem?.mediaId, player.currentPosition)
+        if (chapter != null) {
+            seekTo(chapter)
+            resumeAfterSkip(player, wasPaused)
+            return
+        }
         val hadNext = player.hasNextMediaItem()
         player.seekToNext()
         if (hadNext) resumeAfterSkip(player, wasPaused)
@@ -850,6 +875,37 @@ class PlaybackStateHolder @Inject constructor(
         return originalQueue.indexOfFirst { it.id == currentSongId }.takeIf { it >= 0 }
     }
 
+    private suspend fun shuffleTaggedQueue(
+        player: Player, songs: List<Song>, enable: Boolean, update: (List<Song>) -> Unit
+    ): Boolean {
+        val count = player.mediaItemCount
+        if (count == 0) return false
+        val timeline = player.currentTimeline
+        val sources = List(count) { MediaItemBuilder.queueSource(player.getMediaItemAt(it)) }
+        if (sources.all { it == null }) return false
+        val index = player.currentMediaItemIndex
+        if (count != songs.size || index !in songs.indices) return true
+        val tags = playlistTagsOf(player)
+        if (tags.indices.any { tags[it].first != songs[it].id }) return true
+        if (!queueStateHolder.hasOriginalQueue()) {
+            val collection = songs.indices.filter { sources[it] == null }
+            queueStateHolder.setOriginalQueueOrder(collection.map(songs::get), collection.map { tags[it].second })
+        }
+        val original = queueStateHolder.originalQueueOrder
+        val (indices, items) = withContext(Dispatchers.Default) {
+            val next = org.toneshelf.utils.orderQueueTail(index, songs.map { it.id }, sources, original.map { it.id }, enable)
+            next to next.map { i ->
+                MediaItemBuilder.withQueueSource(rebuildQueueItem(songs[i], tags[i].second), sources[i])
+            }
+        }
+        if (player.currentTimeline != timeline || player.currentMediaItemIndex != index) return true
+        if (items.isNotEmpty()) player.replaceMediaItems(index + 1, count, items)
+        update(songs.take(index + 1) + indices.map(songs::get))
+        _stablePlayerState.update { it.copy(isShuffleEnabled = enable) }
+        if (userPreferencesRepository.persistentShuffleEnabledFlow.first()) userPreferencesRepository.setShuffleOn(enable)
+        return true
+    }
+
     fun toggleShuffle(
         currentSongs: List<Song>,
         currentSong: Song?,
@@ -868,7 +924,8 @@ class PlaybackStateHolder @Inject constructor(
 
                     val isCurrentlyShuffled = _stablePlayerState.value.isShuffleEnabled
 
-                    if (!isCurrentlyShuffled) {
+                    if (shuffleTaggedQueue(player, currentSongs, !isCurrentlyShuffled, updateQueueCallback)) return@launch
+                if (!isCurrentlyShuffled) {
                         shuffleQueue(player, currentSongs, currentSong, updateQueueCallback)
                     } else {
                         scope?.launch {
@@ -1095,7 +1152,9 @@ class PlaybackStateHolder @Inject constructor(
             _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
             try {
                 val player = mediaController ?: return@launch
-                shuffleQueue(player, currentSongs, currentSong, updateQueueCallback)
+                if (!shuffleTaggedQueue(player, currentSongs, true, updateQueueCallback)) {
+                    shuffleQueue(player, currentSongs, currentSong, updateQueueCallback)
+                }
             } finally {
                 _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = false) }
                 shuffleToggleJob = null

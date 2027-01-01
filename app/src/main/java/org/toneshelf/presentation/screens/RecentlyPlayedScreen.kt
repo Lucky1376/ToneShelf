@@ -111,11 +111,11 @@ fun RecentlyPlayedScreen(
     val queueRecentlyPlayed = stringResource(R.string.presentation_batch_b_queue_recently_played)
     val shuffleLabel = stringResource(R.string.shortcut_shuffle_short)
     val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
-    val currentSongId by remember(playerViewModel.stablePlayerState) {
-        playerViewModel.stablePlayerState.map { it.currentSong?.id }.distinctUntilChanged()
+    val currentSongId by remember(playerViewModel.displayPlayerState) {
+        playerViewModel.displayPlayerState.map { it.currentSong?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
-    val isPlaying by remember(playerViewModel.stablePlayerState) {
-        playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
+    val isPlaying by remember(playerViewModel.displayPlayerState) {
+        playerViewModel.displayPlayerState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val swipeToQueue = rememberSwipeToQueue(playerViewModel)

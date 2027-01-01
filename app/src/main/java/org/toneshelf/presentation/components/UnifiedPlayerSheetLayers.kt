@@ -73,6 +73,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     onQueueDragStart: () -> Unit,
     onQueueDrag: (Float) -> Unit,
     onQueueRelease: (Float, Float) -> Unit,
+    onOpenEqualizer: () -> Unit = {},
     onSongInfoClick: (Song) -> Unit = {}
 ) {
     currentSong?.let { currentSongNonNull ->
@@ -164,7 +165,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     isQueueOccludingPlayer = isQueueOccludingPlayer
                 )
 
-                val currentPlaybackQueue by playerViewModel.queueFlow
+                val currentPlaybackQueue by playerViewModel.displayQueue
                     .collectAsStateWithLifecycle()
 
                 Box(
@@ -256,6 +257,7 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         onShuffleToggle = onShuffleToggle,
                         onRepeatToggle = onRepeatToggle,
                         onFavoriteToggle = onFavoriteToggle,
+                        onOpenEqualizer = onOpenEqualizer,
                         onSongInfoClick = onSongInfoClick
                     )
                 }
@@ -285,7 +287,7 @@ internal fun UnifiedPlayerPrewarmLayer(
     onQueueRelease: (Float, Float) -> Unit
 ) {
     if (prewarmFullPlayer && currentSong != null) {
-        val currentPlaybackQueue by playerViewModel.queueFlow
+        val currentPlaybackQueue by playerViewModel.displayQueue
             .collectAsStateWithLifecycle()
         CompositionLocalProvider(
             LocalMaterialTheme provides albumColorScheme

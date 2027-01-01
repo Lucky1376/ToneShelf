@@ -451,6 +451,28 @@ class MusicDaoTest {
     }
 
     @Test
+    fun hiddenFileSurvivesRescanAndManualOrderMatchesPlaybackAndPages() = runTest {
+        val (ascending, _) = insertAlbumSortFixture()
+        val order = ascending.reversed()
+        val favorites = db.favoritesDao()
+        favorites.insertAll(order.map { FavoritesEntity(it, timestamp = it) })
+        favorites.updateRanks(order.mapIndexed { rank, id -> FavoriteRank(id, rank) })
+        val target = musicDao.getSongsByIdsForSync(listOf(order[1])).single()
+        musicDao.hide(HiddenTrack(target.filePath, target.title))
+        musicDao.insertSongs(listOf(target.copy(title = "Rescanned")))
+        val expected = order - target.id
+        assertEquals(expected, musicDao.getFavoriteSongIdsSorted(emptyList(), false, "liked_manual", 0))
+        assertEquals(expected, musicDao.getFavoriteSongsPaginated(emptyList(), false, "liked_manual", 0).loadIds())
+        assertEquals(expected, musicDao.getFavoriteSongsPage(emptyList(), false, "liked_manual", 0, 100, 0).map(SongEntity::id))
+        assertEquals(false, musicDao.searchLabels(emptyList(), false).first().any { it.id == target.id })
+        assertEquals(true, favorites.isFavorite(target.id))
+        assertEquals("Rescanned", musicDao.getSongsByIdsForSync(listOf(target.id)).single().title)
+        musicDao.show(target.filePath)
+        assertEquals(order, musicDao.getFavoriteSongIdsSorted(emptyList(), false, "liked_manual", 0))
+        assertEquals(true, musicDao.getAllSongs().first().any { it.id == target.id })
+    }
+
+    @Test
     fun albumSort_ordersEveryFavoriteQueryByDiscAndTrackWithinAlbum() = runTest {
         val (ascending, descending) = insertAlbumSortFixture()
         db.favoritesDao().insertAll(
@@ -548,4 +570,29 @@ class MusicDaoTest {
         assertEquals(listOf(4L, 5L), songIdsInGenre("K-Pop"))
         assertEquals(listOf(4L, 5L), songIdsInGenre(kelvinKPop))
     }
+
+    @Test
+    fun cueClipsUseTheImageWithoutLosingItsLibraryRecord() = runTest {
+        val image = createSongEntity(41L, "Диск", "Группа", "Альбом", "/Music/disc.flac")
+        val key = org.toneshelf.data.cue.cueTrackId("disc|2")
+        val track = image.copy(id = key, title = "Часть", duration = 80000L,
+            filePath = org.toneshelf.data.cue.CueRegion(image.filePath, 100000L, 180000L).key,
+            contentUriString = "toneshelf-cue://track/41/100000/180000")
+        insertSongsWithParents(listOf(image, track))
+        musicDao.setActiveCueTracks(listOf(CueTrackSource(key, image.id)))
+        assertEquals(listOf(41L), musicDao.getAllMediaStoreSongIds())
+        val visible = musicDao.getSongs(emptyList(), false).first().single()
+        assertEquals(key, visible.id)
+        val song = visible.toSong()
+        val media = org.toneshelf.utils.MediaItemBuilder.build(song)
+        assertEquals("41", media.localConfiguration?.uri?.lastPathSegment)
+        assertEquals(100000L, media.clippingConfiguration.startPositionMs)
+        assertEquals(180000L, media.clippingConfiguration.endPositionMs)
+        val restored = org.toneshelf.utils.MediaItemBuilder.playbackItem(song.id, song.contentUriString).build()
+        assertEquals(media.clippingConfiguration, restored.clippingConfiguration)
+        musicDao.setActiveCueTracks(emptyList())
+        assertEquals(image.id, musicDao.getSongs(emptyList(), false).first().single().id)
+        assertEquals(2, musicDao.getAllSongsList().size)
+    }
+
 }

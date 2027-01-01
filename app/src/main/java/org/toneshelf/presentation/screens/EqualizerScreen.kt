@@ -315,6 +315,20 @@ fun EqualizerScreen(
                 )
             }
             
+            item(key = "sound_compare") {
+                val undo by equalizerViewModel.undo.collectAsStateWithLifecycle()
+                val active by equalizerViewModel.playlistPreset.collectAsStateWithLifecycle()
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    org.toneshelf.library.SoundCompare(
+                        stringResource(R.string.shelf_hold), stringResource(R.string.shelf_dry), stringResource(R.string.shelf_undo),
+                        undo != null, equalizerViewModel::compare, equalizerViewModel::undoSound
+                    )
+                    uiState.allAvailablePresets.find { it.name == active }?.let {
+                        Text(stringResource(R.string.shelf_preset_active, it.displayName), color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
             item(key = "band_sliders") {
                 BandSlidersSection(
                     bandLevels = uiState.bandLevels,
@@ -382,6 +396,7 @@ fun EqualizerScreen(
                             EqualizerViewMode.SLIDERS -> Icons.Rounded.GraphicEq
                             EqualizerViewMode.GRAPH -> Icons.AutoMirrored.Rounded.ShowChart
                             EqualizerViewMode.HYBRID -> Icons.AutoMirrored.Rounded.ViewQuilt
+                                    EqualizerViewMode.CURVE -> Icons.AutoMirrored.Rounded.ShowChart
                         },
                         contentDescription = stringResource(R.string.presentation_batch_d_eq_change_view_mode_cd)
                     )
@@ -657,6 +672,12 @@ private fun BandSlidersSection(
             }
 
             when (viewMode) {
+                EqualizerViewMode.CURVE -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        org.toneshelf.library.SoundCurve(bandLevels, isEnabled, onBandLevelChanged)
+                        Text(stringResource(R.string.shelf_curve_help), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 EqualizerViewMode.GRAPH -> {
                     GraphBandSliders(
                         bandLevels = bandLevels,

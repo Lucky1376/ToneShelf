@@ -160,7 +160,7 @@ private fun JournalWindow(player: PlayerViewModel, close: () -> Unit, model: Jou
             dismissButton = { TextButton({ unavailable = 0 }) { Text(stringResource(R.string.studio_cancel)) } }
         )
         StudioLoad(model::journal) { data ->
-            JournalBody(data) { title, entries ->
+            JournalBody(data, player.links) { title, entries ->
                 if (!waiting && entries.isNotEmpty()) {
                     waiting = true
                     name = title
@@ -180,7 +180,9 @@ private fun JournalWindow(player: PlayerViewModel, close: () -> Unit, model: Jou
 }
 
 @Composable
-private fun JournalBody(data: ListeningJournal, play: (String, List<JournalPlay>) -> Unit) {
+private fun JournalBody(data: ListeningJournal, hub: org.toneshelf.connect.LinkHub, play: (String, List<JournalPlay>) -> Unit) {
+    var source by remember { mutableStateOf<String?>(null) }
+    org.toneshelf.connect.DeviceFilter(hub, data.devices, source) { source = it }
     val now = remember { YearMonth.now() }
     var month by remember { mutableStateOf(data.months.lastOrNull()?.coerceAtMost(now) ?: now) }
     var yearly by remember { mutableStateOf(false) }
@@ -201,8 +203,8 @@ private fun JournalBody(data: ListeningJournal, play: (String, List<JournalPlay>
             Icon(Icons.Rounded.ChevronRight, stringResource(R.string.studio_period_next))
         }
     }
-    key(month, fullYear) {
-        StudioLoad({ withContext(Dispatchers.Default) { data.period(month, fullYear) } }) { period ->
+    key(month, fullYear, source) {
+        StudioLoad({ withContext(Dispatchers.Default) { (source?.let(data::fromDevice) ?: data).period(month, fullYear) } }) { period ->
             when {
                 tab == 1 -> JournalCalendar(month, period, data.songs, play)
                 period.plays.isEmpty() && period.skips.isEmpty() -> Column(
@@ -214,7 +216,7 @@ private fun JournalBody(data: ListeningJournal, play: (String, List<JournalPlay>
                     Text(stringResource(R.string.studio_story_help))
                     Text(stringResource(R.string.studio_personal), style = MaterialTheme.typography.bodySmall)
                 }
-                tab == 0 -> StorySlides(title, period, data.songs, yearly, play)
+                tab == 0 -> StorySlides(title, period, data.songs, yearly, hub, play)
                 else -> TasteMap(period, data.songs, play)
             }
         }
@@ -293,7 +295,7 @@ internal fun JournalRow(song: Song?, title: String, note: String, badge: String,
     Surface(select, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(20.dp)) {
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (song != null) OptimizedAlbumArt(song.albumArtUriString, song.title, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)))
+            if (song != null) OptimizedAlbumArt(song.albumArtUriString, song.title, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), coil.size.Size(160, 160))
             else Icon(Icons.Rounded.MusicOff, null, Modifier.size(42.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -312,7 +314,7 @@ private data class Slide(
 
 @Composable
 private fun StorySlides(
-    title: String, period: JournalPeriod, songs: Map<String, Song>, yearly: Boolean,
+    title: String, period: JournalPeriod, songs: Map<String, Song>, yearly: Boolean, hub: org.toneshelf.connect.LinkHub,
     play: (String, List<JournalPlay>) -> Unit
 ) {
     val slides = mutableListOf<Slide>()
@@ -322,8 +324,15 @@ private fun StorySlides(
         } else stringResource(R.string.studio_active_days, period.days.size)
         slides += Slide(stringResource(R.string.studio_story_time), durationText(period.duration), comparison, period.plays, Icons.Rounded.Schedule)
     }
+    if (period.plays.any { it.source.isNotBlank() }) {
+        val groups = period.plays.groupBy { it.source }.values.sortedByDescending { org.toneshelf.data.stats.listenedTime(it) }
+        fun device(rows: List<JournalPlay>) = rows.last().device.ifBlank { hub.t("Этот телефон", "This phone") }
+        val leaders = groups.take(4).map { device(it) + " · " + durationText(org.toneshelf.data.stats.listenedTime(it)) }
+        slides += Slide(hub.t("Где чаще звучала музыка", "Where you listened most"), device(groups.first()),
+            leaders.joinToString("\n"), groups.first(), Icons.Rounded.Headphones)
+    }
     period.tracks.firstOrNull()?.let { track ->
-        slides += Slide(stringResource(R.string.studio_story_song), track.label, stringResource(R.string.studio_listens, track.plays.size),
+        slides += Slide(stringResource(R.string.studio_story_song), track.label, stringResource(R.string.studio_listens, track.count),
             track.plays, Icons.Rounded.Repeat)
     }
     period.artists.firstOrNull()?.let { artist ->
@@ -344,7 +353,7 @@ private fun StorySlides(
         slides += Slide(stringResource(R.string.studio_story_peak), date.label(), durationText(listenedTime(items)), items, Icons.Rounded.CalendarMonth)
     }
     period.skips.firstOrNull()?.let { track ->
-        slides += Slide(stringResource(R.string.studio_story_skips), track.label, stringResource(R.string.studio_skip_count, track.plays.size),
+        slides += Slide(stringResource(R.string.studio_story_skips), track.label, stringResource(R.string.studio_skip_count, track.count),
             track.plays, Icons.Rounded.SkipNext)
     }
     if (slides.isEmpty()) { Text(stringResource(R.string.studio_story_none)); return }
@@ -383,7 +392,7 @@ private fun StorySlides(
                         }
                     }
                     if (artwork != null) OptimizedAlbumArt(artwork.albumArtUriString, artwork.title, Modifier.size(132.dp)
-                        .clip(if (index % 2 == 0) RoundedCornerShape(44.dp) else CircleShape))
+                        .clip(if (index % 2 == 0) RoundedCornerShape(44.dp) else CircleShape), coil.size.Size(448, 448))
                     else Icon(slide.icon, null, Modifier.size(72.dp), tint = ink)
                 }
                 Column {
@@ -436,7 +445,7 @@ private fun TasteMap(
         3 -> period.tracks
         else -> period.skips
     }
-    val maximum = groups.maxOfOrNull { if (dimension > 2) it.plays.size.toFloat() else it.duration.toFloat() } ?: 1f
+    val maximum = groups.maxOfOrNull { if (dimension > 2) it.count.toFloat() else it.duration.toFloat() } ?: 1f
     LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
         item {
             StudioSegments(listOf(stringResource(R.string.studio_artists), stringResource(R.string.studio_genres), stringResource(R.string.studio_albums), stringResource(R.string.studio_song_pl), stringResource(R.string.studio_story_skips)), dimension) { dimension = it }
@@ -448,7 +457,7 @@ private fun TasteMap(
             Row(Modifier.fillMaxWidth().height(106.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 groups.take(7).forEachIndexed { index, group ->
-                    val level = (if (dimension > 2) group.plays.size.toFloat() else group.duration.toFloat()) / maximum.coerceAtLeast(1f)
+                    val level = (if (dimension > 2) group.count.toFloat() else group.duration.toFloat()) / maximum.coerceAtLeast(1f)
                     val hue = when (index % 3) { 0 -> colors.primary; 1 -> colors.tertiary; else -> colors.secondary }
                     Box(Modifier.weight(.8f + level).fillMaxHeight(.46f + .54f * sqrt(level))
                         .clip(RoundedCornerShape(40.dp)).background(hue).clickable {
@@ -456,15 +465,15 @@ private fun TasteMap(
                         }.padding(3.dp), contentAlignment = Alignment.Center) {
                         val track = songs[group.plays.first().id]
                         if (track != null) OptimizedAlbumArt(track.albumArtUriString, group.label,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape))
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape), coil.size.Size(224, 224))
                     }
                 }
             }
         }
         itemsIndexed(groups) { _, group ->
             val song = songs[group.plays.first().id]
-            val note = if (dimension == 4) stringResource(R.string.studio_skip_count, group.plays.size)
-                else if (dimension == 3) song?.displayArtist.orEmpty() else stringResource(R.string.studio_listens, group.plays.size)
+            val note = if (dimension == 4) stringResource(R.string.studio_skip_count, group.count)
+                else if (dimension == 3) song?.displayArtist.orEmpty() else stringResource(R.string.studio_listens, group.count)
             JournalRow(song, group.label, note, if (dimension == 4) "" else durationText(group.duration)) {
                 play(group.label, group.plays.distinctBy { it.id })
             }

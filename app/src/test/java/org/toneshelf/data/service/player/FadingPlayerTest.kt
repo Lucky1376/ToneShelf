@@ -258,4 +258,17 @@ class FadingPlayerTest {
 
         verify(exactly = 0) { listener.onIsPlayingChanged(any()) }
     }
+
+    @Test fun zeroPausesImmediatelyAndKeepsTheLogicalLevel() = runTest(dispatcher) {
+        val state = InnerState(0.7f, true)
+        val player = FadingPlayer(innerPlayer(state), TestScope(dispatcher), fadeInMs = { 400 }, fadeOutMs = { 0 })
+        player.pause()
+        assertTrue(!state.isPlaying && state.volume == 0.7f)
+        player.play()
+        advanceTimeBy(200)
+        assertTrue(state.volume in 0.25f..0.45f)
+        advanceTimeBy(300)
+        assertTrue(state.volume == 0.7f)
+    }
+
 }

@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
 class FadingPlayer(
     val innerPlayer: Player,
     private val scope: CoroutineScope,
+    private val fadeInMs: () -> Long = { 500L },
+    private val fadeOutMs: () -> Long = { 500L },
 ) : ForwardingPlayer(innerPlayer) {
 
     private var fadeJob: Job? = null
@@ -112,7 +114,8 @@ class FadingPlayer(
         val targetVolume = settledVolume()
         fadeJob?.cancel()
         logicalVolume = targetVolume
-        if (innerPlayer.isPlaying) {
+        val duration = fadeInMs().coerceIn(0, 3000)
+        if (innerPlayer.isPlaying || duration == 0L) {
             // A pause fade cut short here has left the volume partway down.
             super.setVolume(targetVolume)
             setFadingToPause(false)
@@ -125,7 +128,7 @@ class FadingPlayer(
         super.play()
 
         fadeJob = scope.launch(Dispatchers.Main) {
-            val stepTime = FADE_DURATION_MS / FADE_STEPS
+            val stepTime = duration / FADE_STEPS
             for (i in 1..FADE_STEPS) {
                 if (!isActive) break
                 val volume = (i.toFloat() / FADE_STEPS) * logicalVolume
@@ -140,7 +143,8 @@ class FadingPlayer(
         val settledVolume = settledVolume()
         fadeJob?.cancel()
         logicalVolume = settledVolume
-        if (!innerPlayer.isPlaying) {
+        val duration = fadeOutMs().coerceIn(0, 3000)
+        if (!innerPlayer.isPlaying || duration == 0L) {
             super.pause()
             // A play fade cut short while buffering has left the volume partway up.
             super.setVolume(settledVolume)
@@ -154,7 +158,7 @@ class FadingPlayer(
         // this cuts a play fade short.
         val startVolume = innerPlayer.volume
         fadeJob = scope.launch(Dispatchers.Main) {
-            val stepTime = FADE_DURATION_MS / FADE_STEPS
+            val stepTime = duration / FADE_STEPS
             for (i in 1..FADE_STEPS) {
                 if (!isActive) break
                 val volume = ((FADE_STEPS - i).toFloat() / FADE_STEPS) * startVolume
@@ -170,7 +174,6 @@ class FadingPlayer(
     }
 
     private companion object {
-        const val FADE_DURATION_MS = 500L
         const val FADE_STEPS = 25
     }
 }

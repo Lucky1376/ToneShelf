@@ -237,6 +237,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     fun isSongEditable(song: Song): Boolean {
+        if (song.contentUriString.startsWith("toneshelf-cue:")) return false
         if (getCloudProviderLabel(song.contentUriString) != null) return false
 
         if (song.path.isNotBlank()) {

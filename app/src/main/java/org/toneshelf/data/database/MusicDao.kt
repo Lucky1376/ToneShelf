@@ -12,6 +12,8 @@ import org.toneshelf.utils.AudioMeta
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
+data class SongSearchLabel(val id: Long, val title: String, val credits: String)
+
 private val SONG_SEARCH_QUERY_TOKEN_REGEX = Regex("""[\p{L}\p{N}]+""")
 private const val EMPTY_SONG_SEARCH_MATCH_QUERY = "pixelplayeremptyquery*"
 private const val SONG_SEARCH_LIKE_PREDICATE = """
@@ -124,7 +126,7 @@ private const val LIBRARY_SONG_ORDER = """
 private const val LIBRARY_ARTISTS_SELECT = """
     SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
            COUNT(DISTINCT songs.id) AS track_count
-    FROM songs
+    FROM visible_songs AS songs
 """
 
 private const val TRACK_ARTIST_JOIN = """
@@ -318,8 +320,29 @@ interface MusicDao {
     @Query("SELECT id FROM songs")
     suspend fun getAllSongIds(): List<Long>
 
-    @Query("SELECT id FROM songs WHERE source_type = 0")
+    @Query("SELECT id FROM songs WHERE source_type = 0 AND " + PHYSICAL_TRACK)
     suspend fun getAllMediaStoreSongIds(): List<Long>
+
+    @Query("SELECT id, file_path AS path, duration FROM songs WHERE source_type = 0 AND " + PHYSICAL_TRACK)
+    suspend fun cueCandidates(): List<CueCandidate>
+
+    @Query("SELECT * FROM cue_tracks")
+    suspend fun activeCueTracks(): List<CueTrackSource>
+
+    @Query("DELETE FROM cue_tracks")
+    suspend fun clearCueTracks()
+
+    @Insert
+    suspend fun activateCueTracks(tracks: List<CueTrackSource>)
+
+    @Transaction
+    suspend fun setActiveCueTracks(tracks: List<CueTrackSource>) {
+        if (activeCueTracks().toSet() == tracks.toSet()) return
+        clearCueTracks()
+        activateCueTracks(tracks)
+        refreshAlbumSongCounts()
+        refreshArtistTrackCounts()
+    }
 
     @Query("DELETE FROM songs WHERE id IN (:songIds)")
     suspend fun deleteSongsByIds(songIds: List<Long>)
@@ -461,7 +484,7 @@ interface MusicDao {
     fun getDistinctParentDirectoriesFlow(): Flow<List<String>>
 
     @Query("SELECT " + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         ORDER BY title ASC
     """)
@@ -531,7 +554,7 @@ interface MusicDao {
     suspend fun getSongByPath(path: String): SongEntity?
 
     @Query("SELECT " + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE id IN (:songIds)
         AND (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
     """)
@@ -542,7 +565,7 @@ interface MusicDao {
     ): Flow<List<SongEntity>>
 
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE album_id = :albumId
         ORDER BY
             CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END ASC,
@@ -553,11 +576,11 @@ interface MusicDao {
     """)
     fun getSongsByAlbumId(albumId: Long): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE artist_id = :artistId ORDER BY title ASC")
+    @Query("SELECT * FROM visible_songs AS songs WHERE artist_id = :artistId ORDER BY title ASC")
     fun getSongsByArtistId(artistId: Long): Flow<List<SongEntity>>
 
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN songs_fts ON songs_fts.rowid = songs.id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND songs_fts MATCH :matchQuery
@@ -570,7 +593,7 @@ interface MusicDao {
     ): Flow<List<SongEntity>>
 
     @Query("SELECT " + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND """ + SONG_SEARCH_LIKE_PREDICATE + """
         ORDER BY title, id
@@ -604,7 +627,16 @@ interface MusicDao {
         }
     }
 
-    @Query("SELECT COUNT(*) FROM songs")
+    @Query("SELECT * FROM hidden_tracks ORDER BY label COLLATE NOCASE")
+    fun hiddenTracks(): Flow<List<HiddenTrack>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun hide(track: HiddenTrack)
+
+    @Query("DELETE FROM hidden_tracks WHERE path = :path")
+    suspend fun show(path: String)
+
+    @Query("SELECT COUNT(*) FROM visible_songs AS songs")
     fun getSongCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM songs WHERE source_type != 0")
@@ -666,7 +698,7 @@ interface MusicDao {
      */
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         ORDER BY RANDOM()
         LIMIT :limit
@@ -679,7 +711,7 @@ interface MusicDao {
 
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         ORDER BY title COLLATE NOCASE ASC, artist_name COLLATE NOCASE ASC, id ASC
         LIMIT 1
@@ -689,12 +721,26 @@ interface MusicDao {
         applyDirectoryFilter: Boolean = false
     ): SongEntity?
 
+    @Transaction
+    @Query("""
+        SELECT songs.id, songs.title,
+            songs.artist_name || ' ' || songs.album_name || ' ' || IFNULL(songs.album_artist, '') ||
+            ' ' || IFNULL(songs.genre, '') || ' ' || IFNULL(group_concat(artists.name, ' '), '') AS credits
+        FROM visible_songs AS songs
+        LEFT JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
+        LEFT JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+        WHERE (:applyFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:parents))
+        GROUP BY songs.id
+        ORDER BY songs.title COLLATE NOCASE, songs.id
+    """)
+    fun searchLabels(parents: List<String>, applyFilter: Boolean): Flow<List<SongSearchLabel>>
+
     // A whole-library read spans several CursorWindows. Outside a transaction every window
     // refill re-runs the query on a fresh snapshot, so a sync deleting songs in between
     // leaves the cursor short and crashes with "Couldn't read row N" (#272).
     @Transaction
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
     """)
     fun getAllSongs(
@@ -704,10 +750,10 @@ interface MusicDao {
 
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE id IN (
             SELECT MIN(id)
-            FROM songs
+            FROM visible_songs AS songs
             WHERE album_art_uri_string IS NOT NULL
             AND album_art_uri_string != ''
             AND (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
@@ -722,7 +768,7 @@ interface MusicDao {
 
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         ORDER BY date_added DESC, id DESC
         LIMIT :limit
@@ -734,7 +780,7 @@ interface MusicDao {
     ): Flow<List<SongEntity>>
 
     @Query("""
-        SELECT id, parent_directory_path, title, album_art_uri_string FROM songs
+        SELECT id, parent_directory_path, title, album_art_uri_string FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -756,7 +802,7 @@ interface MusicDao {
     ): Flow<List<FolderSongRow>>
 
     @Query("""
-        SELECT id FROM songs
+        SELECT id FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -780,7 +826,7 @@ interface MusicDao {
     ): List<Long>
 
     @Query("""
-        SELECT songs.id FROM songs
+        SELECT songs.id FROM visible_songs AS songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -795,6 +841,8 @@ interface MusicDao {
             )
         )
         ORDER BY
+            CASE WHEN :sortOrder = 'liked_manual' THEN IFNULL(favorites.manualRank, 2147483647) END ASC,
+            CASE WHEN :sortOrder = 'liked_manual' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
             CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
             CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
@@ -824,7 +872,7 @@ interface MusicDao {
      * Room auto-generates the PagingSource implementation.
      */
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -849,7 +897,7 @@ interface MusicDao {
 
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -880,7 +928,7 @@ interface MusicDao {
      * Joins songs with favorites table and supports multi-sort.
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -895,6 +943,8 @@ interface MusicDao {
             )
         )
         ORDER BY
+            CASE WHEN :sortOrder = 'liked_manual' THEN IFNULL(favorites.manualRank, 2147483647) END ASC,
+            CASE WHEN :sortOrder = 'liked_manual' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
             CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
             CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
@@ -923,7 +973,7 @@ interface MusicDao {
      * Returns all favorite songs as a list (for playback queue when shuffling).
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -947,7 +997,7 @@ interface MusicDao {
 
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -962,6 +1012,8 @@ interface MusicDao {
             )
         )
         ORDER BY
+            CASE WHEN :sortOrder = 'liked_manual' THEN IFNULL(favorites.manualRank, 2147483647) END ASC,
+            CASE WHEN :sortOrder = 'liked_manual' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
             CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
             CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
@@ -993,7 +1045,7 @@ interface MusicDao {
      * Returns the count of favorite songs (reactive).
      */
     @Query("""
-        SELECT COUNT(*) FROM songs
+        SELECT COUNT(*) FROM visible_songs AS songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -1018,7 +1070,7 @@ interface MusicDao {
      * Returns a PagingSource for search results, enabling efficient pagination for large result sets.
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN songs_fts ON songs_fts.rowid = songs.id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND songs_fts MATCH :matchQuery
@@ -1044,7 +1096,7 @@ interface MusicDao {
      * Search songs with a result limit for non-paginated contexts (FTS).
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN songs_fts ON songs_fts.rowid = songs.id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND songs_fts MATCH :matchQuery
@@ -1062,7 +1114,7 @@ interface MusicDao {
      * LIKE-based fallback search for songs that FTS tokenization may miss.
      */
     @Query("SELECT " + SONG_LIST_PROJECTION + """
-        FROM songs
+        FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND """ + SONG_SEARCH_LIKE_PREDICATE + """
         ORDER BY title, id
@@ -1103,7 +1155,7 @@ interface MusicDao {
 
     @Query("""
         SELECT songs.id, COALESCE(NULLIF(lyrics.content, ''), songs.lyrics) AS content
-        FROM songs
+        FROM visible_songs AS songs
         LEFT JOIN lyrics ON lyrics.songId = songs.id
         WHERE songs.id > :afterId
         AND (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1129,7 +1181,7 @@ interface MusicDao {
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -1173,7 +1225,7 @@ interface MusicDao {
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -1230,7 +1282,7 @@ interface MusicDao {
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
@@ -1289,7 +1341,7 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             (
                 SELECT COUNT(*)
-                FROM songs
+                FROM visible_songs AS songs
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
@@ -1310,7 +1362,7 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             (
                 SELECT COUNT(*)
-                FROM songs
+                FROM visible_songs AS songs
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
@@ -1356,7 +1408,7 @@ interface MusicDao {
             albums.date_added AS date_added,
             albums.year AS year
         FROM albums
-        LEFT JOIN songs ON albums.id = songs.album_id
+        LEFT JOIN visible_songs AS songs ON albums.id = songs.album_id
         WHERE albums.artist_id = :artistId
         GROUP BY
             albums.id,
@@ -1382,7 +1434,7 @@ interface MusicDao {
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
             albums.year AS year
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (albums.title LIKE '%' || :query || '%' OR albums.artist_name LIKE '%' || :query || '%')
@@ -1407,7 +1459,7 @@ interface MusicDao {
 
     @Query("""
         SELECT DISTINCT artists.* FROM artists
-        INNER JOIN songs ON artists.id = songs.artist_id
+        INNER JOIN visible_songs AS songs ON artists.id = songs.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         ORDER BY artists.name ASC
     """)
@@ -1480,7 +1532,7 @@ interface MusicDao {
 
     @Query("""
         SELECT DISTINCT artists.* FROM artists
-        INNER JOIN songs ON artists.id = songs.artist_id
+        INNER JOIN visible_songs AS songs ON artists.id = songs.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         ORDER BY artists.name ASC
     """)
@@ -1498,7 +1550,7 @@ interface MusicDao {
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
                COUNT(DISTINCT songs.id) AS track_count
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
         INNER JOIN artists ON artists.id = song_artist_cross_ref.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1542,13 +1594,13 @@ interface MusicDao {
      */
     @Query("""
         SELECT DISTINCT songs.parent_directory_path FROM (
-            SELECT id AS song_id FROM songs WHERE artist_id = :artistId
+            SELECT id AS song_id FROM visible_songs AS songs WHERE artist_id = :artistId
             UNION
-            SELECT id AS song_id FROM songs WHERE album_artist_id = :artistId
+            SELECT id AS song_id FROM visible_songs AS songs WHERE album_artist_id = :artistId
             UNION
             SELECT song_id FROM song_artist_cross_ref WHERE artist_id = :artistId
         ) AS artist_songs
-        CROSS JOIN songs ON songs.id = artist_songs.song_id
+        CROSS JOIN visible_songs AS songs ON songs.id = artist_songs.song_id
         WHERE songs.source_type = 0 AND songs.parent_directory_path != ''
         ORDER BY songs.parent_directory_path
         LIMIT :limit
@@ -1564,7 +1616,7 @@ interface MusicDao {
      * LIKE stops reading at the first NUL, so "%Pop%" alone would miss that song.
      */
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (genre LIKE :pattern OR instr(genre, char(0)) > 0)
         ORDER BY title ASC
@@ -1582,7 +1634,7 @@ interface MusicDao {
      * the rows whose value splits into no genre at all.
      */
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (
             genre IS NULL
@@ -1599,7 +1651,7 @@ interface MusicDao {
     ): Flow<List<SongEntity>>
 
     @Query("""
-        SELECT genre AS genre, COUNT(*) AS songCount FROM songs
+        SELECT genre AS genre, COUNT(*) AS songCount FROM visible_songs AS songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         GROUP BY genre
     """)
@@ -1608,7 +1660,7 @@ interface MusicDao {
         applyDirectoryFilter: Boolean
     ): Flow<List<GenreSongCountRow>>
 
-    @Query("SELECT DISTINCT album_art_uri_string FROM songs WHERE album_art_uri_string IS NOT NULL")
+    @Query("SELECT DISTINCT album_art_uri_string FROM visible_songs AS songs WHERE album_art_uri_string IS NOT NULL")
     fun getAllUniqueAlbumArtUrisFromSongs(): Flow<List<String>>
 
     @Query("DELETE FROM albums WHERE NOT EXISTS (SELECT 1 FROM songs WHERE songs.album_id = albums.id)")
@@ -1828,7 +1880,7 @@ interface MusicDao {
      * Get all songs for a specific artist using the junction table.
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN song_artist_cross_ref ON songs.id = song_artist_cross_ref.song_id
         WHERE song_artist_cross_ref.artist_id = :artistId
         ORDER BY songs.title ASC
@@ -1842,7 +1894,7 @@ interface MusicDao {
      * shows the compilation tracks rather than an empty screen).
      */
     @Query("""
-        SELECT * FROM songs
+        SELECT * FROM visible_songs AS songs
         WHERE album_artist_id = :artistId
         ORDER BY title ASC
     """)
@@ -1852,7 +1904,7 @@ interface MusicDao {
      * Get all songs for a specific artist (one-shot).
      */
     @Query("""
-        SELECT songs.* FROM songs
+        SELECT songs.* FROM visible_songs AS songs
         INNER JOIN song_artist_cross_ref ON songs.id = song_artist_cross_ref.song_id
         WHERE song_artist_cross_ref.artist_id = :artistId
         ORDER BY songs.title ASC
@@ -1901,7 +1953,7 @@ interface MusicDao {
     @Query("""
         SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
                COUNT(DISTINCT songs.id) AS track_count
-        FROM songs
+        FROM visible_songs AS songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
         INNER JOIN artists ON artists.id = song_artist_cross_ref.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))

@@ -341,6 +341,8 @@ class DualPlayerEngine @Inject constructor(
         val keepCpuAwake: Boolean = false,
     )
 
+    internal val trackSpeed = TrackSpeed()
+
     private val _sleepTimerHold = MutableStateFlow(SleepTimerHold())
     val sleepTimerHold: StateFlow<SleepTimerHold> = _sleepTimerHold.asStateFlow()
 
@@ -1841,7 +1843,18 @@ class DualPlayerEngine @Inject constructor(
      * The tail is appended before the head so the append indices stay valid; prepending
      * afterwards shifts the current index, which Media3 handles without interrupting playback.
      */
-    private fun restoreFullMasterTimelineIfWindowed() {
+    internal var suggestionsDismissed = false
+
+    internal fun removeSuggestions() {
+        restoreFullMasterTimelineIfWindowed()
+        val player = masterPlayer
+        for (index in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
+            if (org.toneshelf.utils.MediaItemBuilder.queueSource(player.getMediaItemAt(index)) ==
+                org.toneshelf.utils.MediaItemBuilder.AUTOMATIC) player.removeMediaItem(index)
+        }
+    }
+
+    internal fun restoreFullMasterTimelineIfWindowed() {
         if (!activePlayerUsesWindowedQueue) return
         if (!::playerA.isInitialized) return
 

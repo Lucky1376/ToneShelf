@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -104,7 +105,8 @@ fun WavySliderExpressive(
     waveAmplitudeWhenPlaying: Dp = 4.dp,
     thumbLineHeightWhenInteracting: Dp = 24.dp,
     semanticsLabel: String? = null,
-    semanticsProgressStep: Float = 0.01f
+    semanticsProgressStep: Float = 0.01f,
+    onReadOnlyTap: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { strokeWidth.toPx() }
@@ -156,7 +158,7 @@ fun WavySliderExpressive(
     // one of those animations is running, so it must get this target rather than the animated value
     // below: fed the in-between values, it settled on a small non-zero amplitude after a pause, and
     // its wave offset animation then redrew the paused player every frame.
-    val waveAmplitudeTarget = if (enabled && isPlaying && !isInteracting) 1f else 0f
+    val waveAmplitudeTarget = if ((enabled || onReadOnlyTap != null) && isPlaying && !isInteracting) 1f else 0f
 
     // While waveSpeed is above zero the indicator runs its wave offset animation every frame, even
     // after the wave has gone flat, which kept a paused player waking the main thread at the display
@@ -337,8 +339,11 @@ fun WavySliderExpressive(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(enabled, valueRange, trackEdgePaddingPx) {
-                        if (!enabled) return@pointerInput
+                    .pointerInput(enabled, valueRange, trackEdgePaddingPx, onReadOnlyTap) {
+                        if (!enabled) {
+                            if (onReadOnlyTap != null) detectTapGestures { onReadOnlyTap() }
+                            return@pointerInput
+                        }
 
                         fun valueForX(rawX: Float): Float {
                             val edgePadding = trackEdgePaddingPx.coerceIn(0f, size.width / 2f)

@@ -28,6 +28,7 @@ Review the release classpath after changes to the version catalog, app dependenc
 | Media playback / Воспроизведение | AndroidX Media3 ExoPlayer/session/UI/MIDI/Transformer, Jellyfin FFmpeg decoder | Apache-2.0 for AndroidX · Jellyfin FFmpeg decoder GPL-3.0 |
 | Dependency injection / Внедрение зависимостей | Dagger/Hilt and compilers | Apache-2.0 |
 | Kotlin/KSP/serialization | Kotlin stdlib/test, coroutines, serialization, immutable collections, KSP | Apache-2.0 |
+| QR invitations / QR-приглашения | CameraX 1.5.2, ZXing Core 3.5.4 | Apache-2.0 |
 | Networking / Сеть | Retrofit, Gson converter, OkHttp, logging interceptor, Gson | Apache-2.0 |
 | Ktor/server transitive stack | Ktor CIO/core, Netty constraints | Apache-2.0 |
 | Media metadata / Обработка тегов и аудио | TagLib, JAudioTagger, Vorbis Java | TagLib Apache-2.0 — verify JAudioTagger/Vorbis Java POMs when versions change |

@@ -106,10 +106,12 @@ internal class Motion {
 internal val LocalMotion = staticCompositionLocalOf { Motion() }
 
 @Composable
-internal fun rememberMotion(id: String, active: Boolean): Motion {
+internal fun rememberMotion(id: String, active: Boolean, visible: Boolean = true): Motion {
     val motion = remember(id) { Motion() }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(motion, owner, active) {
+    LaunchedEffect(motion, owner, active, visible) {
+        // Keep the phase and amplitudes while covered. Resume with a fresh frame clock.
+        if (!visible) return@LaunchedEffect
         if (!active || !ValueAnimator.areAnimatorsEnabled()) {
             while (motion.bass + motion.voice + motion.high > 0) {
                 withFrameNanos { motion.update(null, .024f) }
@@ -353,12 +355,13 @@ internal fun Modifier.livingCover(look: PlayerLook, motion: Motion, stand: Boole
 private fun Motion.trebleLight() = high * .32f + voice * .16f
 
 @Composable
-internal fun StudioCover(song: Song, look: PlayerLook, motion: Motion, stand: Boolean, modifier: Modifier) {
+internal fun StudioCover(song: Song, look: PlayerLook, motion: Motion, stand: Boolean, modifier: Modifier,
+                         target: coil.size.Size = org.toneshelf.presentation.components.SafeOriginalAlbumArtSize) {
     val tint = look.accents(MaterialTheme.colorScheme).first
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         CoverAtmosphere(song, look, motion, stand, Modifier.matchParentSize())
         OptimizedAlbumArt(song.albumArtUriString, song.title,
-            Modifier.fillMaxSize().livingCover(look, motion, stand, tint))
+            Modifier.fillMaxSize().livingCover(look, motion, stand, tint), target)
     }
 }
 
@@ -369,7 +372,7 @@ internal fun StudioCoverPreview(song: Song, look: PlayerLook, playing: Boolean, 
     val (a, b) = look.accents(MaterialTheme.colorScheme)
     Box(Modifier.fillMaxWidth().height(166.dp).clip(RoundedCornerShape(30.dp))
         .background(Brush.linearGradient(listOf(a.copy(.18f), b.copy(.20f)))), contentAlignment = Alignment.Center) {
-        StudioCover(song, look, motion, stand, Modifier.size(124.dp))
+        StudioCover(song, look, motion, stand, Modifier.size(124.dp), coil.size.Size(428, 428))
     }
 }
 

@@ -22,7 +22,7 @@ internal fun personalSource(id: String, path: String?, uri: String?): Boolean {
 internal fun Song.isPersonalTrack() = personalSource(id, path, contentUriString)
 
 // A user-selected folder may contain their own songs. Remember only documents we actually wrote.
-private fun externalFile(document: Uri): String? {
+internal fun externalFile(document: Uri): String? {
     if (document.authority != "com.android.externalstorage.documents") return null
     val id = DocumentsContract.getDocumentId(document)
     val storage = id.substringBefore(':')

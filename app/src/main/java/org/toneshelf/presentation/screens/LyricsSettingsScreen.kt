@@ -258,6 +258,11 @@ fun LyricsSettingsScreen(
                             Icon(painterResource(R.drawable.rounded_lyrics_24), null)
                         },
                     )
+                    val design by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+                    org.toneshelf.library.LineOptions(design.reading,
+                        androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ru", fontSizeDraft) { reading ->
+                        playerViewModel.updateShelf { it.copy(reading = reading.copy(title = it.reading.title)) }
+                    }
                     LyricsSliderItem(
                         title = stringResource(R.string.setcat_lyrics_font_size_title),
                         subtitle = stringResource(R.string.setcat_lyrics_font_size_subtitle),

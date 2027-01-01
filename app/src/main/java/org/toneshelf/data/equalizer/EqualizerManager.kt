@@ -33,14 +33,22 @@ class EqualizerManager @Inject constructor(
     private val _settings = MutableStateFlow(AudioEffectsSettings())
     val settings: StateFlow<AudioEffectsSettings> = _settings.asStateFlow()
     val output = MutableStateFlow(SoundOutput.Speaker)
+    val playlistPreset = MutableStateFlow<String?>(null)
+    val compareDry = MutableStateFlow(false)
     val playbackSettings = combine(
-        settings, output, preferences.outputPresets.distinctUntilChanged(), preferences.customPresetsFlow.distinctUntilChanged()
-    ) { base, route, choices, custom ->
-        val name = choices[route]
-        val preset = if (name == null) null else custom.find { it.name == name }
-            ?: EqualizerPreset.ALL_PRESETS.find { it.name == name }
-        if (preset == null) base else base.copy(bandLevelsDb = preset.bandLevels.toBands())
-    }.stateIn(appScope, SharingStarted.Eagerly, settings.value)
+        settings, output, preferences.outputPresets.distinctUntilChanged(), preferences.customPresetsFlow.distinctUntilChanged(), playlistPreset
+    ) { base, route, choices, custom, playlist ->
+        fun find(name: String?) = custom.find { it.name == name } ?: EqualizerPreset.ALL_PRESETS.find { it.name == name }
+        val override = find(playlist)
+        val preset = override ?: find(choices[route])
+        if (preset == null) base else base.copy(
+            equalizerEnabled = override != null || base.equalizerEnabled,
+            bandLevelsDb = preset.bandLevels.toBands()
+        )
+    }.combine(compareDry) { configured, bypass -> if (bypass) AudioEffectsSettings() else configured }
+        .stateIn(appScope, SharingStarted.Eagerly, settings.value)
+
+    internal fun restoreEdit(value: AudioEffectsSettings) { _settings.value = value }
 
     private val restoreLock = Mutex()
     private var restored = false

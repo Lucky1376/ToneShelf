@@ -107,7 +107,7 @@ fun LibrarySongsTab(
         }
     }
     val currentSongId by remember(playerViewModel) {
-        playerViewModel.stablePlayerState
+        playerViewModel.displayPlayerState
             .map { it.currentSong?.id }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)

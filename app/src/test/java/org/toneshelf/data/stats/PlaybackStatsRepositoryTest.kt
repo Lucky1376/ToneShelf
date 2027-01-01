@@ -481,4 +481,23 @@ class PlaybackStatsRepositoryTest {
         bitrate = 320_000,
         sampleRate = 44_100
     )
+
+    @Test fun consecutivePlaysCountTheirStartsWhileTimeIsMerged() {
+        val repo = createRepository()
+        val midnight = LocalDate.of(2026, 4, 10).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val first = event("1", midnight, 180_000)
+        val rows = listOf(first, first, event("1", midnight + 180_000, 180_000), first.copy(counted = false))
+        val stats = repo.buildSummaryFromEvents(StatsTimeRange.DAY, listOf(song("1")), midnight + 400_000, rows)
+        assertThat(stats.totalDurationMs).isEqualTo(360_000)
+        assertThat(stats.totalPlayCount).isEqualTo(2)
+        assertThat(stats.songs.single().playCount).isEqualTo(2)
+        assertThat(stats.timeline.sumOf { it.playCount }).isEqualTo(2)
+        val night = listOf(event("1", midnight - 60_000, 120_000))
+        val today = repo.buildSummaryFromEvents(StatsTimeRange.DAY, listOf(song("1")), midnight + 80_000, night)
+        assertThat(today.totalDurationMs).isEqualTo(60_000)
+        assertThat(today.totalPlayCount).isEqualTo(0)
+        assertThat(today.timeline.sumOf { it.playCount }).isEqualTo(0)
+        assertThat(repo.buildSummaryFromEvents(StatsTimeRange.ALL, listOf(song("1")), midnight + 80_000, night).totalPlayCount).isEqualTo(1)
+    }
+
 }

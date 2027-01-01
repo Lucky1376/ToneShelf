@@ -1,6 +1,11 @@
 package org.toneshelf
 
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+
 import org.toneshelf.presentation.navigation.navigateSafely
+import org.toneshelf.presentation.navigation.navigateToTopLevelSafely
 
 import android.Manifest
 import android.content.ComponentName
@@ -226,6 +231,7 @@ class MainActivity : ComponentActivity() {
     lateinit var vkMusic: VkMusic
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val pendingLink = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     /** Flips when the system splash view is removed; PixelPlayerSplash starts animating then. */
@@ -263,7 +269,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     combine(
                         userPreferencesRepository.keepScreenAwakeWhilePlayingFlow,
-                        playerViewModel.stablePlayerState
+                        playerViewModel.displayPlayerState
                             .map { state -> state.isPlaying }
                             .distinctUntilChanged(),
                         ::shouldKeepScreenAwake,
@@ -342,9 +348,11 @@ class MainActivity : ComponentActivity() {
                 .currentThemedAlbumArtUri
                 .collectAsStateWithLifecycle()
             val stablePlayerState by playerViewModel
-                .stablePlayerState
+                .displayPlayerState
                 .collectAsStateWithLifecycle()
-            val currentSongId = stablePlayerState.currentSong?.id
+            val currentSongId = stablePlayerState.currentSong?.let { song ->
+                song.albumArtUriString?.takeIf(String::isNotBlank)?.let { song.id + "|" + it }
+            }
             val currentSongScheme = activePlayerColorSchemePair.takeIf {
                 val artworkUri = stablePlayerState.currentSong?.albumArtUriString
                 !artworkUri.isNullOrBlank() && artworkUri == themedAlbumArtUri
@@ -410,13 +418,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val shelfOptions by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
             PixelPlayerTheme(
+                reading = shelfOptions.reading,
                 darkTheme = useDarkTheme,
                 colorSchemePairOverride = appWideNowPlayingScheme ?: customAccentScheme,
                 themePreset = themePreset,
                 interfaceAppearance = interfaceAppearance
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                val backdrop = if (shelfOptions.menuBlur && Build.VERSION.SDK_INT >= 31) {
+                    val radius = animateDpAsState(if (overlayFocused) 8.dp else 0.dp, tween(145), label = "Menu blur")
+                    Modifier.graphicsLayer {
+                        val px = radius.value.toPx()
+                        renderEffect = if (px > .5f) BlurEffect(px, px, TileMode.Clamp) else null
+                    }
+                } else Modifier
+                Box(modifier = Modifier.fillMaxSize().then(backdrop)) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
@@ -500,6 +517,10 @@ class MainActivity : ComponentActivity() {
                 playerViewModel.showPlayer()
             }
 
+            intent.action == android.content.Intent.ACTION_VIEW && intent.data?.scheme == "toneshelf" -> {
+                pendingLink.value = intent.dataString.orEmpty()
+                clearExternalIntentPayload(intent)
+            }
             intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
@@ -619,6 +640,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val resume by playerViewModel.resumeRequest.collectAsStateWithLifecycle()
+        resume?.let { (song, position) ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { playerViewModel.answerResume(null) },
+                title = { androidx.compose.material3.Text(context.getString(R.string.shelf_question)) },
+                text = { androidx.compose.material3.Text(song.title + " · " + org.toneshelf.utils.formatDuration(position)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { playerViewModel.answerResume(true) }) {
+                        androidx.compose.material3.Text(context.getString(R.string.shelf_continue_play))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { playerViewModel.answerResume(false) }) {
+                        androidx.compose.material3.Text(context.getString(R.string.shelf_begin))
+                    }
+                }
+            )
+        }
+
         val isMediaControllerReady by playerViewModel.isMediaControllerReady.collectAsStateWithLifecycle()
         
         val pendingPlaylistNav by _pendingPlaylistNavigation.collectAsStateWithLifecycle()
@@ -649,6 +689,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val invite by pendingLink.collectAsStateWithLifecycle()
+        val linkScope = rememberCoroutineScope()
+        fun afterPlayerCollapse(navigate: () -> Unit) {
+            playerViewModel.collapsePlayerSheet()
+            linkScope.launch {
+                // Changing the bottom bar height mid-collapse cancels the sheet animation.
+                playerViewModel.awaitPlayerCollapse(threshold = 0f)
+                navigate()
+            }
+        }
+        org.toneshelf.connect.AndroidLinkSheet(
+            playerViewModel.links, invite, consumed = { pendingLink.value = null },
+            room = {
+                if (navController.currentDestination?.route == Screen.Devices.route) navController.popBackStack()
+            },
+            devices = {
+                afterPlayerCollapse {
+                    if (navController.currentDestination?.route != Screen.Devices.route) navController.navigateSafely(Screen.Devices.route)
+                }
+            },
+            library = {
+                afterPlayerCollapse {
+                    if (navController.currentDestination?.route != Screen.Library.route) navController.navigateToTopLevelSafely(Screen.Library.route)
+                }
+            }
+        )
         val pendingUpdatesNav by _pendingUpdatesNavigation.collectAsStateWithLifecycle()
         LaunchedEffect(pendingUpdatesNav) {
             if (!pendingUpdatesNav) return@LaunchedEffect
@@ -734,6 +800,7 @@ class MainActivity : ComponentActivity() {
         val routesWithHiddenNavigationBar = remember {
             setOf(
                 Screen.Settings.route,
+                Screen.Devices.route,
                 Screen.MusicServicesSettings.route,
                 Screen.Accounts.route,
                 Screen.PlaylistDetail.route,
@@ -785,7 +852,30 @@ class MainActivity : ComponentActivity() {
         }
 
         val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
-        val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
+        val alwaysCompact by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
+        val shelf by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+        val compactOnScroll = shelf.compactOnScroll && !alwaysCompact && !useNavigationRail && !shouldHideNavigationBar
+        var scrollingDown by remember(currentRoute, compactOnScroll) { mutableStateOf(false) }
+        val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+        val compactScroll = remember(currentRoute, compactOnScroll, threshold) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                private var distance = 0f
+                override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && compactOnScroll) {
+                        val delta = if (available.y > 0) available.y else consumed.y
+                        if (delta * distance < 0f) distance = 0f
+                        distance += delta
+                        if (kotlin.math.abs(distance) >= threshold) {
+                            scrollingDown = distance < 0f
+                            distance = 0f
+                        }
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+            }
+        }
+        val navBarCompactMode = alwaysCompact || scrollingDown
         val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
         val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
         val useSmoothCorners by playerViewModel.useSmoothCorners.collectAsStateWithLifecycle()
@@ -820,12 +910,14 @@ class MainActivity : ComponentActivity() {
             label = "BottomBarPadding"
         )
         val bottomBarPadding = animatedBottomBarPadding
-        val navBarHeight = resolveNavBarSurfaceHeight(navBarStyle, systemNavBarInset, navBarCompactMode)
-        val navBarOccupiedHeight by remember(systemNavBarInset, navBarCompactMode, useNavigationRail) {
-            derivedStateOf {
-                resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-            }
-        }
+        val navBarHeight by animateDpAsState(
+            resolveNavBarSurfaceHeight(navBarStyle, systemNavBarInset, navBarCompactMode),
+            tween(210, easing = FastOutSlowInEasing), label = "Navigation height"
+        )
+        val navBarOccupiedHeight by animateDpAsState(
+            resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail),
+            tween(210, easing = FastOutSlowInEasing), label = "Navigation inset"
+        )
         val navBarVisibilityProgressState = animateFloatAsState(
             targetValue = if (shouldHideNavigationBar) 0f else 1f,
             animationSpec = tween(
@@ -925,7 +1017,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val showPlayerContentInitially by remember {
-                    playerViewModel.stablePlayerState
+                    playerViewModel.displayPlayerState
                         .map { it.currentSong?.id != null }
                         .distinctUntilChanged()
                 }.collectAsStateWithLifecycle(initialValue = false)
@@ -981,6 +1073,7 @@ class MainActivity : ComponentActivity() {
 
                     Scaffold(
                         modifier = Modifier
+                            .nestedScroll(compactScroll)
                             .weight(1f)
                             .fillMaxHeight()
                             .then(
@@ -1153,7 +1246,7 @@ class MainActivity : ComponentActivity() {
                             .fillMaxWidth()
                     ) {
                         val currentSongId by remember {
-                            playerViewModel.stablePlayerState
+                            playerViewModel.displayPlayerState
                                 .map { it.currentSong?.id }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = null)
@@ -1322,6 +1415,20 @@ class MainActivity : ComponentActivity() {
         }, MoreExecutors.directExecutor())
     }
 
+    private var overlayFocused by mutableStateOf(false)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus || android.os.Build.VERSION.SDK_INT < 31) {
+            overlayFocused = false
+            return
+        }
+        val host = window.decorView
+        host.postOnAnimation {
+            if (!isDestroyed && !host.hasWindowFocus()) overlayFocused = host.hasPlayerOverlay()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         LogUtils.d(this, "onStop")
@@ -1438,3 +1545,10 @@ private class DynamicSmoothCornerShape(
         }
     }
 }
+
+// A dialog owns its own application window token. WindowInspector only sees windows of this process.
+internal fun android.view.View.hasPlayerOverlay() =
+    android.view.inspector.WindowInspector.getGlobalWindowViews().any { other ->
+        other !== this && other.isShown &&
+            (other.applicationWindowToken == applicationWindowToken || other.hasWindowFocus())
+    }

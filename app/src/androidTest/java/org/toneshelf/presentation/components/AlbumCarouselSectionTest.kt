@@ -67,8 +67,11 @@ class AlbumCarouselSectionTest {
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
     ) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                MaterialTheme {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides layoutDirection,
+                    LocalMaterialTheme provides MaterialTheme.colorScheme,
+                ) {
                     AlbumCarouselSection(
                         currentSong = queue[currentIndex],
                         queue = queue,

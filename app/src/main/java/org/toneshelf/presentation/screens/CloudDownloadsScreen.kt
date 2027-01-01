@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -108,6 +109,7 @@ import kotlin.math.roundToInt
 @Composable
 fun CloudDownloadsScreen(
     onBack: () -> Unit,
+    playSaved: (android.net.Uri) -> Unit,
     viewModel: CloudDownloadsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -297,6 +299,9 @@ fun CloudDownloadsScreen(
                                 if (track.artist.isNotBlank()) Text(track.artist, style = MaterialTheme.typography.bodyMedium)
                                 if (track.bytes > 0L) Text(android.text.format.Formatter.formatFileSize(LocalContext.current, track.bytes),
                                     style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(onClick = { playSaved(track.uri) }) {
+                                Icon(Icons.Rounded.PlayArrow, stringResource(R.string.presentation_batch_d_cd_play_title, track.title))
                             }
                             IconButton(onClick = { jioToDelete = track }) {
                                 Icon(Icons.Rounded.Delete, stringResource(R.string.delete_action))

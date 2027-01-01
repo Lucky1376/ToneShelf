@@ -94,9 +94,15 @@ fun LibraryFavoritesTab(
     onLocateCurrentSongVisibilityChanged: (Boolean) -> Unit = {},
     onRegisterLocateCurrentSongAction: ((() -> Unit)?) -> Unit = {},
     storageFilter: StorageFilter = StorageFilter.ALL,
-    hasCurrentSong: Boolean = false
+    hasCurrentSong: Boolean = false,
+    reorderSongs: List<Song>? = null,
+    moveFavorite: (Int, Int) -> Unit = { _, _ -> }
 ) {
     val listState = rememberRestoredLazyListState(favoriteSongs)
+    if (reorderSongs != null) {
+        FavoriteOrderList(reorderSongs, listState, playerViewModel, bottomBarHeight, moveFavorite)
+        return
+    }
     val coroutineScope = rememberCoroutineScope()
     val visibilityCallback by rememberUpdatedState(onLocateCurrentSongVisibilityChanged)
     val registerActionCallback by rememberUpdatedState(onRegisterLocateCurrentSongAction)
@@ -113,7 +119,7 @@ fun LibraryFavoritesTab(
         }
     }
     val currentSongId by remember(playerViewModel) {
-        playerViewModel.stablePlayerState
+        playerViewModel.displayPlayerState
             .map { it.currentSong?.id }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)

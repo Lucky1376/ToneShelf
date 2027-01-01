@@ -2,6 +2,7 @@
 
 package org.toneshelf.presentation.screens
 
+import androidx.compose.material.icons.rounded.Menu
 import org.toneshelf.presentation.navigation.navigateSafely
 import org.toneshelf.presentation.components.BackupModuleSelectionDialog
 import java.text.SimpleDateFormat
@@ -12,6 +13,8 @@ import androidx.compose.ui.draw.rotate
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
@@ -322,6 +325,17 @@ fun SettingsCategoryScreen(
         }
     }
 
+    val cuePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val granted = runCatching {
+                require(uri.authority == "com.android.externalstorage.documents")
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess
+            if (granted) playerViewModel.setCueFolder(uri.toString(), true)
+            else Toast.makeText(context, R.string.shelf_cue_denied, Toast.LENGTH_LONG).show()
+        }
+    }
+
     val m3uFolderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -475,6 +489,34 @@ fun SettingsCategoryScreen(
                ) {
                     when (category) {
                         SettingsCategory.LIBRARY -> {
+                            val hidden by playerViewModel.hiddenTracks.collectAsStateWithLifecycle(initialValue = emptyList())
+                            var showHidden by remember { mutableStateOf(false) }
+                            if (hidden.isNotEmpty()) SettingsItem(
+                                title = stringResource(R.string.shelf_hidden_open, hidden.size),
+                                subtitle = stringResource(R.string.shelf_hidden_help),
+                                leadingIcon = { Icon(painterResource(R.drawable.rounded_home_24), null) },
+                                onClick = { showHidden = true }
+                            )
+                            if (showHidden) HiddenTracksDialog(hidden, { showHidden = false }, playerViewModel::restoreSong)
+                            val cueFolders by playerViewModel.cueFolders.collectAsStateWithLifecycle(initialValue = emptySet())
+                            SettingsSubsection(title = stringResource(R.string.shelf_cue)) {
+                                SettingsItem(
+                                    title = stringResource(R.string.shelf_cue_add),
+                                    subtitle = stringResource(R.string.shelf_cue_info),
+                                    leadingIcon = { Icon(Icons.Outlined.Folder, null) },
+                                    trailingIcon = { Icon(Icons.Rounded.ChevronRight, null) },
+                                    onClick = { cuePicker.launch(null) }
+                                )
+                                for (folder in cueFolders.sorted()) {
+                                    val path = remember(folder) { Uri.parse(folder).lastPathSegment.orEmpty() }
+                                    SettingsItem(
+                                        title = path.substringAfterLast('/'), subtitle = path,
+                                        leadingIcon = { Icon(Icons.Rounded.MusicNote, null) },
+                                        trailingIcon = { Text(stringResource(R.string.shelf_cue_remove), color = MaterialTheme.colorScheme.primary) },
+                                        onClick = { playerViewModel.setCueFolder(folder, false) }
+                                    )
+                                }
+                            }
                             SettingsSubsection(title = stringResource(R.string.setcat_library_structure)) {
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_excluded_directories_title),
@@ -723,6 +765,41 @@ fun SettingsCategoryScreen(
                         SettingsCategory.APPEARANCE -> {
                             val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
 
+                            SettingsSubsection(title = stringResource(R.string.shelf_layout)) {
+                                var edit by remember { mutableStateOf("") }
+                                SettingsItem(
+                                    title = stringResource(R.string.shelf_home),
+                                    subtitle = stringResource(R.string.shelf_home_note),
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_home_24), null) },
+                                    onClick = { edit = "home" }
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.shelf_menu),
+                                    subtitle = stringResource(R.string.shelf_menu_note),
+                                    leadingIcon = { Icon(Icons.Rounded.Menu, null) },
+                                    onClick = { edit = "menu" }
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.shelf_buttons),
+                                    subtitle = stringResource(R.string.shelf_buttons_note),
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_shuffle_24), null) },
+                                    onClick = { edit = "buttons" }
+                                )
+                                if (edit == "buttons") org.toneshelf.presentation.components.player.PlayerButtonsEditor(playerViewModel) { edit = "" }
+                                if (edit == "menu") org.toneshelf.presentation.components.SongMenuEditor(playerViewModel) { edit = "" }
+                                if (edit == "home") HomeEditor(playerViewModel) { edit = "" }
+                            }
+                            val textDesign by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+                            if (android.os.Build.VERSION.SDK_INT >= 31) SwitchSettingItem(
+                                title = stringResource(R.string.shelf_menu_blur),
+                                subtitle = stringResource(R.string.shelf_menu_blur_info),
+                                checked = textDesign.menuBlur,
+                                onCheckedChange = { enabled -> playerViewModel.updateShelf { it.copy(menuBlur = enabled) } },
+                                leadingIcon = { Icon(Icons.Rounded.Menu, null) }
+                            )
+                            org.toneshelf.library.TitleOptions(textDesign.reading.title, context.resources.configuration.locales[0].language == "ru") { font ->
+                                playerViewModel.updateShelf { it.copy(reading = it.reading.copy(title = font)) }
+                            }
                             SettingsSubsection(title = stringResource(R.string.setcat_global_theme)) {
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_app_language_label),
@@ -911,6 +988,13 @@ fun SettingsCategoryScreen(
                                     },
                                     modifier = Modifier.settingHighlight("item_appearance_navbar_compact", highlightKey)
                                 )
+                                if (!uiState.navBarCompactMode) SwitchSettingItem(
+                                    title = stringResource(R.string.shelf_nav_collapse),
+                                    subtitle = stringResource(R.string.shelf_nav_collapse_note),
+                                    checked = textDesign.compactOnScroll,
+                                    onCheckedChange = { enabled -> playerViewModel.updateShelf { it.copy(compactOnScroll = enabled) } },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_view_week_24), null) }
+                                )
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_navbar_corner_title),
                                     subtitle = stringResource(R.string.setcat_navbar_corner_subtitle),
@@ -980,6 +1064,48 @@ fun SettingsCategoryScreen(
                             }
                         }
                         SettingsCategory.PLAYBACK -> {
+                            val options by playerViewModel.shelfOptions.collectAsStateWithLifecycle()
+                            SettingsSubsection(title = stringResource(R.string.shelf_queue)) {
+                                Text(stringResource(R.string.shelf_queue_help),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            SettingsSubsection(title = stringResource(R.string.shelf_continuation)) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.shelf_autoplay),
+                                    subtitle = stringResource(R.string.shelf_autoplay_note),
+                                    checked = options.autoplay,
+                                    onCheckedChange = { enabled -> playerViewModel.updateShelf { it.copy(autoplay = enabled) } },
+                                    leadingIcon = { Icon(Icons.Rounded.MusicNote, null) }
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.shelf_skip_chapters),
+                                    subtitle = stringResource(R.string.shelf_skip_chapters_detail),
+                                    checked = options.chapters,
+                                    onCheckedChange = { enabled -> playerViewModel.updateShelf { it.copy(chapters = enabled) } },
+                                    leadingIcon = { Icon(Icons.Rounded.MusicNote, null) }
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.shelf_resume),
+                                    description = stringResource(R.string.shelf_resume_note),
+                                    options = mapOf("off" to stringResource(R.string.shelf_begin), "ask" to stringResource(R.string.shelf_ask),
+                                        "auto" to stringResource(R.string.shelf_auto)),
+                                    selectedKey = options.resume,
+                                    onSelectionChanged = { mode -> playerViewModel.updateShelf { it.copy(resume = mode) } },
+                                    leadingIcon = { Icon(Icons.Rounded.MusicNote, null) }
+                                )
+                                for (start in listOf(true, false)) {
+                                    SliderSettingsItem(
+                                        label = stringResource(if (start) R.string.shelf_fade_in else R.string.shelf_fade_out),
+                                        value = (if (start) options.fadeIn else options.fadeOut).toFloat().coerceIn(0f, 3000f),
+                                        valueRange = 0f..3000f, steps = 29,
+                                        onValueChange = { duration -> playerViewModel.updateShelf {
+                                            if (start) it.copy(fadeIn = duration.toInt()) else it.copy(fadeOut = duration.toInt())
+                                        } },
+                                        valueText = { value -> context.getString(R.string.shelf_ms, value.toInt()) }
+                                    )
+                                }
+                            }
                             SettingsSubsection(title = stringResource(R.string.setcat_background_playback)) {
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_keep_playing_label),
@@ -3079,15 +3205,36 @@ private fun ToneShelfAccentDialog(rgb: Int?, onApply: (Int?) -> Unit, onDismiss:
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.toneshelf_accent)) },
         text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it.take(12) },
-                label = { Text(stringResource(R.string.toneshelf_accent_hex)) },
-                supportingText = { Text(stringResource(R.string.toneshelf_accent_album_priority)) },
-                isError = value.isNotBlank() && !valid,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val presets = listOf(0xD6AE3E, 0xA38AF4, 0xE88268, 0xBD639B, 0x489F82, 0x458ECA, 0x29A5A4, 0x839D45)
+                val names = androidx.compose.ui.res.stringArrayResource(R.array.shelf_accent_names)
+                presets.chunked(4).forEachIndexed { row, values ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        values.forEachIndexed { column, seed ->
+                            val name = names[row * 4 + column]
+                            androidx.compose.material3.Surface(
+                                selected = hex.toIntOrNull(16) == seed,
+                                onClick = { value = "#%06X".format(seed) },
+                                modifier = Modifier.size(46.dp).semantics { contentDescription = name },
+                                shape = androidx.compose.foundation.shape.CircleShape, color = Color(seed or 0xFF000000.toInt())
+                            ) {
+                                if (hex.toIntOrNull(16) == seed) Box(contentAlignment = Alignment.Center) {
+                                    Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = Color.Black)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.take(12) },
+                    label = { Text(stringResource(R.string.toneshelf_accent_hex)) },
+                    supportingText = { Text(stringResource(R.string.toneshelf_accent_album_priority)) },
+                    isError = value.isNotBlank() && !valid,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         },
         confirmButton = {
             TextButton(onClick = { onApply(hex.toInt(16)) }, enabled = valid) {

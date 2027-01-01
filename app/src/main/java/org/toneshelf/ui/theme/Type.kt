@@ -1,5 +1,9 @@
 package org.toneshelf.ui.theme
 
+import org.toneshelf.library.LocalReadingStyle
+import org.toneshelf.library.readingFace
+import org.toneshelf.library.titles
+
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -57,7 +61,7 @@ val MontserratFamily = FontFamily(
 
 val ExpTitleTypography: Typography
     @Composable @ReadOnlyComposable
-    get() = if (LocalUseSystemFont.current) SystemExpTitleTypography else BundledExpTitleTypography
+    get() = (if (LocalUseSystemFont.current) SystemExpTitleTypography else BundledExpTitleTypography).titles(LocalReadingStyle.current.title)
 
 private val BundledExpTitleTypography = expressTitleTypography(MontserratFamily)
 private val SystemExpTitleTypography = expressTitleTypography(FontFamily.Default)
@@ -99,14 +103,16 @@ val RoundedSans: FontFamily
 
 @Composable
 internal fun rememberDisplayFont(vararg keys: Any, bundledFont: () -> FontFamily): FontFamily =
-    if (LocalUseSystemFont.current) FontFamily.Default else remember(*keys, calculation = bundledFont)
+    readingFace(LocalReadingStyle.current.title) ?: if (LocalUseSystemFont.current) FontFamily.Default else remember(*keys, calculation = bundledFont)
 
 @Composable
-internal fun TextStyle.withInterfaceFont(): TextStyle =
-    if (LocalUseSystemFont.current) remember(this) { copy(fontFamily = FontFamily.Default) } else this
+internal fun TextStyle.withInterfaceFont(): TextStyle {
+    val font = readingFace(LocalReadingStyle.current.title) ?: if (LocalUseSystemFont.current) FontFamily.Default else return this
+    return remember(this, font) { copy(fontFamily = font, textGeometricTransform = null) }
+}
 
 @OptIn(ExperimentalTextApi::class)
-private val BundledRoundedSans = FontFamily(
+internal val BundledRoundedSans = FontFamily(
     androidx.compose.ui.text.font.Font(
         resId = R.font.gflex_variable,
         weight = FontWeight.Light,

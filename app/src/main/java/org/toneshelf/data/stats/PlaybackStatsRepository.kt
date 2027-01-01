@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import timber.log.Timber
 
 @Singleton
@@ -64,7 +63,10 @@ class PlaybackStatsRepository @Inject constructor(
         val durationMs: Long,
         val startTimestamp: Long? = null,
         val endTimestamp: Long? = null,
-        val skipped: Boolean? = null
+        val skipped: Boolean? = null,
+        @Transient val source: String? = null,
+        @Transient val device: String? = null,
+        @Transient val counted: Boolean? = null
     )
 
     data class PlaybackHistoryEntry(
@@ -112,7 +114,8 @@ class PlaybackStatsRepository @Inject constructor(
     data class PlaybackSegment(
         val songId: String,
         val startMillis: Long,
-        val endMillis: Long
+        val endMillis: Long,
+        val playStarts: List<Long>
     ) {
         val durationMs: Long
             get() = (endMillis - startMillis).coerceAtLeast(0L)
@@ -261,7 +264,7 @@ class PlaybackStatsRepository @Inject constructor(
         val effectiveEnd = overallSpans.maxOfOrNull { it.endMillis } ?: endBound
 
         val totalDuration = overallSpans.sumOf { it.durationMs }
-        val totalPlays = segmentsBySong.values.sumOf { it.size }
+        val totalPlays = segmentsBySong.values.sumOf { group -> group.sumOf { it.playStarts.size } }
         val uniqueSongs = segmentsBySong.keys.size
 
         val allSongs = segmentsBySong
@@ -276,7 +279,7 @@ class PlaybackStatsRepository @Inject constructor(
                     artist = artist,
                     albumArtUri = song.albumArtUriString,
                     totalDurationMs = segmentsForSong.sumOf { it.durationMs },
-                    playCount = segmentsForSong.size
+                    playCount = segmentsForSong.sumOf { it.playStarts.size }
                 )
             }
             .sortedWith(
@@ -308,7 +311,7 @@ class PlaybackStatsRepository @Inject constructor(
                 GenrePlaybackSummary(
                     genre = genre,
                     totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
+                    playCount = flattened.sumOf { it.playStarts.size },
                     uniqueArtists = uniqueArtists
                 )
             }
@@ -363,7 +366,7 @@ class PlaybackStatsRepository @Inject constructor(
             spans = overallSpans,
             fallbackStart = effectiveStart ?: endBound
         )
-        val timelineEntries = accumulateTimelineEntries(timelineBuckets, overallSpans)
+        val timelineEntries = accumulateTimelineEntries(timelineBuckets, overallSpans, segmentsBySong.values.flatten().flatMap { it.playStarts })
 
         val topArtists = segmentsBySong.entries
             .flatMap { (songId, segmentsForSong) ->
@@ -385,7 +388,7 @@ class PlaybackStatsRepository @Inject constructor(
                 ArtistPlaybackSummary(
                     artist = artist,
                     totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
+                    playCount = flattened.sumOf { it.playStarts.size },
                     uniqueSongs = uniqueSongCount
                 )
             }
@@ -411,7 +414,7 @@ class PlaybackStatsRepository @Inject constructor(
                     album = album,
                     albumArtUri = firstSong?.albumArtUriString,
                     totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
+                    playCount = flattened.sumOf { it.playStarts.size },
                     uniqueSongs = uniqueSongCount
                 )
             }
@@ -666,10 +669,30 @@ class PlaybackStatsRepository @Inject constructor(
         notifyStatsChanged()
     }
 
-    private suspend fun readEvents() = journalEvents().filterNot { it.skipped == true }
+    private suspend fun readEvents() = journalEvents().filter { it.skipped != true || it.durationMs > 0 }
 
     /** Keep backups intact. Older versions could record service streams and indexed downloads. */
     internal suspend fun journalEvents(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
+        val own = localJournalEvents()
+        if (musicDao == null) return@withContext own
+        val shared = org.toneshelf.connect.importedListens(File(context.noBackupFilesDir, "links"))
+        if (shared.isEmpty()) return@withContext own
+        val excluded = musicDao.serviceAudioIds().toHashSet()
+        val blocked = context.serviceAudioPaths()
+        val present = shared.mapNotNull { it.track.toLongOrNull() }.distinct().chunked(500)
+            .flatMap { musicDao.getSongsByIdsListSimple(it) }
+            .filter { it.id !in excluded && it.filePath !in blocked }
+            .associate { it.id.toString() to File(it.filePath) }
+        val added = shared.mapNotNull { (id, event) ->
+            val file = present[id] ?: return@mapNotNull null
+            if (!org.toneshelf.connect.verifiedListen(file, event.hash)) return@mapNotNull null
+            val end = event.start + event.length
+            PlaybackEvent(id, end, event.length, event.start, end, event.skip, event.source, event.device, event.counted)
+        }
+        (own + added).sortedBy { it.timestamp }
+    }
+
+    internal suspend fun localJournalEvents(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
         loadLock.withLock {
             synchronized(fileLock) { cachedEvents }?.let { return@withLock it }
             val version = refreshFlow.value
@@ -771,7 +794,8 @@ class PlaybackStatsRepository @Inject constructor(
                 timestamp = clippedEnd,
                 durationMs = clippedDuration,
                 startTimestamp = clippedStart,
-                endTimestamp = clippedEnd
+                endTimestamp = clippedEnd,
+                counted = start >= lower && event.counted != false && (event.skipped != true || event.counted == true)
             )
         }
     }
@@ -783,19 +807,24 @@ class PlaybackStatsRepository @Inject constructor(
         val segments = mutableListOf<PlaybackSegment>()
         var currentStart = sorted.first().startMillis()
         var currentEnd = sorted.first().endMillis()
-        for (index in 1 until sorted.size) {
-            val event = sorted[index]
+        var starts = mutableListOf<Long>()
+        var countedEnd = Long.MIN_VALUE
+        for (event in sorted) {
             val start = event.startMillis()
             val end = event.endMillis()
-            if (start <= currentEnd + SEGMENT_JOIN_TOLERANCE_MS) {
-                currentEnd = max(currentEnd, end)
-            } else {
-                segments += PlaybackSegment(songId, currentStart, currentEnd)
+            if (start > currentEnd) {
+                segments += PlaybackSegment(songId, currentStart, currentEnd, starts)
                 currentStart = start
-                currentEnd = end
+                starts = mutableListOf()
             }
+            // Touching repeats and short crossfades are distinct. A duplicated log covers most of the same play.
+            if (event.counted == true) {
+                if (countedEnd <= start || countedEnd - start <= (end - start) / 2) starts += start
+                countedEnd = max(countedEnd, end)
+            }
+            currentEnd = max(currentEnd, end)
         }
-        segments += PlaybackSegment(songId, currentStart, currentEnd)
+        segments += PlaybackSegment(songId, currentStart, currentEnd, starts)
         return segments
     }
 
@@ -1074,11 +1103,16 @@ class PlaybackStatsRepository @Inject constructor(
 
     private fun accumulateTimelineEntries(
         buckets: List<TimelineBucket>,
-        spans: List<PlaybackSpan>
+        spans: List<PlaybackSpan>,
+        starts: List<Long>
     ): List<TimelineEntry> {
         if (buckets.isEmpty()) return emptyList()
         val durationByBucket = LongArray(buckets.size)
-        val playCountByBucket = DoubleArray(buckets.size)
+        val playCountByBucket = IntArray(buckets.size)
+        for (start in starts) {
+            val index = buckets.indexOfFirst { start >= it.startMillis && (start < it.endMillis || it.inclusiveEnd && start == it.endMillis) }
+            if (index >= 0) playCountByBucket[index]++
+        }
         spans.forEach { span ->
             val spanStart = span.startMillis
             val spanEnd = span.endMillis
@@ -1091,7 +1125,6 @@ class PlaybackStatsRepository @Inject constructor(
                 val overlap = (overlapEnd - overlapStart).coerceAtLeast(0L)
                 if (overlap > 0) {
                     durationByBucket[index] += overlap
-                    playCountByBucket[index] += overlap.toDouble() / spanDuration.toDouble()
                 }
             }
         }
@@ -1099,7 +1132,7 @@ class PlaybackStatsRepository @Inject constructor(
             TimelineEntry(
                 label = bucket.label,
                 totalDurationMs = durationByBucket[index],
-                playCount = playCountByBucket[index].roundToInt()
+                playCount = playCountByBucket[index]
             )
         }
     }

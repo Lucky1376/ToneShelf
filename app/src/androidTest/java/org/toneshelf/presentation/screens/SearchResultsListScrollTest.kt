@@ -46,7 +46,7 @@ class SearchResultsListScrollTest {
     private val albumsHeader = context.getString(R.string.library_tab_albums)
 
     private val playerViewModel = mockk<PlayerViewModel>(relaxed = true) {
-        every { stablePlayerState } returns MutableStateFlow(StablePlayerState())
+        every { displayPlayerState } returns MutableStateFlow(StablePlayerState())
     }
 
     private val songItems: List<SearchResultItem> = (1..SONG_COUNT).map { index ->

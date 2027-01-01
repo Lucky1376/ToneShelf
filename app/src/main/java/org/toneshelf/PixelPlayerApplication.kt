@@ -104,6 +104,8 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
         override fun onResume(owner: LifecycleOwner) {
             // Image access can change while system settings is open, without restarting us.
             startupScope.launch { folderArtworkSettingsCoordinator.get().reconcile() }
+            // WorkManager initialization for the optional update check can wait for the UI.
+            startupScope.launch { updateCheckScheduler.get().start() }
         }
 
         override fun onStop(owner: LifecycleOwner) {
@@ -145,8 +147,6 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
         syncManager.get().start()
 
         m3uSyncCoordinator.get().start()
-
-        updateCheckScheduler.get().start()
 
         advancedPerformanceDiagnosticsController.get().start(startupScope)
 

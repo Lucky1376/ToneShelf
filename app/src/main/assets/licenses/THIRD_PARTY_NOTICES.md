@@ -19,9 +19,10 @@ PixelPlayerOSS распространяется по GNU GPL v3.0 и включ�
 
 | Component / Компонент | Copyright / Авторы | License / Лицензия |
 | --- | --- | --- |
-| AndroidX / Jetpack (Compose, Material 3, Media3, Room, Paging, Navigation, Lifecycle, WorkManager, Glance, Security, Graphics Shapes) | The Android Open Source Project | Apache 2.0 |
+| AndroidX / Jetpack (Compose, Material 3, Media3, CameraX, Room, Paging, Navigation, Lifecycle, WorkManager, Glance, Security, Graphics Shapes) | The Android Open Source Project | Apache 2.0 |
 | Material Components for Android | Google | Apache 2.0 |
 | Kotlin standard library and kotlinx (coroutines, serialization, collections-immutable) | JetBrains s.r.o. and Kotlin contributors | Apache 2.0 |
+| ZXing Core 3.5.4 | ZXing authors | Apache 2.0 |
 | Dagger / Hilt | The Dagger Authors (Google) | Apache 2.0 |
 | Accompanist (permissions, drawable-painter) | Google | Apache 2.0 |
 | Coil | Coil Contributors | Apache 2.0 |

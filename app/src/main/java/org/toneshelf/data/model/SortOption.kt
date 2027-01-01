@@ -227,6 +227,11 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object PlaylistManual : SortOption(
+        storageKey = "playlist_manual",
+        displayName = "Custom order",
+        methodLabelRes = R.string.shelf_manual
+    )
     object PlaylistNameAZ : SortOption(
         storageKey = "playlist_name_az",
         displayName = "Name (A-Z)",
@@ -260,6 +265,11 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object LikedManual : SortOption(
+        storageKey = "liked_manual",
+        displayName = "Custom order",
+        methodLabelRes = R.string.shelf_manual
+    )
     object LikedSongTitleAZ : SortOption(
         storageKey = "liked_title_az",
         displayName = "Title (A-Z)",
@@ -610,7 +620,8 @@ sealed class SortOption(
 
         val PLAYLISTS: List<SortOption> by lazy {
             listOf(
-                PlaylistNameAZ,
+                PlaylistManual,
+            PlaylistNameAZ,
                 PlaylistNameZA,
                 PlaylistDateCreated,
                 PlaylistDateCreatedAsc
@@ -651,7 +662,8 @@ sealed class SortOption(
 
         val LIKED: List<SortOption> by lazy {
             listOf(
-                LikedSongTitleAZ,
+                LikedManual,
+            LikedSongTitleAZ,
                 LikedSongTitleZA,
                 LikedSongArtist,
                 LikedSongArtistDesc,

@@ -43,6 +43,28 @@ class ThemeStateHolderArtworkTest {
     private val oldScheme = scheme(Color.Red)
     private val newScheme = scheme(Color.Blue)
 
+    @Test
+    fun lateColorsCannotOverwriteNewArtworkOrAPlaceholder() = runTest {
+        val holder = holder()
+        val red = mockk<Uri>()
+        val blue = mockk<Uri>()
+        every { red.toString() } returns "red"
+        every { blue.toString() } returns "blue"
+        coEvery { processor.getOrGenerateColorScheme("blue", any(), any(), any()) } returns newScheme
+        repeat(2) { iteration ->
+            val fetch = kotlinx.coroutines.CompletableDeferred<ColorSchemePair>()
+            coEvery { processor.getOrGenerateColorScheme("red", any(), any(), any()) } coAnswers { fetch.await() }
+            val earlier = launch { holder.extractAndGenerateColorScheme(red, "red") }
+            runCurrent()
+            if (iteration == 0) holder.extractAndGenerateColorScheme(blue, "blue")
+            else holder.extractAndGenerateColorScheme(null, null)
+            fetch.complete(oldScheme)
+            earlier.join()
+            assertEquals(if (iteration == 0) newScheme else null, holder.currentAlbumArtColorSchemePair.value)
+            assertEquals(if (iteration == 0) "blue" else null, holder.currentAlbumArtUri.value)
+        }
+    }
+
     @BeforeEach
     fun setUpArtworkVersion() {
         mockkObject(AlbumArtUtils)

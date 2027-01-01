@@ -94,6 +94,15 @@ fun AppNavigation(
 ) {
     var startDestination by remember { mutableStateOf<String?>(null) }
 
+    @Composable fun linkedServiceBlocked(): Boolean {
+        if (!org.toneshelf.connect.linkActive(playerViewModel.links)) return false
+        LaunchedEffect(Unit) {
+            playerViewModel.links.blockService()
+            navController.popBackStack()
+        }
+        return true
+    }
+
     LaunchedEffect(Unit) {
         startDestination = userPreferencesRepository.launchTabFlow
             .first()
@@ -237,6 +246,11 @@ fun AppNavigation(
                     )
                 }
             }
+            composable(Screen.Devices.route) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    org.toneshelf.connect.DeviceSettings(playerViewModel.links) { navController.popBackStack() }
+                }
+            }
             composable(Screen.AiSettings.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     AiSettingsPage(onBack = { navController.popBackStack() })
@@ -244,6 +258,7 @@ fun AppNavigation(
             }
             composable(Screen.MusicServicesSettings.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    if (linkedServiceBlocked()) return@ScreenWrapper
                     MusicServicesSettingsScreen(hiltViewModel(), onBack = { navController.popBackStack() })
                 }
             }
@@ -259,6 +274,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) { entry ->
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    if (linkedServiceBlocked()) return@ScreenWrapper
                     YandexMusicScreen(
                         hiltViewModel(), playerViewModel,
                         entry.arguments?.getLong("artistId") ?: 0L,
@@ -279,6 +295,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) { entry ->
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    if (linkedServiceBlocked()) return@ScreenWrapper
                     VkMusicScreen(
                         hiltViewModel(), playerViewModel,
                         entry.arguments?.getString("track").orEmpty(),
@@ -289,6 +306,7 @@ fun AppNavigation(
             }
             composable(Screen.OnlineServices.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    if (linkedServiceBlocked()) return@ScreenWrapper
                     OnlineSettingsPage(onBack = { navController.popBackStack() })
                 }
             }
@@ -672,10 +690,10 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) {
                 val initialMiniplayerVisible = remember(playerViewModel) {
-                    playerViewModel.stablePlayerState.value.currentSong != null
+                    playerViewModel.displayPlayerState.value.currentSong != null
                 }
                 val isMiniplayerVisible by remember(playerViewModel) {
-                    playerViewModel.stablePlayerState
+                    playerViewModel.displayPlayerState
                         .map { state -> state.currentSong != null }
                         .distinctUntilChanged()
                 }.collectAsStateWithLifecycle(initialValue = initialMiniplayerVisible)
@@ -753,7 +771,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    CloudDownloadsScreen(onBack = { navController.popBackStack() })
+                    CloudDownloadsScreen(onBack = { navController.popBackStack() }, playSaved = playerViewModel::playSavedAudio)
                 }
             }
             composable(

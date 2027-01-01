@@ -1,5 +1,8 @@
 package org.toneshelf.presentation.components.player
 
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.toneshelf.presentation.viewmodel.PlayerViewModel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,17 +29,15 @@ import org.toneshelf.presentation.components.rememberModalSheetState
 import org.toneshelf.ui.theme.RoundedSans
 import kotlinx.coroutines.launch
 
-/**
- * The playback speed picker, reachable from the player. It edits the same persisted
- * preference as Settings, so the speed survives player swaps, crossfades and restarts.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaybackSpeedBottomSheet(
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
+    player: PlayerViewModel,
     onDismiss: () -> Unit,
 ) {
+    val speed by player.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
+    val linked = org.toneshelf.connect.linkActive(player.links)
+    var onlyHere by remember { mutableStateOf(true) }
     val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
@@ -59,14 +60,21 @@ fun PlaybackSpeedBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            PlaybackSpeedControls(
-                speed = speed,
-                onSpeedChange = onSpeedChange,
-                titleStyle = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = RoundedSans,
-                    fontWeight = FontWeight.Bold
+            if (linked) Text(stringResource(R.string.shelf_linked_speed))
+            else {
+                androidx.compose.material3.FilterChip(
+                    selected = onlyHere, onClick = { onlyHere = !onlyHere },
+                    label = { Text(stringResource(if (onlyHere) R.string.shelf_speed_track else R.string.shelf_speed_global)) }
                 )
-            )
+                PlaybackSpeedControls(
+                    speed = speed,
+                    onSpeedChange = if (onlyHere) player::setTrackSpeed else player::setDefaultSpeed,
+                    titleStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
 
             Button(
                 onClick = {

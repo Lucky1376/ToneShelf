@@ -10,6 +10,7 @@ sealed class Screen(val route: String) {
     object Search : Screen("search")
     object Library : Screen("library")
     object Settings : Screen("settings")
+    object Devices : Screen("my_devices")
     object AiSettings : Screen("toneshelf_ai_settings")
     object OnlineServices : Screen("toneshelf_online_services")
     object MusicServicesSettings : Screen("music_services_settings")

@@ -103,6 +103,7 @@ fun HomeGradientTopBar(
     onMoreOptionsClick: () -> Unit,
     onBetaClick: () -> Unit,
     onStreamingClick: () -> Unit,
+    roomAction: @Composable () -> Unit,
     onMenuClick: () -> Unit,
     isScrolled: Boolean = false,
 ) {
@@ -138,7 +139,19 @@ fun HomeGradientTopBar(
                         contentDescription = stringResource(R.string.sidebar_open)
                     )
                 }
-                FilledTonalButton(
+                val stable = stringResource(R.string.presentation_batch_g_topbar_build_stable)
+                val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                if (width < 420 * androidx.compose.ui.platform.LocalDensity.current.fontScale) {
+                    FilledIconButton(
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        onClick = onBetaClick
+                    ) {
+                        Icon(painterResource(R.drawable.rounded_check_circle_24), contentDescription = stable)
+                    }
+                } else FilledTonalButton(
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -148,7 +161,7 @@ fun HomeGradientTopBar(
                     onClick = onBetaClick
                 ) {
                     Text(
-                        text = stringResource(R.string.presentation_batch_g_topbar_build_stable),
+                        text = stable,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -160,6 +173,7 @@ fun HomeGradientTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(end = 14.dp)
             ) {
+                roomAction()
                 FilledIconButton(
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

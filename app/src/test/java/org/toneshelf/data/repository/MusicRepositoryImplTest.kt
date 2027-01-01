@@ -148,7 +148,7 @@ class MusicRepositoryImplTest {
 
     @Test
     fun `artist search keeps manually chosen photos ahead of folder art`() = runTest(testDispatcher) {
-        every { mockMusicDao.searchArtists("Artist", any(), any()) } returns flowOf(
+        every { mockMusicDao.searchArtists("", any(), any()) } returns flowOf(
             listOf(ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg", customImageUri = "/custom.jpg"))
         )
         assertEquals("/custom.jpg", musicRepository.searchArtists("Artist").first().single().effectiveImageUrl)
@@ -473,10 +473,13 @@ class MusicRepositoryImplTest {
         @BeforeEach
         fun stubSearchSources() {
             every { mockUserPreferencesRepository.minTracksPerAlbumFlow } returns flowOf(1)
-            every { mockMusicDao.searchSongsLimited("aurora", any(), any(), any()) } returns flowOf(auroraSongs)
-            every { mockMusicDao.searchAlbums("aurora", any<List<String>>(), any<Boolean>(), any<Int>()) } returns
+            every { mockMusicDao.searchLabels(any(), any()) } returns flowOf(auroraSongs.map {
+                org.toneshelf.data.database.SongSearchLabel(it.id, it.title, it.artistName)
+            })
+            coEvery { mockMusicDao.getSongsByIdsListSimple(listOf(2L, 1L)) } returns auroraSongs
+            every { mockMusicDao.getAlbums(any(), any(), any(), any()) } returns
                 flowOf(listOf(AlbumEntity(201L, "Low Tide", "Aurora Fields", 101L, null, 3, 0L, 2021)))
-            every { mockMusicDao.searchArtists("aurora", any(), any()) } returns
+            every { mockMusicDao.searchArtists("", any(), any()) } returns
                 flowOf(listOf(ArtistEntity(101L, "Aurora Fields", 8, null)))
             every { mockPlaylistPreferencesRepository.userPlaylistsFlow } returns flowOf(
                 listOf(
@@ -493,7 +496,7 @@ class MusicRepositoryImplTest {
             val songs = musicRepository.searchAll("aurora", SearchFilterType.SONGS).first()
 
             assertEquals(all.filterIsInstance<SearchResultItem.SongItem>(), songs)
-            assertEquals(listOf("1", "2"), songs.map { (it as SearchResultItem.SongItem).song.id })
+            assertEquals(listOf("2", "1"), songs.map { (it as SearchResultItem.SongItem).song.id })
         }
 
         @Test
@@ -514,7 +517,7 @@ class MusicRepositoryImplTest {
             val results = musicRepository.searchAll("well meet again", SearchFilterType.LYRICS).first()
 
             assertEquals(listOf("33"), results.filterIsInstance<SearchResultItem.SongItem>().map { it.song.id })
-            verify(exactly = 0) { mockMusicDao.searchSongsLimited(any(), any(), any(), any()) }
+            verify(exactly = 0) { mockMusicDao.searchLabels(any(), any()) }
         }
 
         @Test

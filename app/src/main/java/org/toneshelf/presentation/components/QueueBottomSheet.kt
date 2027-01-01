@@ -205,6 +205,44 @@ import androidx.compose.ui.semantics.semantics
 import kotlin.math.abs
 import kotlinx.collections.immutable.ImmutableList
 
+@Composable
+internal fun rememberRoomQueue(links: org.toneshelf.connect.LinkHub): org.toneshelf.connect.LinkUi {
+    val room by remember(links) {
+        links.state.map { it.copy(now = it.now.copy(position = 0L)) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = links.state.value)
+    return room
+}
+
+@Composable
+internal fun RoomQueueList(
+    links: org.toneshelf.connect.LinkHub,
+    room: org.toneshelf.connect.LinkUi,
+    modifier: Modifier,
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState()
+) {
+    val nextUp = room.nextUp
+    LazyColumn(state = listState, modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 18.dp)) {
+        room.now.media?.let { song ->
+            item("playing") {
+                Text(links.t("Сейчас играет","Now playing"), Modifier.padding(8.dp), style = MaterialTheme.typography.labelLarge)
+                org.toneshelf.connect.RoomQueueRow(links, org.toneshelf.connect.RoomEntry(song.key,
+                    song.title, song.artist, room.now.by, song.duration), false)
+            }
+        }
+        item("up_next") {
+            Text(if (nextUp.isEmpty()) links.t("Очередь пуста","Queue is empty") else links.t("Далее","Up next"),
+                Modifier.padding(8.dp), style = MaterialTheme.typography.labelLarge)
+        }
+        items(nextUp.size, key = { i -> nextUp[i].key.takeIf(String::isNotEmpty)?.let { "guest-$it" } ?: "host-$i" }) { i ->
+            val entry = nextUp[i]
+            org.toneshelf.connect.RoomQueueRow(links, entry,
+                entry.key.isNotEmpty() && (room.hosting || entry.key in room.ownQueue), Modifier.animateItem())
+        }
+    }
+}
+
 private data class QueueUndoBarProjection(
     val isVisible: Boolean = false,
     val removedSongTitle: String = ""
@@ -293,6 +331,11 @@ fun QueueBottomSheet(
         isFabExpanded = false
     }
 
+    val links = viewModel.links
+    val room = rememberRoomQueue(links)
+    val shared = room.hasSharedQueue
+    val suggested by viewModel.suggestedPositions.collectAsStateWithLifecycle()
+    val nextUp = if (shared) room.nextUp else emptyList()
     val currentSongIndex = remember(queue, currentSongId, currentMediaItemIndex) {
         if (currentMediaItemIndex in queue.indices && queue[currentMediaItemIndex].id == currentSongId) {
             currentMediaItemIndex
@@ -305,7 +348,7 @@ fun QueueBottomSheet(
     val showQueueHistory = settingsState.showQueueHistory
     // Kept as State and read only where it is shown, so a speed change does not recompose
     // the whole sheet.
-    val playbackSpeed = settingsViewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val playbackSpeed = viewModel.playbackSpeed.collectAsStateWithLifecycle(initialValue = 1f)
 
     val queueIndexOffset = if (showQueueHistory || currentSongIndex < 0) 0 else currentSongIndex
 
@@ -736,14 +779,15 @@ fun QueueBottomSheet(
 
                 QueueHeaderSection(
                     isPlaying = isPlaying,
-                    queueSourceName = currentQueueSourceName,
-                    queueCount = displaySongCount,
+                    queueSourceName = if (shared) room.roomTitle.ifEmpty { room.hostName.ifEmpty { links.t("Пульт", "Remote") } } else currentQueueSourceName,
+                    queueCount = if (shared) nextUp.size else displaySongCount,
                     topPadding = headerTopPadding,
                     onPrevious = { viewModel.previousSong() },
                     onPlayPause = { viewModel.playPause() },
                     onNext = { viewModel.nextSong() },
                     onLocateCurrentSong = {
-                        if (currentSongDisplayIndex in 0..<displaySongCount) {
+                        if (shared) queueCoroutineScope.launch { listState.animateScrollToItem(0) }
+                        else if (currentSongDisplayIndex in 0..<displaySongCount) {
                             queueCoroutineScope.launch {
                                 val firstVisible = listState.firstVisibleItemIndex
                                 if (abs(currentSongDisplayIndex - firstVisible) > 20) {
@@ -759,7 +803,14 @@ fun QueueBottomSheet(
                         .then(directSheetDragModifier)
                 )
 
-                if (displaySongCount == 0) {
+                if (!shared && suggested.any { it > currentSongIndex }) {
+                    androidx.compose.material3.TextButton(onClick = viewModel::clearSuggestions) {
+                        Text(stringResource(R.string.shelf_clear_auto))
+                    }
+                }
+                if (shared) {
+                    RoomQueueList(links, room, Modifier.fillMaxWidth().weight(1f).nestedScroll(listDragConnection), listState)
+                } else if (displaySongCount == 0) {
                     Box(
                         modifier         = Modifier
                             .fillMaxWidth()
@@ -853,6 +904,7 @@ fun QueueBottomSheet(
                                         onClick = { onPlaySong(song, queueIndex) },
                                         song = song,
                                         isCurrentSong = index == currentSongDisplayIndex,
+                                            automatic = queueIndexOffset + index in suggested,
                                         isPlaying = isPlaying && isVisible,
                                         isDragging = isDragging,
                                         onRemoveClick = { onRemoveSong(song.id) },
@@ -915,7 +967,7 @@ fun QueueBottomSheet(
                 }
             }
 
-            Box(
+            if (!shared) Box(
                 modifier = Modifier.fillMaxSize()
             ) {
                 val fabSpacing = 16.dp
@@ -1105,7 +1157,7 @@ fun QueueBottomSheet(
                     .distinctUntilChanged()
             }.collectAsStateWithLifecycle(initialValue = QueueUndoBarProjection())
             AnimatedVisibility(
-                visible = queueUndoBarState.isVisible,
+                visible = !shared && queueUndoBarState.isVisible,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -1173,8 +1225,7 @@ fun QueueBottomSheet(
             // Through the persisted preference, not the controller: MusicService re-applies it
             // on every player swap and crossfade.
             PlaybackSpeedBottomSheet(
-                speed = playbackSpeed.value,
-                onSpeedChange = settingsViewModel::setPlaybackSpeed,
+                player = viewModel,
                 onDismiss = { showSpeedSheet = false }
             )
         }
@@ -1935,7 +1986,8 @@ fun QueuePlaylistSongItem(
     swipeStateIdentity: Long = 0L,
     onDismissSong: () -> Unit = {},
     isFromPlaylist: Boolean,
-    selectionChecked: Boolean? = null
+    selectionChecked: Boolean? = null,
+    automatic: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -2133,7 +2185,8 @@ fun QueuePlaylistSongItem(
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            (if (automatic) stringResource(R.string.shelf_suggested) + " · " else "") + song.displayArtist,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
                         )

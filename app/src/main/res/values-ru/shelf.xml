@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shelf_continuation">Продолжение прослушивания</string>
+    <string name="shelf_autoplay">Похожие треки после очереди</string>
+    <string name="shelf_autoplay_note">Подборка из медиатеки по исполнителю, жанру и альбому.</string>
+    <string name="shelf_clear_auto">Убрать подборку</string>
+    <string name="shelf_suggested">Подборка</string>
+    <string name="shelf_resume">Продолжать длинные записи</string>
+    <string name="shelf_resume_note">Запоминать позицию в записях от 15 минут.</string>
+    <string name="shelf_ask">Спрашивать</string>
+    <string name="shelf_auto">Автоматически</string>
+    <string name="shelf_begin">С начала</string>
+    <string name="shelf_continue_play">Продолжить</string>
+    <string name="shelf_question">Продолжить прослушивание?</string>
+    <string name="shelf_fade_in">Плавный старт</string>
+    <string name="shelf_fade_out">Затухание при паузе</string>
+    <string name="shelf_ms">%1$d мс</string>
+    <string name="shelf_last">В конец очереди</string>
+    <string name="shelf_remaining">Показать оставшееся время</string>
+    <string name="shelf_duration">Показать длительность</string>
+    <string name="shelf_hold">Удерживай для сравнения</string>
+    <string name="shelf_dry">Без эффектов</string>
+    <string name="shelf_undo">Отменить</string>
+    <string name="shelf_curve_help">Перетяни точку или нажми дважды для сброса полосы.</string>
+    <string name="shelf_preset">Эквалайзер плейлиста</string>
+    <string name="shelf_device_sound">Звук устройства</string>
+    <string name="shelf_preset_active">Пресет плейлиста · %1$s</string>
+    <string name="shelf_pin">Закрепить на главной</string>
+    <string name="shelf_unpin">Открепить от главной</string>
+    <string name="shelf_pins">Закреплённое</string>
+    <string name="shelf_home">Разделы главной</string>
+    <string name="shelf_home_note">Порядок и видимость разделов</string>
+    <string name="shelf_mix">Ваш микс</string>
+    <string name="shelf_daily">Микс дня</string>
+    <string name="shelf_recent">Недавно слушали</string>
+    <string name="shelf_added">Недавно добавленные</string>
+    <string name="shelf_stats">Статистика прослушивания</string>
+    <string name="shelf_recap">Итоги года</string>
+    <string name="shelf_playlist">Плейлист</string>
+    <string name="shelf_home_empty">Выбрать разделы главной</string>
+    <string name="shelf_layout">Разделы и действия</string>
+    <string name="shelf_manual">Свой порядок</string>
+    <string name="shelf_hide">Скрыть из медиатеки</string>
+    <string name="shelf_hide_note">Файл останется на устройстве. Вернуть трек можно в настройках медиатеки.</string>
+    <string name="shelf_hidden">Скрытые треки</string>
+    <string name="shelf_restore">Вернуть</string>
+    <string name="shelf_hide_ok">Скрыть</string>
+    <string name="shelf_cancel">Отмена</string>
+    <string name="shelf_send">Отправить на устройство</string>
+    <string name="shelf_menu">Меню трека</string>
+    <string name="shelf_customize">Настроить меню</string>
+    <string name="shelf_menu_note">Выбор и порядок команд</string>
+    <string name="shelf_tone">Поставить на звонок</string>
+    <string name="shelf_file">Удалить файл или управлять загрузкой</string>
+    <string name="shelf_room_queue">В очередь комнаты</string>
+    <string name="shelf_linked_speed">Во время совместного прослушивания скорость фиксирована на 1×.</string>
+    <string name="shelf_speed_track">Только для этого трека</string>
+    <string name="shelf_speed_global">Для всех треков</string>
+    <string name="shelf_buttons">Кнопки под обложкой</string>
+    <string name="shelf_buttons_note">На панели поместится до пяти кнопок. Остальные команды будут в меню «Ещё».</string>
+    <string name="shelf_timer">Таймер сна</string>
+    <string name="shelf_equalizer">Эквалайзер</string>
+    <string name="shelf_queue">Очередь</string>
+    <string name="shelf_lyrics">Текст песни</string>
+    <string name="shelf_info">О треке</string>
+    <string name="shelf_more">Ещё</string>
+    <string name="shelf_chapter_numbered">Глава %1$d</string>
+    <string name="shelf_chapters_title">Главы</string>
+    <string name="shelf_chapters_show">Показать главы</string>
+    <string name="shelf_skip_chapters">Кнопки «Назад» и «Далее» переключают главы</string>
+    <string name="shelf_skip_chapters_detail">Главы — это отметки внутри одной записи, например части подкаста. Настройка действует только для файлов, где есть такие отметки.</string>
+    <string name="shelf_cue">Альбомы CUE</string>
+    <string name="shelf_cue_add">Добавить папку с разметкой</string>
+    <string name="shelf_cue_info">Файл .cue хранит границы песен в одной длинной записи. Выбери папку с обоими файлами, чтобы песни появились по отдельности.</string>
+    <string name="shelf_cue_denied">Выбери папку во внутренней памяти или на SD-карте и разреши чтение.</string>
+    <string name="shelf_cue_remove">Отключить</string>
+    <string-array name="shelf_accent_names">
+        <item>Янтарный</item>
+        <item>Лавандовый</item>
+        <item>Персиковый</item>
+        <item>Розовый</item>
+        <item>Мятный</item>
+        <item>Синий</item>
+        <item>Бирюзовый</item>
+        <item>Оливковый</item>
+    </string-array>
+    <string name="shelf_nav_collapse">Сжимать при прокрутке</string>
+    <string name="shelf_nav_collapse_note">При прокрутке вниз остаются значки, при движении вверх возвращаются подписи.</string>
+    <string name="shelf_menu_blur">Размытие под меню</string>
+    <string name="shelf_menu_blur_info">Смягчать фон под панелями и диалогами.</string>
+    <string name="shelf_hidden_open">Открыть скрытые треки (%1$d)</string>
+    <string name="shelf_hidden_search">Поиск по скрытым трекам</string>
+    <string name="shelf_hidden_empty">Треки не найдены</string>
+    <string name="shelf_hidden_help">Найди и верни треки, скрытые из медиатеки.</string>
+    <string name="shelf_next_now">Играть сразу следующим</string>
+    <string name="shelf_manual_tail">После добавленных вручную</string>
+    <string name="shelf_queue_help">«Играть сразу следующим» ставит трек первым. «После добавленных вручную» сохраняет порядок твоих заявок перед продолжением альбома или плейлиста.</string>
+    <string name="shelf_more_controls">Развернуть кнопки плеера</string>
+    <string name="shelf_fewer_controls">Свернуть до двух кнопок</string>
+    <string name="shelf_move_left">Переместить влево</string>
+    <string name="shelf_move_right">Переместить вправо</string>
+    <string name="shelf_order_done">Готово</string>
+    <string name="shelf_order_up">Переместить выше</string>
+    <string name="shelf_order_down">Переместить ниже</string>
+</resources>

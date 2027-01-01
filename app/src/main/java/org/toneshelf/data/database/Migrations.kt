@@ -154,6 +154,23 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS cue_tracks (trackId INTEGER NOT NULL PRIMARY KEY, imageId INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_cue_tracks_imageId ON cue_tracks(imageId)")
+        db.execSQL("DROP VIEW IF EXISTS visible_songs")
+        db.execSQL("CREATE VIEW `visible_songs` AS " + VISIBLE_SONGS)
+    }
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing("favorites", "manualRank", "manualRank INTEGER")
+        db.execSQL("CREATE TABLE IF NOT EXISTS 'hidden_tracks' ('path' TEXT NOT NULL, 'label' TEXT NOT NULL, PRIMARY KEY('path'))")
+        db.execSQL("CREATE VIEW `visible_songs` AS " + VISIBLE_SONGS_V8)
+    }
+}
+
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.addColumnIfMissing("audio_bookmarks", "end_ms", "end_ms INTEGER")

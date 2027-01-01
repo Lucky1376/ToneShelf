@@ -51,7 +51,10 @@ import org.toneshelf.data.model.PlayerInfo
 import org.toneshelf.data.navidrome.NavidromeSongUri
 import org.toneshelf.data.model.PlaybackQueueItemSnapshot
 import org.toneshelf.data.model.PlaybackQueueSnapshot
+import org.toneshelf.data.model.occurrence
+import org.toneshelf.data.model.restoreWindow
 import org.toneshelf.data.model.Song
+import org.toneshelf.connect.isLinkSource
 import org.toneshelf.data.preferences.PreviousButtonBehavior
 import org.toneshelf.data.preferences.ThemePreferencesRepository
 import org.toneshelf.data.preferences.UserPreferencesRepository
@@ -60,6 +63,7 @@ import org.toneshelf.data.service.player.AudioDecoderPolicy
 import org.toneshelf.data.service.player.DualPlayerEngine
 import org.toneshelf.data.service.player.FadingPlayer
 import org.toneshelf.data.service.player.MappingPlayer
+import org.toneshelf.data.service.player.ChapterPlayer
 import org.toneshelf.data.service.player.PreviousButtonPlayer
 import org.toneshelf.data.service.player.TransitionController
 import org.toneshelf.data.service.player.selectCanonicalCloudPlaybackUri
@@ -187,6 +191,7 @@ class MusicService : MediaSessionService() {
 
     @Inject
     lateinit var engine: DualPlayerEngine
+    @Inject lateinit var chapterController: org.toneshelf.data.chapters.ChapterController
     @Inject
     lateinit var vkMusic: VkMusic
     @Inject
@@ -255,7 +260,10 @@ class MusicService : MediaSessionService() {
     private var playbackSnapshotUnloadWriteJob: Job? = null
     private val playbackSnapshotItemCache =
         PlaybackSnapshotItemCache<PlaybackQueueItemSnapshot>()
-    private var isRestoringPlaybackSnapshot = false
+    private var restoringSnapshot: PlaybackQueueSnapshot? = null
+    private val isRestoringPlaybackSnapshot get() = restoringSnapshot != null
+    private var shelf = org.toneshelf.library.ShelfOptions(fadeIn = 500, fadeOut = 500)
+    private var suggestionsJob: Job? = null
     private var isPlaybackUnloadInProgress = false
     private val audioManager by lazy {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -314,6 +322,7 @@ class MusicService : MediaSessionService() {
     private val playerSwapListener: (Player) -> Unit = { newPlayer ->
         publishMediaSessionPlayer(newPlayer, "Swapped MediaSession player to new instance.")
         replayGainProcessor.prepareForTransition(newPlayer)
+        engine.trackSpeed.transition(newPlayer.currentMediaItem?.mediaId)
         applyPlaybackSpeed(newPlayer)
     }
 
@@ -323,6 +332,7 @@ class MusicService : MediaSessionService() {
             "Published incoming crossfade player to MediaSession."
         )
         replayGainProcessor.prepareForTransition(displayPlayer)
+        engine.trackSpeed.transition(displayPlayer.currentMediaItem?.mediaId)
         applyPlaybackSpeed(displayPlayer)
     }
 
@@ -343,23 +353,28 @@ class MusicService : MediaSessionService() {
     }
 
     /** Wraps an engine player for the session; [unwrapSessionPlayer] is its inverse. */
-    private fun wrapSessionPlayer(player: Player): Player {
+    private fun wrapSessionPlayer(player: Player): ChapterPlayer {
         val fadingPlayer = FadingPlayer(
             innerPlayer = player,
-            scope = appScope
+            scope = appScope,
+            fadeInMs = { shelf.fadeIn.toLong() },
+            fadeOutMs = { shelf.fadeOut.toLong() }
         )
         val mappingPlayer = MappingPlayer(
             innerPlayer = fadingPlayer,
             context = this
         )
-        return PreviousButtonPlayer(
+        val previous = PreviousButtonPlayer(
             innerPlayer = mappingPlayer,
             behaviorProvider = { previousButtonBehavior }
         )
+        return ChapterPlayer(previous, chapterController, { previousButtonBehavior }) { index ->
+            getString(R.string.shelf_chapter_numbered, index + 1)
+        }
     }
 
     private fun Player.unwrapSessionPlayer(): Player =
-        unwrapPreviousButtonPlayer().unwrapMappingPlayer().unwrapFadingPlayer()
+        ((this as? ChapterPlayer)?.innerPlayer ?: this).unwrapPreviousButtonPlayer().unwrapMappingPlayer().unwrapFadingPlayer()
 
     private fun publishMediaSessionPlayer(player: Player, logMessage: String) {
         val session = mediaSession ?: return
@@ -371,6 +386,7 @@ class MusicService : MediaSessionService() {
             val wrappedPlayer = wrapSessionPlayer(player)
             session.player = wrappedPlayer
             wrappedPlayer.addListener(playerListener)
+            wrappedPlayer.onChaptersChanged()
         }
 
         Timber.tag("MusicService").d(logMessage)
@@ -462,6 +478,10 @@ class MusicService : MediaSessionService() {
         }
         engine.addPlayerSwapListener(playerSwapListener)
         engine.addTransitionDisplayPlayerListener(transitionDisplayPlayerListener)
+        chapterController.attach(serviceScope)
+        serviceScope.launch {
+            chapterController.chapters.collect { (mediaSession?.player as? ChapterPlayer)?.onChaptersChanged() }
+        }
         engine.addTransitionFinishedListener(transitionFinishedListener)
 
         controller.initialize()
@@ -469,6 +489,18 @@ class MusicService : MediaSessionService() {
         registerHeadsetReconnectMonitor()
 
         serviceScope.launch { equalizerManager.restoreFromPreferences() }
+        serviceScope.launch {
+            userPreferencesRepository.shelfOptionsFlow.collect { next ->
+                val changed = next.autoplay != shelf.autoplay
+                shelf = next
+                equalizerManager.playlistPreset.value = engine.masterPlayer.currentMediaItem
+                    ?.let(MediaItemBuilder::playlistIdOf)?.let(next.playlistPresets::get)
+                if (changed) {
+                    engine.suggestionsDismissed = false
+                    if (next.autoplay) scheduleSuggestions() else engine.removeSuggestions()
+                }
+            }
+        }
 
         serviceScope.launch {
             engine.activeAudioSessionId.collect { sessionId ->
@@ -523,7 +555,7 @@ class MusicService : MediaSessionService() {
         }
 
         serviceScope.launch {
-            userPreferencesRepository.playbackSpeedFlow.collect { speed ->
+            engine.trackSpeed.effective(userPreferencesRepository.playbackSpeedFlow).collect { speed ->
                 userPlaybackSpeed = speed
                 applyPlaybackSpeed(mediaSession?.player ?: engine.masterPlayer)
             }
@@ -995,6 +1027,8 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        equalizerManager.playlistPreset.value = null
+        equalizerManager.compareDry.value = false
         MomentLoop.active.value = null
         PlaybackActivityTracker.setPlaybackActive(false)
         org.toneshelf.data.provider.SharedArtworkContentProvider.clearPublishedSessionArtwork()
@@ -1010,6 +1044,7 @@ class MusicService : MediaSessionService() {
         replayGainProcessor.cancel()
 
         sleepTimerController.release()
+        chapterController.detach()
         engine.removePlayerSwapListener(playerSwapListener)
         engine.removeTransitionDisplayPlayerListener(transitionDisplayPlayerListener)
         engine.removeTransitionFinishedListener(transitionFinishedListener)
@@ -1095,6 +1130,7 @@ class MusicService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val player = mediaSession?.player ?: engine.masterPlayer
+            if (!isPlaying) saveProgress(player.currentMediaItem, player.currentPosition)
             Timber.tag(TAG).d("onIsPlayingChanged: $isPlaying. Duration: ${player.duration}, Seekable: ${player.isCurrentMediaItemSeekable}")
             PlaybackActivityTracker.setPlaybackActive(isPlaying)
             syncLocalListeningStatsFromPlayer(player)
@@ -1168,6 +1204,7 @@ class MusicService : MediaSessionService() {
             // puts the same work back on the next/previous transition hot path.
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 playbackSnapshotItemCache.invalidate()
+                scheduleSuggestions()
             }
             requestWidgetFullUpdate(force = true)
             schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
@@ -1186,6 +1223,9 @@ class MusicService : MediaSessionService() {
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
+            if (oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId) {
+                saveProgress(oldPosition.mediaItem, if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) 0 else oldPosition.positionMs)
+            }
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 val oldId = oldPosition.mediaItem?.mediaId
                 if (oldId != null && newPosition.mediaItem != null && oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
@@ -1223,6 +1263,9 @@ class MusicService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            engine.trackSpeed.transition(mediaItem?.mediaId)
+            scheduleSuggestions()
+            equalizerManager.playlistPreset.value = mediaItem?.let(MediaItemBuilder::playlistIdOf)?.let(shelf.playlistPresets::get)
             MomentLoop.active.value = null
             unsupportedFormatWarnedMediaId = null
             prefetchVkNeighbors()
@@ -1275,6 +1318,7 @@ class MusicService : MediaSessionService() {
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
+            scheduleSuggestions()
             sleepTimerController.onRepeatModeChanged(repeatMode)
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
@@ -1463,6 +1507,42 @@ class MusicService : MediaSessionService() {
         lastNoisyPauseRealtimeMs = 0L
     }
 
+    private fun saveProgress(item: MediaItem?, position: Long) {
+        if (item == null || shelf.resume == "off") return
+        val duration = item.mediaMetadata.extras?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION) ?: return
+        if (duration < 900_000L || item.mediaId.toLongOrNull()?.let { it > 0 } != true) return
+        val offset = org.toneshelf.library.resumablePosition(duration, position)
+        val data = getSharedPreferences("long_recordings", MODE_PRIVATE)
+        val editor = data.edit()
+        if (offset == null) editor.remove(item.mediaId) else editor.putLong(item.mediaId, offset)
+        editor.apply()
+    }
+
+    private fun scheduleSuggestions() {
+        suggestionsJob?.cancel()
+        if (!shelf.autoplay || engine.suggestionsDismissed || isRestoringPlaybackSnapshot) return
+        suggestionsJob = serviceScope.launch {
+            // Let the rest of a freshly selected album attach before inspecting the tail.
+            delay(650)
+            val player = engine.masterPlayer
+            val index = player.currentMediaItemIndex
+            val count = player.mediaItemCount
+            val id = player.currentMediaItem?.mediaId ?: return@launch
+            if (engine.isUsingWindowedQueue() || count - index > 3 || player.repeatMode != Player.REPEAT_MODE_OFF ||
+                id.toLongOrNull()?.let { it > 0 } != true || MomentLoop.active.value != null) return@launch
+            if ((index + 1 until count).any { MediaItemBuilder.queueSource(player.getMediaItemAt(it)) == MediaItemBuilder.AUTOMATIC }) return@launch
+            val excluded = (0 until count).mapTo(hashSetOf()) { player.getMediaItemAt(it).mediaId }
+            val picks = withContext(Dispatchers.IO) {
+                val songs = musicRepository.getAllSongsOnce().filter { it.isLinkSource() }
+                val seed = songs.firstOrNull { it.id == id } ?: return@withContext emptyList()
+                org.toneshelf.library.similarTracks(seed, songs, excluded, Song::id, Song::artist, { it.genre.orEmpty() }, Song::album)
+                    .map { MediaItemBuilder.withQueueSource(MediaItemBuilder.build(it), MediaItemBuilder.AUTOMATIC) }
+            }
+            if (picks.isNotEmpty() && player === engine.masterPlayer && !engine.suggestionsDismissed &&
+                player.currentMediaItem?.mediaId == id && player.mediaItemCount == count) player.addMediaItems(picks)
+        }
+    }
+
     private fun schedulePlaybackSnapshotPersist(immediate: Boolean = false) {
         if (isPlaybackUnloadInProgress) {
             return
@@ -1516,18 +1596,8 @@ class MusicService : MediaSessionService() {
         }
 
         val currentMediaId = player.currentMediaItem?.mediaId
-        val indexFromMediaId = currentMediaId
-            ?.let { id -> snapshotItems.indexOfFirst { it.mediaId == id } }
-            ?.takeIf { it >= 0 }
-
-        // player.currentMediaItemIndex is window-relative while a crossfade window is in
-        // place, so only trust it when the timeline really is the whole queue.
         val playerIndex = if (isWindowed) engine.getCurrentAbsoluteIndex() else player.currentMediaItemIndex
-        val safeCurrentIndex = when {
-            indexFromMediaId != null -> indexFromMediaId
-            playerIndex in snapshotItems.indices -> playerIndex
-            else -> 0
-        }
+        val safeCurrentIndex = snapshotItems.occurrence(playerIndex, currentMediaId)
 
         val safeRepeatMode = when (player.repeatMode) {
             Player.REPEAT_MODE_OFF,
@@ -1560,7 +1630,8 @@ class MusicService : MediaSessionService() {
                 ?.getString(MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI)
             // Persist the provider URI for cloud items. Proxy ports die with the process and an
             // app-private offline file can be removed while this item remains in the queue.
-            val uri = selectCanonicalCloudPlaybackUri(playerUri, originalContentUri)
+            val uri = originalContentUri?.takeIf { it.startsWith("toneshelf-cue:") }
+                ?: selectCanonicalCloudPlaybackUri(playerUri, originalContentUri)
             if (mediaItem.mediaId.isBlank() || uri.isNullOrBlank()) continue
 
             snapshotItems += PlaybackQueueItemSnapshot(
@@ -1574,6 +1645,7 @@ class MusicService : MediaSessionService() {
                     ?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION)
                     ?.takeIf { it > 0L },
                 playlistId = MediaItemBuilder.playlistIdOf(mediaItem),
+                queueSource = MediaItemBuilder.queueSource(mediaItem),
             )
         }
         return snapshotItems
@@ -1598,72 +1670,56 @@ class MusicService : MediaSessionService() {
         }.getOrDefault(keepPlayingInBackground)
         val shouldRestorePlaying = snapshot.playWhenReady && allowBackgroundPlayback
 
-        val restoredItems = snapshot.items.mapNotNull(::buildMediaItemFromSnapshot)
-        if (restoredItems.isEmpty()) {
-            userPreferencesRepository.setPlaybackQueueSnapshot(null)
-            return
+        val items = withContext(Dispatchers.Default) {
+            snapshot.items.filter { it.mediaId.isNotBlank() && it.uri.isNotBlank() }
         }
-
-        val resolvedIndex = when {
-            snapshot.currentIndex in restoredItems.indices -> snapshot.currentIndex
-            !snapshot.currentMediaId.isNullOrBlank() -> {
-                restoredItems.indexOfFirst { it.mediaId == snapshot.currentMediaId }
-                    .takeIf { it >= 0 } ?: 0
+        if (items.isEmpty()) return
+        val index = items.occurrence(snapshot.currentIndex, snapshot.currentMediaId)
+        val window = restoreWindow(index, items.size)
+        suspend fun prepare(indices: IntRange) = withContext(Dispatchers.Default) {
+            val result = ArrayList<MediaItem>(indices.count())
+            for (i in indices) {
+                if (i % 256 == 0) kotlinx.coroutines.yield()
+                buildMediaItemFromSnapshot(items[i])?.let(result::add)
             }
-            else -> 0
+            result
         }
-
-        val preparedItems = restoredItems.toMutableList()
-        preparedItems.getOrNull(resolvedIndex)?.let { currentItem ->
-            val resolvedCurrentItem = runCatching { engine.resolveMediaItem(currentItem) }.getOrNull()
-            if (resolvedCurrentItem != null && resolvedCurrentItem != currentItem) {
-                preparedItems[resolvedIndex] = resolvedCurrentItem
-            }
-        }
-
-        withContext(Dispatchers.Main.immediate) {
-            val player = engine.masterPlayer
-            if (player.mediaItemCount > 0) {
-                return@withContext
-            }
-
-            val safeRepeatMode = when (snapshot.repeatMode) {
-                Player.REPEAT_MODE_OFF,
-                Player.REPEAT_MODE_ONE,
-                Player.REPEAT_MODE_ALL -> snapshot.repeatMode
-                else -> Player.REPEAT_MODE_OFF
-            }
-
-            isRestoringPlaybackSnapshot = true
-            try {
-                player.setMediaItems(
-                    preparedItems,
-                    resolvedIndex,
-                    snapshot.currentPositionMs.coerceAtLeast(0L)
-                )
-                if (shouldRestorePlaying || preparedItems.size <= PAUSED_RESTORE_PREPARE_QUEUE_LIMIT) {
-                    player.prepare()
+        val nearby = prepare(window)
+        val current = index - window.first
+        val item = nearby.getOrNull(current) ?: return
+        runCatching { engine.resolveMediaItem(item) }.getOrNull()?.let { nearby[current] = it }
+        val player = engine.masterPlayer
+        if (player.mediaItemCount > 0 || isPlaybackUnloadInProgress) return
+        restoringSnapshot = snapshot
+        try {
+            player.setMediaItems(nearby, current, snapshot.currentPositionMs.coerceAtLeast(0L))
+            player.repeatMode = snapshot.repeatMode.takeIf { it in Player.REPEAT_MODE_OFF..Player.REPEAT_MODE_ALL }
+                ?: Player.REPEAT_MODE_OFF
+            player.shuffleModeEnabled = false
+            isManualShuffleEnabled = snapshot.shuffleEnabled
+            if (shouldRestorePlaying || items.size <= PAUSED_RESTORE_PREPARE_QUEUE_LIMIT) player.prepare()
+            player.playWhenReady = shouldRestorePlaying
+            if (window.count() != items.size) {
+                // A new play request can replace this queue while the remaining items are being decoded.
+                val uid = player.currentTimeline.getUidOfPeriod(current)
+                fun stillHere() = !isPlaybackUnloadInProgress && player === engine.masterPlayer &&
+                    player.currentTimeline.getIndexOfPeriod(uid) != androidx.media3.common.C.INDEX_UNSET
+                val following = prepare(window.last + 1 until items.size)
+                if (stillHere() && following.isNotEmpty()) {
+                    var end = player.mediaItemCount
+                    while (end > nearby.size && MediaItemBuilder.queueSource(player.getMediaItemAt(end - 1)) == MediaItemBuilder.LAST) end--
+                    player.addMediaItems(end, following)
                 }
-                player.repeatMode = safeRepeatMode
-                player.shuffleModeEnabled = false
-                isManualShuffleEnabled = snapshot.shuffleEnabled
-                if (shouldRestorePlaying) {
-                    player.playWhenReady = true
-                } else {
-                    player.playWhenReady = false
+                if (stillHere() && window.first > 0) {
+                    val previous = prepare(0 until window.first)
+                    if (stillHere()) player.addMediaItems(0, previous)
                 }
-            } finally {
-                isRestoringPlaybackSnapshot = false
             }
+        } finally {
+            restoringSnapshot = null
         }
-
-        Timber.tag(TAG).i(
-            "Restored playback snapshot: items=%d index=%d playWhenReady=%s",
-            restoredItems.size,
-            snapshot.currentIndex,
-            shouldRestorePlaying
-        )
-        schedulePlaybackSnapshotPersist(immediate = true)
+        scheduleSuggestions()
+        schedulePlaybackSnapshotPersist()
     }
 
     private fun buildMediaItemFromSnapshot(snapshotItem: PlaybackQueueItemSnapshot): MediaItem? {
@@ -1698,15 +1754,14 @@ class MusicService : MediaSessionService() {
             snapshotItem.durationMs?.takeIf { it > 0L }?.let {
                 putLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, it)
             }
+            snapshotItem.queueSource?.let { putString(MediaItemBuilder.EXTRA_QUEUE_SOURCE, it) }
             snapshotItem.playlistId?.takeIf { it.isNotBlank() }?.let {
                 putString(MediaItemBuilder.EXTRA_PLAYLIST_ID, it)
             }
         }
         metadataBuilder.setExtras(extras)
 
-        return MediaItem.Builder()
-            .setMediaId(snapshotItem.mediaId)
-            .setUri(MediaItemBuilder.playbackUri(snapshotItem.uri))
+        return MediaItemBuilder.playbackItem(snapshotItem.mediaId, snapshotItem.uri)
             .setMediaMetadata(metadataBuilder.build())
             .build()
     }
@@ -2361,7 +2416,8 @@ class MusicService : MediaSessionService() {
     }
 
     private fun persistPlaybackSnapshotOnUnload() {
-        val snapshot = capturePlaybackSnapshotFromPlayer(playWhenReadyOverride = false)
+        val snapshot = restoringSnapshot?.copy(playWhenReady = false)
+            ?: capturePlaybackSnapshotFromPlayer(playWhenReadyOverride = false)
         writePlaybackSnapshotOnUnload(snapshot)
     }
 
@@ -2388,7 +2444,11 @@ class MusicService : MediaSessionService() {
      * the correct position.
      */
     private fun flushPendingPlaybackSnapshotOnDestroy() {
-        if (isPlaybackUnloadInProgress || isRestoringPlaybackSnapshot) return
+        if (isPlaybackUnloadInProgress) return
+        restoringSnapshot?.let {
+            writePlaybackSnapshotOnUnload(it.copy(playWhenReady = false))
+            return
+        }
         if (playbackSnapshotPersistJob?.isActive != true) return
         playbackSnapshotPersistJob?.cancel()
         val snapshot = capturePlaybackSnapshotFromPlayer(playWhenReadyOverride = false)
@@ -2502,9 +2562,9 @@ class MusicService : MediaSessionService() {
         // One resolved item per requested item, in order.
         return resolution.copy(
             mediaItems = resolution.mediaItems.mapIndexed { index, item ->
-                MediaItemBuilder.withPlaylistId(
-                    item,
-                    requestedItems.getOrNull(index)?.let(MediaItemBuilder::playlistIdOf)
+                val entry = requestedItems.getOrNull(index) ?: return@mapIndexed item
+                MediaItemBuilder.withQueueSource(
+                    MediaItemBuilder.withPlaylistId(item, MediaItemBuilder.playlistIdOf(entry)), MediaItemBuilder.queueSource(entry)
                 )
             }.toMutableList()
         )

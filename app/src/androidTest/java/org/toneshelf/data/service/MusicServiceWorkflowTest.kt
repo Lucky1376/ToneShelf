@@ -25,6 +25,8 @@ import org.toneshelf.data.database.MIGRATION_3_4
 import org.toneshelf.data.database.MIGRATION_4_5
 import org.toneshelf.data.database.MIGRATION_5_6
 import org.toneshelf.data.database.MIGRATION_6_7
+import org.toneshelf.data.database.MIGRATION_7_8
+import org.toneshelf.data.database.MIGRATION_8_9
 import org.toneshelf.data.database.MusicDao
 import org.toneshelf.data.database.PixelPlayerDatabase
 import org.toneshelf.data.database.SongEntity
@@ -83,6 +85,8 @@ class MusicServiceWorkflowTest {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
+                MIGRATION_8_9,
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .fallbackToDestructiveMigration(dropAllTables = true)

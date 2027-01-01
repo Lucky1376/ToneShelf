@@ -40,6 +40,7 @@ class PlaylistPreferencesRepository @Inject constructor(
 
     val playlistSongOrderModesFlow: Flow<Map<String, String>> =
         userPreferencesRepository.playlistSongOrderModesFlow
+    val manualPlaylistOrder: Flow<List<String>> get() = userPreferencesRepository.shelfOptionsFlow.map { it.playlists }
     val playlistsSortOptionFlow: Flow<String> = userPreferencesRepository.playlistsSortOptionFlow
 
     suspend fun createPlaylist(

@@ -38,11 +38,14 @@ class KeepUnscrolledListAtTopTest {
         composeRule.setContent {
             val state = rememberLazyListState()
             listState = state
+            // Match LibraryScreen. A second state read during lazy measurement can see the new
+            // order before the scroll keeper has composed it.
+            val visibleRows = rows.value
             if (keepAtTop) {
-                KeepUnscrolledListAtTop(listState = state, rows = rows.value)
+                KeepUnscrolledListAtTop(listState = state, rows = visibleRows)
             }
             LazyColumn(state = state, modifier = Modifier.height(VIEWPORT_HEIGHT)) {
-                items(rows.value, key = { it }) { row ->
+                items(visibleRows, key = { it }) { row ->
                     BasicText(text = row, modifier = Modifier.height(ROW_HEIGHT))
                 }
             }

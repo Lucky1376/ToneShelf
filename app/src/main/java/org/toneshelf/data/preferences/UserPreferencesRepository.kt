@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import org.toneshelf.library.ShelfOptions
 import kotlinx.serialization.json.Json
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -98,7 +99,32 @@ constructor(
         private val json: Json
 ) {
 
+    private val cueFoldersKey = androidx.datastore.preferences.core.stringSetPreferencesKey("cue_scan_folders")
+    val cueFoldersFlow = dataStore.data.map { it[cueFoldersKey].orEmpty() }.distinctUntilChanged()
+
+    suspend fun cueFolder(uri: String, enable: Boolean) {
+        dataStore.edit { data ->
+            val folders = data[cueFoldersKey].orEmpty()
+            data[cueFoldersKey] = if (enable) folders + uri else folders - uri
+        }
+    }
+
+    private val shelfKey = stringPreferencesKey("shelf_options")
+    private val shelfDefaults = ShelfOptions(fadeIn = 500, fadeOut = 500)
+
+    private fun readShelf(data: Preferences) = data[shelfKey]?.let {
+        runCatching { json.decodeFromString<ShelfOptions>(it) }.getOrNull()
+    } ?: shelfDefaults
+
+    val shelfOptionsFlow = dataStore.data.map(::readShelf).distinctUntilChanged()
+    val chapterSkipEnabledFlow = shelfOptionsFlow.map { it.chapters }.distinctUntilChanged()
+
+    suspend fun updateShelf(transform: (ShelfOptions) -> ShelfOptions) {
+        dataStore.edit { data -> data[shelfKey] = json.encodeToString(transform(readShelf(data))) }
+    }
+
     private val backupExcludedKeyNames = setOf(
+        cueFoldersKey.name,
         PreferencesKeys.INITIAL_SETUP_DONE.name,
         // Describes this device's artwork cache, not a user choice — restoring another
         // device's value would misreport what the local cache was built from.
@@ -401,7 +427,7 @@ constructor(
     }
 
     enum class EqualizerViewMode {
-        SLIDERS, GRAPH, HYBRID
+        SLIDERS, GRAPH, HYBRID, CURVE
     }
 
     val crossfadeDurationFlow: Flow<Int> =
@@ -501,16 +527,23 @@ constructor(
         dataStore.edit { preferences -> preferences[PreferencesKeys.PERSISTENT_SHUFFLE_ENABLED] = enabled }
     }
 
-    val playbackQueueSnapshotFlow: Flow<PlaybackQueueSnapshot?> =
-            dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.PLAYBACK_QUEUE_SNAPSHOT]?.let { raw ->
-                    runCatching { json.decodeFromString<PlaybackQueueSnapshot>(raw) }.getOrNull()
-                }
-            }
+    // Three cold-start consumers can ask for the same large snapshot. Share decoding, without retaining its queue.
+    private var decodedRaw = java.lang.ref.WeakReference<String>(null)
+    private var decodedQueue = java.lang.ref.WeakReference<PlaybackQueueSnapshot>(null)
 
-    suspend fun getPlaybackQueueSnapshotOnce(): PlaybackQueueSnapshot? {
-        return playbackQueueSnapshotFlow.first()
+    @Synchronized
+    private fun decodeQueue(raw: String): PlaybackQueueSnapshot? {
+        if (decodedRaw.get() == raw) decodedQueue.get()?.let { return it }
+        val value = runCatching { json.decodeFromString<PlaybackQueueSnapshot>(raw) }.getOrNull()
+        decodedRaw = java.lang.ref.WeakReference(raw)
+        decodedQueue = java.lang.ref.WeakReference(value)
+        return value
     }
+
+    suspend fun getPlaybackQueueSnapshotOnce(): PlaybackQueueSnapshot? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            dataStore.data.first()[PreferencesKeys.PLAYBACK_QUEUE_SNAPSHOT]?.let(::decodeQueue)
+        }
 
     suspend fun setPlaybackQueueSnapshot(snapshot: PlaybackQueueSnapshot?) {
         dataStore.edit { preferences ->

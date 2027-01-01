@@ -204,3 +204,29 @@ object QueueUtils {
             .toList()
     }
 }
+
+internal inline fun queueInsertionIndex(current: Int, count: Int, next: Boolean, last: Boolean, source: (Int) -> String?): Int {
+    var index = (current + 1).coerceIn(0, count)
+    if (next) return index
+    while (index < count && (if (last) source(index) != MediaItemBuilder.AUTOMATIC else source(index) == MediaItemBuilder.MANUAL)) index++
+    return index
+}
+
+// Reorder only the unplayed collection. A manual copy of a song is a separate occurrence.
+internal fun orderQueueTail(
+    current: Int, ids: List<String>, sources: List<String?>, original: List<String>, shuffle: Boolean
+): List<Int> {
+    val tail = (current + 1 until ids.size)
+    val collection = tail.filter { sources[it] == null }
+    val ordered = if (shuffle) collection.shuffled() else {
+        val positions = mutableMapOf<String, ArrayDeque<Int>>()
+        original.forEachIndexed { index, id -> positions.getOrPut(id) { ArrayDeque() }.addLast(index) }
+        val ranks = IntArray(ids.size) { Int.MAX_VALUE }
+        ids.forEachIndexed { index, id ->
+            if (sources[index] == null) ranks[index] = positions[id]?.removeFirstOrNull() ?: Int.MAX_VALUE
+        }
+        collection.sortedBy { ranks[it] }
+    }
+    return tail.filter { sources[it] == MediaItemBuilder.MANUAL } + ordered +
+        tail.filter { sources[it] == MediaItemBuilder.LAST } + tail.filter { sources[it] == MediaItemBuilder.AUTOMATIC }
+}
