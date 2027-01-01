@@ -125,6 +125,23 @@
     <string name="ts_remove">Remove</string>
     <string name="ts_ai_auto_count">Length chosen by AI</string>
     <string name="ts_choose_match">Choose a match yourself</string>
+    <string-array name="toneshelf_android_120_news">
+        <item>Open Listen together in the player and invite friends over your local network or via QR code. Your local music, artwork, lyrics and the queue appear in the regular player. Tracks downloaded to your library can join in too.</item>
+        <item>Room hosts can let guests add tracks from their libraries and enable downloads of the host’s files.</item>
+        <item>In My devices, link your phone and computer to send tracks, control playback from your phone, listen on both devices, or pick up from the same position.</item>
+        <item>Sync listening stats and pins for music available on both devices. See combined or per-device history in the listening journal and Wrapped.</item>
+        <item>Reorder Home sections and pin tracks, albums and playlists. Set a custom order for favorites and playlists, and search for hidden tracks to restore them.</item>
+        <item>Customize track menus and player buttons. Press and hold a top button to move it. Collapse the toolbar to leave just two buttons visible.</item>
+        <item>Choose where to add a track to the queue. The player can pick similar music from your library when the queue ends and resume long recordings where you stopped.</item>
+        <item>Jump between chapters in long recordings. Albums with a CUE file appear as individual tracks, and playback speed can be set for just the current track.</item>
+        <item>Choose themes, a custom accent, title fonts and lyrics styling. You can blur the background behind menus and show the time remaining in the player.</item>
+        <item>Save an equalizer preset for a playlist. Drag points on the curve, compare sound with effects on and off, undo a change, and set fade-in and pause fade-out separately.</item>
+    </string-array>
+    <string-array name="toneshelf_android_120_improvements">
+        <item>Search ranks exact matches higher. The library refreshes faster, and Home keeps its scroll position as sections load.</item>
+        <item>The app starts faster and restores large queues sooner. Artwork thumbnails use less memory, colors follow the current cover, and off-screen animations pause. The navigation bar can shrink while you scroll.</item>
+        <item>Repeat plays are counted individually. When a track plays across midnight, listening time is assigned to the correct days.</item>
+    </string-array>
     <string-array name="toneshelf_android_110_news">
         <item>Yandex Music and VK Music are now in Music services. Start My Wave or open your VK playlists.</item>
         <item>Open Player studio to choose how the artwork moves to the music. Save your favorite combinations as styles.</item>

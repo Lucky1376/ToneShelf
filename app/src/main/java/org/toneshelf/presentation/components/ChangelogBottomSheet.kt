@@ -57,12 +57,20 @@ data class ChangelogSection(
 
 data class ChangelogVersion(
     val version: String,
-    val date: String,
+    val date: String?,
     val sections: List<ChangelogSection>
 )
 
 @Composable
 private fun changelogVersions(): List<ChangelogVersion> = listOf(
+    ChangelogVersion(
+        version = "1.2.0",
+        date = null,
+        sections = listOf(
+            ChangelogSection(R.string.presentation_batch_g_changelog_sec_whats_new, R.array.toneshelf_android_120_news),
+            ChangelogSection(R.string.presentation_batch_g_changelog_sec_improvements, R.array.toneshelf_android_120_improvements)
+        )
+    ),
     ChangelogVersion(
         version = "1.1.0",
         date = "2026-12-29",
@@ -191,11 +199,13 @@ fun ChangelogVersionItem(version: ChangelogVersion) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             VersionBadge(versionNumber = version.version)
             Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = version.date,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            version.date?.let { date ->
+                Text(
+                    text = date,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
