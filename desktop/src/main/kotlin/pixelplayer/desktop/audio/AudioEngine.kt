@@ -68,6 +68,12 @@ class AudioEngine internal constructor(
     @Volatile internal var profiles = emptyMap<String, DeviceSound>()
         private set
     @Volatile private var crossfadeMs = 0L
+    @Volatile internal var fadeInMs = 0
+    @Volatile internal var fadeOutMs = 0
+    @Volatile internal var compareDry = false
+    @Volatile internal var playlistEffects: AudioEffectsSettings? = null
+    private val dry = AudioEffectsSettings()
+    private var tempo = 1f
     @Volatile internal var meter: SoundMeter? = null
     @Volatile internal var peaks: TrackPeaks? = null
 
@@ -75,11 +81,21 @@ class AudioEngine internal constructor(
     val audioOutputs: StateFlow<AudioOutputSelection> = mutableOutputs.asStateFlow()
     val events: Flow<AudioEvent> = eventChannel.receiveAsFlow()
 
-    fun play(source: String, startMs: Long = 0, section: RepeatSection? = null) = synchronized(monitor) {
+    fun play(source: String, startMs: Long = 0, section: RepeatSection? = null, speed: Float = 1f) = synchronized(monitor) {
+        tempo = if (source.isNetworkAudio() || !speed.isFinite()) 1f else speed.coerceIn(.5f, 2f)
         launch(source, startMs.coerceAtLeast(0), playing = true, next = section?.let { Next(source, it) })
     }
 
+    internal fun setTempo(value: Float) = synchronized(monitor) {
+        val audio = mutableState.value
+        val source = audio.source ?: return@synchronized
+        if (!value.isFinite() || value !in .5f..2f || source.isNetworkAudio() || value == tempo) return@synchronized
+        tempo = value
+        launch(source, audio.positionMs, audio.playing, active?.next, audio.durationMs)
+    }
+
     fun pause() = synchronized(monitor) {
+        if (fadeOutMs == 0) active?.gain = 0f
         if (active != null) {
             mutableState.value = mutableState.value.copy(playing = false)
             monitor.notifyAll()
@@ -108,7 +124,7 @@ class AudioEngine internal constructor(
         active?.close()
         active = null
         mutableState.value = AudioState()
-        mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
+        mutableOutputs.value = mutableOutputs.value.copy(activeId = null, exclusiveActive = null, exclusiveFailure = null)
         monitor.notifyAll()
     }
 
@@ -124,7 +140,7 @@ class AudioEngine internal constructor(
                 if (!file.matchesSource(source) && !file.matchesSource(next?.source) && !session.uses(file)) throw failure
                 val decoders = session.terminate()
                 active = null
-                mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
+                mutableOutputs.value = mutableOutputs.value.copy(activeId = null, exclusiveActive = null, exclusiveFailure = null)
                 monitor.notifyAll()
                 try {
                     if (decoders.any { !it.waitFor(1, TimeUnit.SECONDS) }) throw failure
@@ -157,10 +173,30 @@ class AudioEngine internal constructor(
         if (!closed) setOutputs(mutableOutputs.value.copy(preferredId = preferredId))
     }
 
+    fun setExclusiveOutput(exclusive: Boolean) = synchronized(monitor) {
+        if (closed) return@synchronized
+        val selection = mutableOutputs.value
+        if (exclusive && selection.exclusiveRequested && selection.exclusiveActive == false) {
+            active?.let {
+                mutableOutputs.value = selection.copy(exclusiveActive = null, exclusiveFailure = null)
+                restartOnOutputChange(it)
+            }
+        } else {
+            setOutputs(selection.copy(exclusiveRequested = exclusive))
+        }
+    }
+
+    internal fun followOutput(selection: AudioOutputSelection) = synchronized(monitor) {
+        if (!closed) setOutputs(selection.copy(activeId = mutableOutputs.value.activeId,
+            exclusiveRequested = false, exclusiveActive = null, exclusiveFailure = null))
+    }
+
     private fun setOutputs(selection: AudioOutputSelection) {
-        mutableOutputs.value = selection
+        val changedMode = mutableOutputs.value.exclusiveRequested != selection.exclusiveRequested
         val nextTarget = selection.targetId
-        if (targetId != nextTarget) {
+        val routeChanged = targetId != nextTarget || changedMode
+        mutableOutputs.value = if (routeChanged) selection.copy(exclusiveActive = null, exclusiveFailure = null) else selection
+        if (routeChanged) {
             targetId = nextTarget
             if (active == null) bindSound(nextTarget)
             monitor.notifyAll()
@@ -227,34 +263,44 @@ class AudioEngine internal constructor(
     ) {
         if (closed) return
         active?.close()
-        val session = Session(next, targetId, recovering, useDefault)
+        val session = Session(next, targetId, recovering, useDefault, tempo, mutableOutputs.value.exclusiveRequested).also {
+            it.gain = if (playing && fadeInMs == 0) 1f else 0f
+        }
         active = session
         mutableState.value = AudioState(source, offset, duration, playing, buffering = source.isNetworkAudio())
         monitor.notifyAll()
         outputWorker.execute { if (!session.cancelled) stream(session, source, offset) }
     }
 
-    private fun routeMatches(session: Session): Boolean = synchronized(monitor) { session.targetId == targetId }
+    private fun routeMatches(session: Session): Boolean = synchronized(monitor) {
+        session.targetId == targetId && session.exclusive == mutableOutputs.value.exclusiveRequested
+    }
 
     private fun restartOnOutputChange(session: Session, recovering: Boolean = false) = synchronized(monitor) {
         if (active !== session) return@synchronized
         val audio = mutableState.value
         val source = audio.source ?: return@synchronized
         launch(source, audio.positionMs, audio.playing, session.next, audio.durationMs,
-            recovering = recovering, useDefault = recovering && session.targetId == targetId)
+            recovering = recovering, useDefault = recovering && session.targetId == targetId && !session.exclusive)
     }
 
     private fun openOutput(session: Session): PcmOutput {
         val id = session.targetId.takeUnless { session.useDefault }
         val output = try {
-            outputProvider.open(id)
+            outputProvider.open(id, session.exclusive && !session.recovering)
         } catch (error: AudioOutputException) {
             if (id == null) throw error
-            outputProvider.open(null)
+            outputProvider.open(null, session.exclusive && !session.recovering)
         }
         synchronized(monitor) {
             if (active === session) {
-                mutableOutputs.value = mutableOutputs.value.copy(activeId = output.deviceId)
+                val selection = mutableOutputs.value
+                mutableOutputs.value = selection.copy(
+                    activeId = output.deviceId,
+                    exclusiveActive = output.exclusive,
+                    exclusiveFailure = if (session.exclusive && !output.exclusive)
+                        output.exclusiveFailure ?: selection.exclusiveFailure else null,
+                )
                 bindSound(output.deviceId ?: mutableOutputs.value.defaultId)
             }
         }
@@ -266,14 +312,16 @@ class AudioEngine internal constructor(
         var pending: Track? = null
         var pendingNext: Next? = null
         var eventSource = source
+        var releaseForPause = false
         try {
-            var track = Track(session, source, offset).also { current = it }
+            var track = Track(session, source, offset, session.speed).also { current = it }
             if (!track.awaitReady { !session.cancelled && routeMatches(session) }) return
             showPosition(session, track.durationMs, track.offsetMs)
+            if (session.exclusive && !awaitPlaying(session) {}) return
             openOutput(session).use { output ->
                 val pcm = ByteArray(PCM_CHUNK_BYTES)
                 val incoming = ByteArray(PCM_CHUNK_BYTES)
-                val processor = PcmProcessor().apply { prepare(sound.value.volume) }
+                val processor = PcmProcessor().apply { prepare(sound.value.volume * session.gain) }
                 var fade: Fade? = null
                 var writtenFrames = 0L
                 var originFrame = 0L
@@ -282,13 +330,21 @@ class AudioEngine internal constructor(
 
                 fun updatePosition() {
                     val played = (output.playedFrames - originFrame).coerceAtLeast(0)
-                    showPosition(session, track.durationMs, track.offsetMs + played * 1000 / PCM_RATE)
+                    showPosition(session, track.durationMs, track.offsetMs + (played * 1000.0 * track.speed / PCM_RATE).toLong())
                 }
 
                 val updateOutput: (Boolean) -> Unit = { playing ->
                     if (outputStarted != playing) {
                         if (playing) output.start() else output.pause()
                         outputStarted = playing
+                    }
+                }
+
+                fun awaitOutputPlaying(): Boolean = awaitPlaying(session, releaseOnPause = output.exclusive) { playing ->
+                    updateOutput(playing)
+                    if (!playing && output.exclusive) {
+                        updatePosition()
+                        releaseForPause = true
                     }
                 }
 
@@ -303,18 +359,18 @@ class AudioEngine internal constructor(
                         val preloadMs = maxOf(10_000, crossfadeMs + 3_000)
                         if (next != null && pendingNext !== next &&
                             (force || track.durationMs == 0L || remaining <= preloadMs * PCM_RATE / 1000)) {
-                            pending = Track(session, next.source, next.section?.startMs ?: 0L)
+                            pending = Track(session, next.source, next.section?.startMs ?: 0L, if (next.section == null) 1f else track.speed)
                             pendingNext = next
                         }
                     }
                 }
 
                 try {
-                    while (awaitPlaying(session, updateOutput)) {
+                    while (awaitOutputPlaying()) {
                         val requested = session.next
                         val section = requested?.section
                         val endMs = section?.endMs ?: track.durationMs
-                        val remaining = ((endMs - track.offsetMs) * PCM_RATE / 1000 - track.frames)
+                        val remaining = (((endMs - track.offsetMs) * PCM_RATE / (1000.0 * track.speed)).toLong() - track.frames)
                             .coerceAtLeast(0)
                         refreshPrefetch(remaining)
 
@@ -338,21 +394,25 @@ class AudioEngine internal constructor(
                             continue
                         }
                         if (count == 0) {
+                            if (!state.value.playing) {
+                                session.gain = 0f
+                                if (!awaitOutputPlaying()) return
+                            }
                             if (limit == 0L && requested !== session.next) continue
                             refreshPrefetch(remaining, force = true)
                             val next = pendingNext
                             if (limit == 0L && requested !== next) continue
                             val prefetched = pending?.takeIf {
-                                it.awaitReady { (fade != null || session.next === next) && awaitPlaying(session, updateOutput) }
+                                it.awaitReady { (fade != null || session.next === next) && awaitOutputPlaying() }
                             }
                             if (next == null || prefetched == null ||
                                 !transition(session, next, track.source, prefetched, fade != null)) {
                                 if (limit == 0L && requested !== session.next) continue
-                                while (output.playedFrames < writtenFrames && awaitPlaying(session, updateOutput)) {
+                                while (output.playedFrames < writtenFrames && awaitOutputPlaying()) {
                                     Thread.sleep(5)
                                 }
-                                if (!routeMatches(session)) return
-                                complete(session, AudioEvent.Ended(track.source), track.offsetMs + track.frames * 1000 / PCM_RATE)
+                                if (releaseForPause || !routeMatches(session)) return
+                                complete(session, AudioEvent.Ended(track.source), track.offsetMs + (track.frames * 1000.0 * track.speed / PCM_RATE).toLong())
                                 return
                             }
                             pending = null
@@ -383,12 +443,15 @@ class AudioEngine internal constructor(
                             }
                         }
 
-                        if (!awaitPlaying(session, updateOutput)) return
+                        if (!awaitOutputPlaying()) return
                         val startFrame = track.offsetMs * (PCM_RATE / 1000) + track.frames - count / PCM_FRAME_BYTES
                         meter?.takeIf { it.source == track.source }?.accept(pcm, count, startFrame / (PCM_RATE / 1000))
                         peaks?.takeIf { it.source == track.source }?.accept(pcm, count, startFrame)
                         val profile = sound.value
-                        processor.apply(pcm, count, profile.volume, profile.effects)
+                        val playing = state.value.playing
+                        session.gain = rampGain(session.gain, playing, if (playing) fadeInMs else fadeOutMs, count / PCM_FRAME_BYTES)
+                        val effects = if (compareDry) dry else playlistEffects ?: profile.effects
+                        processor.apply(pcm, count, profile.volume * session.gain, effects)
                         output.write(pcm, count)
                         if (track.source.isNetworkAudio()) showBuffering(session, false)
                         writtenFrames += count / PCM_FRAME_BYTES
@@ -407,7 +470,14 @@ class AudioEngine internal constructor(
         } catch (error: Exception) {
             if (error is AudioOutputException && !session.recovering && !session.cancelled) {
                 refreshOutputs()
-                restartOnOutputChange(session, recovering = true)
+                synchronized(monitor) {
+                    if (active === session && routeMatches(session)) {
+                        if (session.exclusive) {
+                            mutableOutputs.value = mutableOutputs.value.copy(exclusiveFailure = error.exclusiveFailure)
+                        }
+                        restartOnOutputChange(session, recovering = true)
+                    }
+                }
                 return
             }
             val message = when (error) {
@@ -419,18 +489,22 @@ class AudioEngine internal constructor(
         } catch (_: LinkageError) {
             complete(session, AudioEvent.Failed(eventSource, "The bundled FFmpeg decoder could not be loaded"))
         } finally {
-            if (!routeMatches(session)) restartOnOutputChange(session)
+            if (releaseForPause) synchronized(monitor) {
+                if (active === session) mutableOutputs.value = mutableOutputs.value.copy(activeId = null, exclusiveActive = null, exclusiveFailure = null)
+            }
+            if (releaseForPause || !routeMatches(session)) restartOnOutputChange(session)
             pending?.close()
             current?.close()
             session.close()
         }
     }
 
-    private fun awaitPlaying(session: Session, updateOutput: (Boolean) -> Unit): Boolean = synchronized(monitor) {
-        while (active === session && session.targetId == targetId) {
-            val playing = mutableState.value.playing
+    private fun awaitPlaying(session: Session, releaseOnPause: Boolean = false, updateOutput: (Boolean) -> Unit): Boolean = synchronized(monitor) {
+        while (active === session && routeMatches(session)) {
+            val playing = mutableState.value.playing || (fadeOutMs > 0 && session.gain > 0f)
             updateOutput(playing)
             if (playing) return@synchronized true
+            if (releaseOnPause) return@synchronized false
             monitor.wait()
         }
         false
@@ -455,6 +529,7 @@ class AudioEngine internal constructor(
         synchronized(monitor) {
             if (active !== session || (!hasOverlap && session.next !== next)) return@synchronized false
             if (session.next === next && next.section == null) session.next = null
+            tempo = track.speed
             // Buffered audio may still be playing the previous track for at most one device buffer.
             mutableState.value = mutableState.value.copy(source = track.source, positionMs = track.offsetMs,
                 durationMs = track.durationMs, buffering = false)
@@ -465,7 +540,7 @@ class AudioEngine internal constructor(
     private fun complete(session: Session, event: AudioEvent, endPosition: Long? = null) = synchronized(monitor) {
         if (active === session) {
             active = null
-            mutableOutputs.value = mutableOutputs.value.copy(activeId = null)
+            mutableOutputs.value = mutableOutputs.value.copy(activeId = null, exclusiveActive = null, exclusiveFailure = null)
             val last = mutableState.value
             val duration = last.durationMs.takeIf { it > 0 } ?: endPosition ?: 0
             mutableState.value = last.copy(
@@ -481,8 +556,9 @@ class AudioEngine internal constructor(
     private class Next(val source: String, val section: RepeatSection? = null)
 
     private class Session(@Volatile var next: Next?, val targetId: String?, val recovering: Boolean,
-        val useDefault: Boolean,
+        val useDefault: Boolean, val speed: Float, val exclusive: Boolean,
     ) : AutoCloseable {
+        @Volatile var gain = 1f
         @Volatile var cancelled = false
             private set
         private val decodes = mutableMapOf<DecodeResources, String>()
@@ -516,8 +592,8 @@ class AudioEngine internal constructor(
         }
     }
 
-    private inner class Track(private val session: Session, val source: String, val offsetMs: Long) : AutoCloseable {
-        private val resources = session.resources(source)
+    private inner class Track(private val session: Session, val source: String, val offsetMs: Long, val speed: Float) : AutoCloseable {
+        private val resources = session.resources(source).apply { tempo = speed }
         private val pcm = PcmBuffer()
         @Volatile var durationMs = 0L
             private set

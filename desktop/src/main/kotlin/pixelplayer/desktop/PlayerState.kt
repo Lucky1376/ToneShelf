@@ -43,6 +43,9 @@ data class PlayerState(
     val crossfadeMs: Long = 0,
     val sleepAt: Long? = null,
     val lyricsOnline: Boolean = false,
+    val speed: Float = 1f,
+    val undoEffects: AudioEffectsSettings? = null,
+    val activePlaylist: Long? = null,
     val effects: AudioEffectsSettings = AudioEffectsSettings(),
     val serverTracks: List<Track> = emptyList(),
     val serverPlaylists: List<ServerPlaylist> = emptyList(),
@@ -79,6 +82,7 @@ data class PlayerState(
     val lyricWindow: Boolean = false,
     val searchShortcutUnavailable: Boolean = false,
     val styles: List<PlayerStyle> = emptyList(),
+    val shelf: org.toneshelf.library.ShelfOptions = org.toneshelf.library.ShelfOptions(),
     val playback: PlaybackSettings = PlaybackSettings(),
     val downloadQuality: DownloadQuality = DownloadQuality.ORIGINAL,
     val lyricsOffsetMs: Long = 0,
@@ -132,4 +136,11 @@ data class SongFileInfo(
     val channels: Int,
     val bitrateKbps: Int,
     val sizeBytes: Long,
+    val chapters: List<org.toneshelf.data.chapters.SongChapter> = emptyList(),
 )
+
+internal fun PlayerState.chaptersAt(position: Long): org.toneshelf.data.chapters.SongChapters? {
+    val path = current?.path ?: return null
+    val entries = fileInfo?.chapters?.takeIf { it.isNotEmpty() } ?: return null
+    return org.toneshelf.data.chapters.SongChapters(path, entries, org.toneshelf.data.chapters.chapterIndexAt(entries, position), shelf.chapters)
+}

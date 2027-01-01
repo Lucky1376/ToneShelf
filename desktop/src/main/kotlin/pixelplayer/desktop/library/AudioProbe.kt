@@ -1,5 +1,8 @@
 package pixelplayer.desktop.library
 
+import org.toneshelf.data.chapters.MAX_CHAPTERS
+import org.toneshelf.data.chapters.SongChapter
+import org.toneshelf.data.chapters.usableChapters
 import org.bytedeco.ffmpeg.avcodec.AVCodec
 import org.bytedeco.ffmpeg.avformat.AVFormatContext
 import org.bytedeco.ffmpeg.avutil.AVDictionary
@@ -104,5 +107,14 @@ internal fun probeFileInfo(file: Path): SongFileInfo? = withMediaInput(file) { c
         bitrateKbps = ((parameters.bit_rate().takeIf { it > 0 } ?: context.bit_rate()).coerceAtLeast(0) / 1000)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         sizeBytes = runCatching { Files.size(file) }.getOrDefault(0),
+        chapters = usableChapters((0 until context.nb_chapters().coerceAtMost(MAX_CHAPTERS)).mapNotNull { i ->
+            val chapter = context.chapters(i) ?: return@mapNotNull null
+            val base = chapter.time_base()
+            if (base.den() <= 0 || base.num() <= 0 || chapter.start() < 0L) return@mapNotNull null
+            val milliseconds = chapter.start() * 1000.0 * base.num() / base.den()
+            val tags = chapter.metadata()?.takeUnless { it.isNull }
+            val title = tags?.let { av_dict_get(it, "title", null, 0)?.value()?.getString(Charsets.UTF_8) }
+            SongChapter(milliseconds.toLong(), title.orEmpty())
+        }, context.duration() / 1000),
     )
 }

@@ -52,6 +52,7 @@ internal fun SongCardAction(state: PlayerState, model: PlayerModel, includeLine:
         var saving by remember { mutableStateOf(false) }
         val close = { draft = null; onOpen(false) }
         Dialog(onDismissRequest = { if (!saving) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            pixelplayer.desktop.ui.MenuPresence()
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 SongCardEditor(snapshot, model, saving, { saving = it }, close)
             }

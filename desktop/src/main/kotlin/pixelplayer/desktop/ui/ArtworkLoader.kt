@@ -22,6 +22,7 @@ internal class ArtworkLoader(
     private val onlineSlots = Semaphore(2)
     private val prefetchSlot = Semaphore(1)
     private val locks = mutableMapOf<ArtworkKey, Gate>()
+    private val decoders = mutableMapOf<ArtworkKey, Gate>()
     private val shared = LinkedHashMap<ArtworkKey, WeakReference<CoverData>>(32, .75f, true)
 
     fun cached(key: ArtworkKey): Map.Entry<ArtworkKey, CoverData?>? = cache(key.size).find(key)
@@ -47,40 +48,47 @@ internal class ArtworkLoader(
     }
 
     private suspend fun resolve(key: ArtworkKey, permit: Semaphore, read: suspend () -> ArtistImage?): CoverData? {
-        val gate = synchronized(locks) { locks.getOrPut(key, ::Gate).also { it.users++ } }
-        try {
-            return gate.lock.withLock {
-                cached(key)?.let { return@withLock it.value }
-                permit.withPermit {
-                    val content = read()
-                    // This part has no suspendable work. Keep its result if the item leaves the viewport while decoding.
-                    withContext(Dispatchers.IO + NonCancellable) {
-                        val cover = content?.let { source ->
-                            decodeShared(source.bytes, key)?.let { image ->
-                                source.credit?.let { image.copy(credit = it) } ?: image
-                            }
+        return withGate(locks, key) {
+            cached(key)?.let { return@withGate it.value }
+            permit.withPermit {
+                val content = read()
+                // Keep a completed raster even when the requesting row has scrolled out of view.
+                withContext(Dispatchers.IO + NonCancellable) {
+                    val cover = content?.let { source ->
+                        decodeShared(source.bytes, key)?.let { image ->
+                            source.credit?.let { image.copy(credit = it) } ?: image
                         }
-                        // Network errors and missing offline VK covers can resolve on the next visit.
-                        val retryable = key.path.startsWith("https://") || key.path.startsWith("vk-cover:") || " [VK " in key.path
-                        if (cover != null || !retryable) cache(key.size).put(key, cover)
-                        cover
                     }
+                    // Network errors and missing offline VK covers can resolve on the next visit.
+                    val retryable = key.path.startsWith("https://") || key.path.startsWith("vk-cover:") || " [VK " in key.path
+                    if (cover != null || !retryable) cache(key.size).put(key, cover)
+                    cover
                 }
             }
-        } finally {
-            synchronized(locks) { if (--gate.users == 0) locks.remove(key) }
         }
     }
 
-    private fun decodeShared(bytes: ByteArray, key: ArtworkKey): CoverData? {
+    private suspend fun <T> withGate(
+        gates: MutableMap<ArtworkKey, Gate>, key: ArtworkKey, work: suspend () -> T,
+    ): T {
+        val gate = synchronized(gates) { gates.getOrPut(key, ::Gate).also { it.users++ } }
+        try {
+            return gate.lock.withLock { work() }
+        } finally {
+            synchronized(gates) { if (--gate.users == 0) gates.remove(key) }
+        }
+    }
+
+    private suspend fun decodeShared(bytes: ByteArray, key: ArtworkKey): CoverData? {
         val digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         val fingerprint = ArtworkKey(digest, 0, null, key.size, key.quality)
-        synchronized(shared) { shared[fingerprint]?.get()?.let { return it } }
-        val decoded = decode(bytes, key) ?: return null
-        return synchronized(shared) {
-            shared[fingerprint]?.get() ?: decoded.also {
-                shared[fingerprint] = WeakReference(it)
-                while (shared.size > 1024) shared.remove(shared.keys.first())
+        // Different tracks in an album may request the same large cover concurrently.
+        return withGate(decoders, fingerprint) {
+            synchronized(shared) { shared[fingerprint]?.get() } ?: decode(bytes, key)?.also { image ->
+                synchronized(shared) {
+                    shared[fingerprint] = WeakReference(image)
+                    while (shared.size > 1024) shared.remove(shared.keys.first())
+                }
             }
         }
     }

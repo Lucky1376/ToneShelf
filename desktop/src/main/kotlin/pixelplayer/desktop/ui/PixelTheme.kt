@@ -1,5 +1,7 @@
 ﻿package pixelplayer.desktop.ui
 
+import org.toneshelf.library.titles
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -255,5 +257,6 @@ internal fun PixelTheme(darkOverride: Boolean?, hue: Float?, customAccentRgb: In
             labelSmall = standard.labelSmall.copy(fontFamily = PixelInterfaceFont),
         )
     }
-    MaterialExpressiveTheme(colorScheme = scheme, typography = typography, content = content)
+    val title = org.toneshelf.library.LocalReadingStyle.current.title
+    MaterialExpressiveTheme(colorScheme = scheme, typography = remember(title) { typography.titles(title) }, content = content)
 }

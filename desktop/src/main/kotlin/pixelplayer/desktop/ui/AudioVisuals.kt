@@ -91,6 +91,7 @@ internal fun SceneOptions(settings: AppearanceSettings, model: PlayerModel, widt
 
 internal class AudioVisuals {
     var time by mutableFloatStateOf(0f)
+    var elapsedTrack = 0f
     var sound by mutableStateOf(SoundMeter.Silent)
     var gain by mutableFloatStateOf(1f)
 }
@@ -114,7 +115,7 @@ internal fun nextVisualFrame(now: Long, next: Long, interval: Long): Long {
 internal fun rememberAudioVisuals(state: PlayerState, model: PlayerModel): AudioVisuals {
     val source = state.current?.path
     val settings = state.appearance
-    val visuals = remember { AudioVisuals() }
+    val visuals = remember(source) { AudioVisuals() }
     val limit = if (state.desktop.game) state.desktop.gameFps else 0
     val show = settings.visualizer != Visualizer.OFF && settings.scene.intensity > 0f
     val running = state.audio.playing && !state.audio.buffering && LocalPixelMotion.current &&
@@ -126,7 +127,6 @@ internal fun rememberAudioVisuals(state: PlayerState, model: PlayerModel): Audio
         if (meter != null) model.useMeter(meter)
         try {
             var previous = 0L
-            var elapsedTrack = 0f
             var position = -1L
             var sampleTime = 0L
             val interval = if (limit > 0) 1_000_000_000L / limit else 0L
@@ -141,10 +141,10 @@ internal fun rememberAudioVisuals(state: PlayerState, model: PlayerModel): Audio
                     val dt = if (previous == 0L) 0f else (now - previous).coerceIn(0L, 100_000_000L) / 1e9f
                     previous = now
                     visuals.time += dt
-                    elapsedTrack += dt
-                    val play = model.state.value.audio
+                    visuals.elapsedTrack += dt
+                    val play = model.playerState.value.audio
                     val remaining = if (play.durationMs > 0L) (play.durationMs - play.positionMs) / 400f else 1f
-                    visuals.gain = minOf(elapsedTrack / .48f, remaining).coerceIn(0f, 1f)
+                    visuals.gain = minOf(visuals.elapsedTrack / .48f, remaining).coerceIn(0f, 1f)
                     if (meter != null) {
                         val cursor = play.positionMs
                         if (position != cursor) {
@@ -164,8 +164,7 @@ internal fun rememberAudioVisuals(state: PlayerState, model: PlayerModel): Audio
             }
         } finally {
             if (meter != null) model.releaseMeter(meter)
-            visuals.sound = SoundMeter.Silent
-            visuals.gain = 1f
+            // Keep the last frame for this track while the window is hidden.
         }
     }
     return visuals

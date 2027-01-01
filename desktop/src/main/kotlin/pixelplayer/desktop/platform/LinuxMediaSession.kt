@@ -104,8 +104,8 @@ internal class LinuxMediaSession(
                     coroutineScope {
                         launch { player.publishArtwork() }
                         launch { model.seekEvents.collect { bus.sendMessage(MprisPlayer.Seeked(MEDIA_PATH, it.micros())) } }
-                        var previous = player.playerChanges(model.state.value, player.artwork.value)
-                        val mediaState = model.state.distinctUntilChanged(::sameMediaProperties)
+                        var previous = player.playerChanges(model.playerState.value, player.artwork.value)
+                        val mediaState = model.playerState.distinctUntilChanged(::sameMediaProperties)
                         combine(mediaState, player.artwork, player::playerChanges)
                             .distinctUntilChanged().collect { current ->
                                 val changed = current.filter { (name, value) -> previous[name] != value }
@@ -142,7 +142,7 @@ private class MediaObject(
     private val quit: () -> Unit,
 ) : MprisRoot, MprisPlayer, Properties {
     val artwork = MutableStateFlow<Artwork?>(null)
-    private val state get() = model.state.value
+    private val state get() = model.playerState.value
 
     private val rootProperties = mapOf(
         "Identity" to Variant("ToneShelf"),
@@ -253,7 +253,7 @@ private class MediaObject(
 
     suspend fun publishArtwork() {
         try {
-            model.state.map { it.current to it.artworkRevision }.distinctUntilChanged().collectLatest { (track, _) ->
+            model.playerState.map { it.current to it.artworkRevision }.distinctUntilChanged().collectLatest { (track, _) ->
                 removeArtwork()
                 if (track == null) return@collectLatest
                 val bytes = withContext(Dispatchers.Swing) { model.artwork(track) } ?: return@collectLatest

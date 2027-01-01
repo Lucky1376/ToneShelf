@@ -18,6 +18,8 @@ Dependency artifacts retain their notices. Publish the exact fork source used fo
 
 | Component / Компонент | License and source / Лицензия и исходники |
 |---|---|
+| ZXing Core 3.5.4 | Apache-2.0. [Source](https://github.com/zxing/zxing) |
+| Bouncy Castle 1.79 (bcpkix, bcutil, bcprov) | [Bouncy Castle Licence](https://www.bouncycastle.org/licence.html). [Source](https://github.com/bcgit/bc-java) |
 | Google Sans Flex | SIL Open Font License 1.1. Copyright 2015 Google LLC. [Font source](https://github.com/googlefonts/googlesans-flex) |
 | Roboto Flex | SIL Open Font License 1.1. Copyright 2017 The Roboto Flex Project Authors. [Font source](https://github.com/googlefonts/roboto-flex) |
 | Kotlin 2.4.10, Coroutines, Serialization | Apache-2.0. [Kotlin](https://github.com/JetBrains/kotlin), [Coroutines](https://github.com/Kotlin/kotlinx.coroutines), [Serialization](https://github.com/Kotlin/kotlinx.serialization) |

@@ -112,4 +112,58 @@ class PlaybackQueueTest {
         assertEquals("local/B", queue.advance())
         assertEquals("local/A", queue.back())
     }
+
+    @Test fun handQueueKeepsFifoAcrossShuffleAndBeforeAutomaticTail() {
+        val q = PlaybackQueue<String>()
+        q.start("A", listOf("A", "B", "C"))
+        q.enqueue("X")
+        q.enqueue("Y")
+        q.insertNext("Z")
+        q.suggest(listOf("Auto"))
+        q.append("Last")
+        assertEquals(listOf("Z", "X", "Y", "B", "C", "Last", "Auto"), q.upcoming)
+        q.setShuffle(true)
+        assertEquals(listOf("Z", "X", "Y"), q.upcoming.take(3))
+        q.setShuffle(false)
+        q.clearAutomatic()
+        assertEquals(listOf("Z", "X", "Y", "B", "C", "Last"), q.upcoming)
+        q.restore("A", q.upcoming, false, setOf(0, 1, 2), last = setOf(5))
+        q.enqueue("X")
+        assertEquals(listOf("Z", "X", "Y", "X", "B", "C", "Last"), q.upcoming)
+    }
+
+
+    @Test fun shuffleKeepsEachOccurrenceAndManualCopyIndependent() {
+        val q = PlaybackQueue<String>(Random(78))
+        q.start("A", listOf("A", "B", "A", "B", "C"), occurrence = 0)
+        q.enqueue("B")
+        q.setShuffle(true)
+        assertEquals(5, q.size)
+        assertEquals("B", q.advance())
+        assertEquals(QueueSource.MANUAL, q.currentSource)
+        q.setShuffle(false)
+        assertEquals(listOf("B", "A", "B", "C"), q.upcoming)
+        q.remove(q.entries[1].id)
+        q.setShuffle(true)
+        q.setShuffle(false)
+        assertEquals(listOf("B", "B", "C"), q.upcoming)
+    }
+
+    @Test fun restoreLargeQueuePreservesFilteredIndicesAndDuplicates() {
+        val original = PlaybackQueue<String>()
+        val paths = List(8_000) { "song-" + it % 317 }
+        original.restore("now", paths, true)
+        original.enqueue("remote")
+        original.enqueue("manual")
+        original.append("last")
+        original.suggest(listOf("auto"))
+        val saved = original.entries.savedQueue { it.takeUnless { path -> path == "remote" } }
+        val restored = PlaybackQueue<String>()
+        restored.restore("now", saved.paths, true, saved.manual, saved.automatic, saved.last)
+        assertEquals(listOf("manual") + paths + listOf("last", "auto"), restored.upcoming)
+        assertEquals(QueueSource.MANUAL, restored.entries.first().source)
+        assertEquals(QueueSource.AUTOMATIC, restored.entries.last().source)
+        assertEquals(QueueSource.LAST, restored.entries[8001].source)
+    }
+
 }

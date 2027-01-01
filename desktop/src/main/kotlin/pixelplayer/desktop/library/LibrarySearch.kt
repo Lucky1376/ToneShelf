@@ -1,7 +1,6 @@
 package pixelplayer.desktop.library
 
-import java.text.Normalizer
-import java.util.Locale
+import org.toneshelf.library.MusicTerms
 
 internal data class LibrarySearchResults(
     val tracks: List<Track> = emptyList(),
@@ -9,26 +8,12 @@ internal data class LibrarySearchResults(
     val artists: List<ArtistGroup> = emptyList(),
 )
 
-private val searchToken = Regex("""[\p{L}\p{M}\p{N}]+""")
-
-private fun foldSearch(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT).replace('ё', 'е')
-
 internal class LibraryQuery(text: String) {
-    private val tokens = searchToken.findAll(foldSearch(text)).map { it.value }.distinct().toList()
-    val active: Boolean get() = tokens.isNotEmpty()
-
-    fun matches(vararg fields: String): Boolean {
-        if (!active) return true
-        if (tokens.size == 1) return fields.any { tokens[0] in foldSearch(it) }
-        val folded = fields.map(::foldSearch)
-        return tokens.all { token -> folded.any { token in it } }
-    }
-
-    fun touches(text: String): Boolean {
-        val field = foldSearch(text)
-        return tokens.any { it in field }
-    }
+    private val terms = MusicTerms(text)
+    val active get() = terms.active
+    fun matches(vararg fields: String) = terms.matches(*fields)
+    fun touches(text: String) = terms.touches(text)
+    fun rank(title: String) = terms.rank(title)
 
     fun matches(track: Track): Boolean = !active || matches(track.title, track.artist, track.album, track.albumArtist, track.genre)
 }
@@ -48,15 +33,15 @@ internal fun searchLibrary(
         seen.add(it.path) && terms.matches(it) && paths.add(it.path)
     }
     return LibrarySearchResults(
-        tracks = matchingTracks,
+        tracks = matchingTracks.sortedBy { terms.rank(it.title) },
         albums = groups.albums.filter { album ->
             checkCancellation()
             terms.matches(album.title, album.artist) ||
                 (terms.touches(album.title) || terms.touches(album.artist)) && album.tracks.any { it.path in paths }
-        },
+        }.sortedBy { terms.rank(it.title) },
         artists = groups.artists.filter { artist ->
             checkCancellation()
             terms.matches(artist.name) || terms.touches(artist.name) && artist.tracks.any { it.path in paths }
-        },
+        }.sortedBy { terms.rank(it.name) },
     )
 }

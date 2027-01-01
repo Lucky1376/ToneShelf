@@ -46,8 +46,8 @@ internal class WindowsMediaSession(
                         session = Smtc.open(hwnd) { action ->
                             scope.launch {
                                 when (action) {
-                                    MediaAction.PLAY -> if (!model.state.value.audio.playing) model.togglePlayback()
-                                    MediaAction.PAUSE -> if (model.state.value.audio.playing) model.togglePlayback()
+                                    MediaAction.PLAY -> if (!model.playerState.value.audio.playing) model.togglePlayback()
+                                    MediaAction.PAUSE -> if (model.playerState.value.audio.playing) model.togglePlayback()
                                     MediaAction.NEXT -> model.next()
                                     MediaAction.PREVIOUS -> model.previous()
                                 }
@@ -56,7 +56,7 @@ internal class WindowsMediaSession(
                     }
                     val native = checkNotNull(session)
                     launch {
-                        model.state.map { it.current }.distinctUntilChanged().collectLatest { track ->
+                        model.playerState.map { it.current }.distinctUntilChanged().collectLatest { track ->
                             if (track != null) {
                                 try {
                                     withContext(worker) { native.updateMetadata(track.title, track.artist, track.album) }
@@ -71,7 +71,7 @@ internal class WindowsMediaSession(
                             }
                         }
                     }
-                    model.state.map {
+                    model.playerState.map {
                         MediaPlayback(it.audio.playing, it.current != null, it.queue.isNotEmpty() || it.repeat == RepeatMode.ALL)
                     }.distinctUntilChanged().collect { state ->
                         withContext(worker) { native.updatePlayback(state.playing, state.hasTrack, state.hasNext) }

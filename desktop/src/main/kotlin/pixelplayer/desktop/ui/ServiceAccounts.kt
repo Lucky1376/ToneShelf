@@ -83,7 +83,9 @@ internal fun AccountPanel(
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         icon = { BrandMark(brand, 52.dp) },
-        title = { Text(tr("Отключить {0}?", tr(brand.label))) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Отключить {0}?", tr(brand.label))) },
         text = { Text(tr("Чтобы слушать музыку в ToneShelf, потребуется снова войти в аккаунт.")) },
         confirmButton = {
             Button({ confirm = false; disconnect() }, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {

@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.material3.HorizontalDivider
 import com.sun.jna.Platform
 
 import androidx.compose.foundation.background
@@ -24,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.audio.AudioOutputKind
+import pixelplayer.desktop.audio.AudioOutputSelection
+import pixelplayer.desktop.audio.ExclusiveOutputFailure
 import pixelplayer.desktop.i18n.tr
 
 @Composable
@@ -61,6 +64,16 @@ internal fun AudioOutputPicker(model: PlayerModel, tint: Color) {
                     title = device.name, icon = device.kind.glyph, selected = device.id == outputs.preferredId,
                 ) { choose(device.id) }
             }
+            HorizontalDivider()
+            Text(tr("Режим вывода звука"), Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            OutputMenuItem(tr("Общий WASAPI"), Glyph.Volume, !outputs.exclusiveRequested) {
+                model.setExclusiveAudioOutput(false)
+            }
+            OutputMenuItem(tr("Эксклюзивный WASAPI"), Glyph.Headphones, outputs.exclusiveRequested,
+                detail = outputs.exclusiveFallbackMessage()) {
+                model.setExclusiveAudioOutput(true)
+            }
             if (fallback) {
                 Text(tr("Выбранный выход недоступен. Используется системное устройство."),
                     Modifier.padding(horizontal = 18.dp, vertical = 9.dp), style = MaterialTheme.typography.bodySmall,
@@ -68,6 +81,18 @@ internal fun AudioOutputPicker(model: PlayerModel, tint: Color) {
             }
         }
     }
+}
+
+internal fun AudioOutputSelection.exclusiveFallbackMessage(): String? {
+    if (!exclusiveRequested || exclusiveActive != false) return null
+    return tr(when (exclusiveFailure) {
+        ExclusiveOutputFailure.Busy -> "Устройство занято другим аудиопотоком. Используется общий режим."
+        ExclusiveOutputFailure.Disabled -> "Windows запретила эксклюзивный доступ к устройству. Используется общий режим."
+        ExclusiveOutputFailure.UnsupportedFormat -> "Устройство отклонило формат 48 кГц, 16 бит. Используется общий режим."
+        ExclusiveOutputFailure.Disconnected -> "Устройство вывода отключилось. Используется общий режим."
+        ExclusiveOutputFailure.Stalled -> "Драйвер перестал принимать звук в эксклюзивном режиме. Воспроизведение продолжается через общий WASAPI."
+        else -> "Эксклюзивный вывод недоступен. Используется общий режим."
+    })
 }
 
 @Composable

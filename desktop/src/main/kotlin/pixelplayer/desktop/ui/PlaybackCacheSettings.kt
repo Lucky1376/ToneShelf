@@ -36,6 +36,7 @@ internal fun PlaybackCacheSettings(model: PlayerModel) {
             Box {
                 TextButton(onClick = { limitMenu = true }) { Text(downloadSize(cache.limit)) }
                 DropdownMenu(expanded = limitMenu, onDismissRequest = { limitMenu = false }) {
+                    pixelplayer.desktop.ui.MenuPresence()
                     for (limit in PlaybackCache.LIMITS) {
                         DropdownMenuItem(text = { Text(downloadSize(limit)) }, onClick = {
                             limitMenu = false

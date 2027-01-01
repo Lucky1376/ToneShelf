@@ -27,6 +27,41 @@ class StandaloneDownloadsTest {
     @TempDir
     lateinit var root: Path
 
+    @Test
+    fun completedDownloadsAreLocalRoomAudioAndKeepTheirHistoryPolicy() = runBlocking {
+        val profile = Files.createDirectory(root.resolve("profile"))
+        val folder = Files.createDirectory(root.resolve("Downloads")).toRealPath()
+        val files = listOf(DownloadService.Soulseek, DownloadService.JioSaavn, DownloadService.VkMusic).associate { service ->
+            val file = writeSilentFlac(folder.resolve("Artist - " + service.name + ".flac"))
+            file.toString() to StandaloneDownloadRecord(service, Files.size(file), Files.getLastModifiedTime(file).toMillis())
+        }
+        OfflineDownloadsStore(profile.resolve("offline-downloads.json")).write(OfflineDownloads(standaloneFiles = files))
+        PreferencesStore(profile.resolve("preferences.json")).write(Preferences(soulseekDownloadFolder = folder.toString(),
+            jioSaavnDownloadFolder = folder.toString(), vkDownloadFolder = folder.toString()))
+        withContext(Dispatchers.Swing) {
+            PlayerModel(profile).use { model ->
+                withTimeout(15_000) { model.startupReady.first { it } }
+                val links = model.links
+                links.open()
+                val options = withTimeout(10_000) { links.state.first { it.ready } }.options
+                links.configure(options.copy(nick = "Desk"))
+                links.host()
+                withTimeout(10_000) { links.state.first { it.hosting } }
+                assertEquals(files.keys, links.platform.localTracks().map { it.id }.toSet())
+                assertTrue(links.platform.historyTracks().none { it.id in files })
+                val downloads = model.state.value.standaloneDownloads.associateBy { it.file.track.path }
+                for (path in files.keys) {
+                    model.play(downloads.getValue(path).file.track)
+                    assertEquals(path, links.platform.snapshot().track?.id)
+                    assertFalse(links.platform.snapshot().service)
+                }
+                model.play(pixelplayer.desktop.library.Track("https://example.invalid/stream","online"))
+                assertEquals(files.keys.last(), links.platform.snapshot().track?.id)
+                links.leave()
+            }
+        }
+    }
+
     private fun png(size: Int) = java.io.ByteArrayOutputStream().also {
         javax.imageio.ImageIO.write(java.awt.image.BufferedImage(size, size, 1), "png", it)
     }.toByteArray()

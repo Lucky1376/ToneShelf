@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -125,7 +124,7 @@ internal fun BrowseTile(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.keyboardFocused()
     val motion = LocalPixelMotion.current
     val color by animateColorAsState(if (hovered || focused) colors.secondaryContainer else colors.surfaceContainer,
         spatialMotion(motion), label = "Cover background")

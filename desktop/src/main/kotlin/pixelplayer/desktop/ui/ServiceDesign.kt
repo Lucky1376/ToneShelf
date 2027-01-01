@@ -1,5 +1,8 @@
 package pixelplayer.desktop.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
@@ -368,6 +371,7 @@ internal fun MusicTrackRow(
     title: String, subtitle: String, duration: String, position: Int?, current: Boolean, playing: Boolean, enabled: Boolean,
     play: () -> Unit, artwork: @Composable (Modifier) -> Unit, quick: @Composable () -> Unit,
     togglesCurrent: Boolean = true,
+    allowActions: Boolean = true,
     actions: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -393,6 +397,18 @@ internal fun MusicTrackRow(
     }
     Row(Modifier.fillMaxWidth().pressMotion(source, .989f)
         .trackSurface(current, bg, 19.dp, highlight)
+        .pointerInput(allowActions) {
+            if (!allowActions) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                        event.changes.forEach { it.consume() }
+                        menu = true
+                    }
+                }
+            }
+        }
         .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled,
             onClickLabel = if (pause) tr("Пауза") else tr("Играть {0}", title), onClick = play)
         .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -409,7 +425,7 @@ internal fun MusicTrackRow(
         description(Modifier.weight(1f))
         if (duration.isNotBlank()) Text(duration, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         quick()
-        Box {
+        if (allowActions) Box {
             ToolIcon(Glyph.More, tr("Действия с треком"), Modifier.size(40.dp).clip(CircleShape)
                 .background(c.onSurface.copy(alpha = .065f))) { menu = true }
             PlayerMenu(menu, { menu = false }, Modifier.width(304.dp)) {

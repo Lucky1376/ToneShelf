@@ -830,6 +830,8 @@ Soulseek отклонил вход. Проверь имя пользовател
 Скачать трек	Download track	下载曲目
 Скачать плейлист	Download playlist	下载歌单
 Скачанное и офлайн	Downloads and offline	下载与离线
+Мои устройства	My devices	我的设备
+Передача музыки, статистика и пульт	Music transfers, stats and remote control	传输音乐、统计与遥控
 Загрузки, сохранённые плейлисты и место на диске	Downloads, saved playlists and disk usage	下载、已保存的歌单和磁盘用量
 Скачано	Downloaded	已下载
 Скачано · {0}	Downloaded · {0}	已下载 · {0}
@@ -1343,3 +1345,90 @@ VK Музыка	VK Music	VK 音乐
 Сочетание недоступно в Windows. Выбери другое. Внутри ToneShelf поиск по-прежнему работает.	This shortcut is unavailable in Windows. Choose another. You can still search within ToneShelf.	此快捷键在 Windows 中不可用，请换一个。仍可在 ToneShelf 内使用快速搜索。
 Нажми Ctrl или Alt вместе с буквой, цифрой или F1–F11. Можно добавить Shift.	Press Ctrl or Alt with a letter, digit, or F1–F11. You can include Shift.	请按 Ctrl 或 Alt 加字母、数字或 F1–F11，也可加上 Shift。
 Попробуй другое сочетание клавиш.	Try a different shortcut.	请尝试其他快捷键。
+ мс	 ms	 毫秒
+Авто	Auto	自动
+Автоматически	Automatically	自动
+Автоподбор из медиатеки по исполнителю, жанру и альбому.	Pick similar tracks from your library by artist, genre and album.	根据艺人、流派和专辑从媒体库中选择相似歌曲。
+Без эффектов	Bypass effects	关闭音效
+Бирюзовый	Teal	青绿
+Быстрые действия	Quick actions	快捷操作
+В конец очереди	Play last	添加至队列末尾
+В очередь комнаты	Add to room queue	添加到房间队列
+Вернуть	Restore	恢复
+Вернуть разделы главной	Restore home sections	恢复首页分区
+Глава {0}	Chapter {0}	第 {0} 章
+Главы	Chapters	章节
+Длительность	Duration	时长
+Дорожку CUE можно слушать отдельно. В комнате нужен отдельный аудиофайл.	You can listen to CUE tracks here. Rooms require a separate audio file.	可在本地播放 CUE 曲目。房间需要独立的音频文件。
+Ещё	More	更多
+Загрузка трека	Loading track	正在加载曲目
+Закрепить на главной	Pin to Home	固定到首页
+Закреплённое	Pinned	已固定
+Затухание при паузе	Fade out on pause	暂停时淡出
+Звук устройства	Device sound	设备音效
+Кнопки «Далее» и «Назад» сначала переключают главы, затем треки.	Next and Previous move between chapters before changing tracks.	优先使用上一首和下一首按钮切换章节，然后再切换曲目。
+Кнопки под обложкой	Buttons below the cover	封面下方的按钮
+Меню трека	Track menu	曲目菜单
+На панель поместятся до пяти команд. Остальные будут в меню «Ещё».	Up to five actions fit on the toolbar. Find the rest under More.	工具栏最多显示五个操作，其余操作会显示在“更多”中。
+Настроить меню	Customize menu	自定义菜单
+Обложка и плеер	Artwork and player	封面和播放器
+Оливковый	Olive	橄榄绿
+Оставшееся время	Time remaining	剩余时间
+Открепить от главной	Unpin from Home	从首页取消固定
+Отменить	Undo	撤销
+Отправить на устройство	Send to device	发送到设备
+Перетяни точку или нажми дважды для сброса полосы.	Drag a point or double-click it to reset the band.	拖动控制点，或双击以重置该频段。
+Переход по главам	Chapter navigation	章节导航
+Плавность воспроизведения	Playback fades	播放淡入淡出
+Плавный старт	Fade in on play	播放时淡入
+Повтор	Repeat	重复
+Подборка	Suggestions	推荐曲目
+Показать главы	Show chapters	显示章节
+Похожие треки после очереди	Play similar tracks after the queue ends	队列结束后播放相似歌曲
+Пресет плейлиста · {0}	Playlist preset · {0}	歌单预设 · {0}
+Продолжать записи от 15 минут	Resume recordings of 15 minutes or longer	续播放时长至少 15 分钟的录音
+Продолжение прослушивания	Resume playback	继续播放
+Продолжить прослушивание?	Resume playback?	继续播放吗？
+Разделы главной	Home sections	首页分区
+Разделы и действия	Sections and actions	分区和操作
+Размытие под меню	Blur behind menus	菜单背景模糊
+С начала	From the beginning	从头开始
+Свой порядок	Custom order	自定义顺序
+Скорость трека	Track speed	单曲速度
+Скрытые треки	Hidden tracks	隐藏的曲目
+Скрыть из медиатеки	Hide from library	从媒体库隐藏
+Смягчать фон под меню и диалогами.	Blur the background behind menus and dialogs.	模糊菜单和对话框的背景。
+Спрашивать	Ask every time	每次询问
+Телефон	Phone	手机
+Трек {0}	Track {0}	曲目 {0}
+Убрать подборку	Clear suggestions	清除推荐曲目
+Удерживай для сравнения	Hold to compare	按住对比
+Файл останется на диске. Вернуть трек можно в настройках медиатеки.	The file stays on disk. Restore the track in library settings.	文件将保留在磁盘上。可在媒体库设置中恢复此曲目。
+вращение обложки	cover rotation	封面旋转
+компьютер	computer	电脑
+связь	connection	连接
+Открыть скрытые треки ({0})	Open hidden tracks ({0})	打开隐藏的曲目（{0}）
+Поиск по скрытым трекам	Search hidden tracks	搜索隐藏的曲目
+Треки не найдены	No matching tracks	未找到匹配的曲目
+Переместить выше	Move up	上移
+Переместить ниже	Move down	下移
+Играть сразу следующим	Play immediately next	立即设为下一首
+После добавленных вручную	After other queued requests	排在其他手动添加的曲目后
+«Играть сразу следующим» ставит трек сразу после текущего. «После добавленных вручную» ставит его за уже добавленными треками, перед продолжением альбома или плейлиста.	“Play immediately next” puts the track right after the current one. “After other queued requests” puts it after the tracks you already added, before the album or playlist resumes.	“立即设为下一首”将曲目放在当前曲目之后。“排在其他手动添加的曲目后”将曲目放在已手动添加的曲目之后，再继续播放专辑或歌单。
+Кнопки «Назад» и «Далее» переключают главы	Previous and Next switch chapters	上一首和下一首按钮切换章节
+Главы — это отметки внутри одной записи, например части подкаста. Настройка действует только для файлов, где есть такие отметки.	Chapters mark sections of one recording, such as a podcast. This setting only applies to files that contain chapters.	章节用于划分同一录音的不同部分，例如播客。此设置仅适用于包含章节的文件。
+Альбомы CUE	CUE albums	CUE 专辑
+Если рядом с длинной записью лежит файл .cue с границами песен, пересканируй папку. Песни появятся по отдельности, файл записи останется целым.	If a long recording has a companion .cue file with track boundaries, rescan the folder to see individual tracks. The original recording stays intact.	如果长录音旁有标记曲目边界的 .cue 文件，请重新扫描文件夹。曲目会单独显示，原录音文件保持完整。
+Режим вывода звука	Audio output mode	音频输出模式
+Общий WASAPI	WASAPI shared	WASAPI 共享
+Эксклюзивный WASAPI	WASAPI exclusive	WASAPI 独占
+Эксклюзивный режим обходит общий микшер Windows и может занять устройство. Плеер выводит PCM 48 кГц, 16 бит.	Exclusive mode bypasses the Windows shared mixer and can take over the device. The player outputs 48 kHz, 16-bit PCM.	独占模式绕过 Windows 共享混音器，可能会占用设备。播放器输出 48 kHz、16 位 PCM。
+Эксклюзивный вывод недоступен. Используется общий режим.	Exclusive output unavailable. Using shared mode.	独占输出不可用，正在使用共享模式。
+Эксклюзивный WASAPI активен.	Exclusive WASAPI is active.	独占 WASAPI 已启用。
+Устройство занято другим аудиопотоком. Используется общий режим.	Another audio stream is using the device. Using shared mode.	设备正被其他音频流使用，正在使用共享模式。
+Windows запретила эксклюзивный доступ к устройству. Используется общий режим.	Windows denied exclusive access to this device. Using shared mode.	Windows 拒绝独占访问此设备，正在使用共享模式。
+Устройство отклонило формат 48 кГц, 16 бит. Используется общий режим.	The device rejected 48 kHz, 16-bit audio. Using shared mode.	设备不支持 48 kHz、16 位格式，正在使用共享模式。
+Устройство вывода отключилось. Используется общий режим.	The output device disconnected. Using shared mode.	输出设备已断开，正在使用共享模式。
+Повторить подключение	Retry connection	重试连接
+Драйвер перестал принимать звук в эксклюзивном режиме. Воспроизведение продолжается через общий WASAPI.	The driver stopped accepting samples in exclusive mode. Playback continues in shared WASAPI mode.	驱动程序已停止在独占模式下接收音频，播放将继续使用共享 WASAPI 模式。
+Очередь и продолжение прослушивания	Queue and playback continuation	队列与续播

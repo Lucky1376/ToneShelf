@@ -6,6 +6,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import pixelplayer.desktop.i18n.tr
+import pixelplayer.desktop.i18n.currentLocale
+import org.toneshelf.library.*
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -80,6 +82,50 @@ import pixelplayer.desktop.online.OfflineTransfer
 import pixelplayer.desktop.online.JioSaavnMatch
 import pixelplayer.desktop.online.AiProvider
 
+private fun Track.pinKey() = homeKey("song", title, artist, durationMs)
+private fun AlbumGroup.pinKey() = homeKey("album", title, artist)
+private fun Playlist.pinKey() = homeKey("playlist", name)
+private fun PlayerModel.pin(kind: String, key: String) = updateShelf { it.copy(pins = it.pins.togglePin(kind, key)) }
+private fun pinLabel(pinned: Boolean) = if (pinned) tr("Открепить от главной") else tr("Закрепить на главной")
+
+internal fun homeLabels() = linkedMapOf(
+    "main" to tr("Обложка и плеер"), "shortcuts" to tr("Быстрые действия"), "pins" to tr("Закреплённое"),
+    "daily-mix" to tr("Микс дня"), "recent" to tr("Недавно слушали"), "memory" to tr("Машина времени"),
+    "suggestions" to tr("Может понравиться"), "albums" to tr("Альбомы из медиатеки"),
+    "artists" to tr("Исполнители"), "favorites" to tr("Избранное")
+)
+
+@Composable
+private fun PinnedRail(pins: Map<String, Any>, state: PlayerState, model: PlayerModel, open: (LibraryDestination) -> Unit) {
+    val items = remember(pins) { pins.entries.toList() }
+    BrowseRail(tr("Закреплённое"), items.size, key = { items[it].key }) { index ->
+        val (id, entry) = items[index]
+        val tile = Modifier.width(156.dp)
+        Box(tile) {
+            when (entry) {
+                is Track -> BrowseTile(entry.displayTitle(), entry.displayArtist(), tile,
+                    { model.play(entry, listOf(entry)) }, current = entry.path == state.current?.path) {
+                    Cover(rememberArtwork(model, entry, size = ArtworkSize.CARD), it, RoundedCornerShape(17.dp), entry)
+                }
+                is AlbumGroup -> AlbumTile(entry, model, tile) { open(LibraryDestination.Album(entry.key)) }
+                is Playlist -> {
+                    val tracks by produceState(emptyList<Track>(), entry, state.tracks, state.serverTracks) {
+                        value = model.tracksInPlaylist(entry.id)
+                    }
+                    BrowseTile(entry.name, tr("Плейлист"), tile, { open(LibraryDestination.Playlist(entry.id)) }) {
+                        PlaylistArtwork(model, tracks, it.clip(RoundedCornerShape(17.dp)))
+                    }
+                }
+            }
+            FilledTonalIconButton({
+                state.shelf.pins.firstOrNull { it.key == id }?.let { model.pin(it.kind, id) }
+            }, Modifier.align(Alignment.TopEnd).padding(5.dp).size(34.dp)) {
+                PixelIcon(Glyph.Pin, pinLabel(true), Modifier.size(19.dp))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun HomePage(
     state: PlayerState,
@@ -113,50 +159,96 @@ internal fun HomePage(
         (active.mapNotNull(groups.artistsByKey::get) + groups.mostRepresentedArtists)
             .distinctBy(ArtistGroup::key).take(16)
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(17.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)) {
-        item("home-main") {
-            HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
-        }
-        item("home-shortcuts") {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill(tr("Медиатека"), false, Glyph.Library, onClick = showLibrary)
-                Pill(tr("Открыть файл"), false, Glyph.Music) { selectAudio()?.let(model::openFile) }
-                val journal = LocalOpenJournal.current
-                Pill(tr("Машина времени"), false, Glyph.History) { journal(JournalRoute.Memories) }
-                Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
-            }
-        }
-        if (state.dailyMix.isNotEmpty()) item("home-daily-mix") {
-            DailyMixFeature(state.dailyMix, model, state.dailyMixFromAi,
-                if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
-        }
-        if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model, state.current?.path) }
-        if (recent.isNotEmpty()) item("home-memory") { HomeMemory(model) }
-        if (suggestions.value.isNotEmpty()) item("home-suggestions") {
-            HomeTrackRows(tr("Может понравиться"), suggestions.value, model, state.current?.path, recommendations = true)
-        }
-        if (albums.isNotEmpty()) item("home-albums") {
-            BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
-                val album = albums[index]
-                AlbumTile(album, model, Modifier.width(157.dp)) { openLibrary(LibraryDestination.Album(album.key)) }
-            }
-        }
-        if (artists.isNotEmpty()) item("home-artists") {
-            BrowseRail(tr("Исполнители"), artists.size, key = { artists[it].key }) { index ->
-                val artist = artists[index]
-                Box(Modifier.width(151.dp)) {
-                    ArtistTile(artist, state, model) { openLibrary(LibraryDestination.Artist(artist.key)) }
+    val sections = remember(state.shelf.home) { state.shelf.home.visible(homeLabels().keys) }
+    val pins = state.shelf.pins
+    val pinned by produceState(emptyMap<String, Any>(), pins, tracks, groups, state.playlists) {
+        value = withContext(Dispatchers.Default) {
+            val singles = pins.matching("song", tracks, Track::pinKey)
+            val records = pins.matching("album", groups.albums, AlbumGroup::pinKey)
+            val lists = pins.matching("playlist", state.playlists, Playlist::pinKey)
+            buildMap {
+                for (pin in pins) {
+                    val id = pin.key
+                    put(id, singles[id] ?: records[id] ?: lists[id] ?: continue)
                 }
             }
         }
-        if (favorites.isNotEmpty()) {
-            item("home-favorites") { Text(tr("Избранное"), style = MaterialTheme.typography.titleLarge) }
-            itemsIndexed(favorites, key = { _, track -> track.path }) { index, track ->
-                TrackRow(track, state, model, { model.play(track, favorites) }, edit, leading = index + 1)
+    }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(sections) {
+        if (sections.firstOrNull() != "main" || scroll.firstVisibleItemIndex > 0) onHeroArtworkReady?.invoke()
+    }
+    // Anchor the visible key when scrolled, otherwise keep newly inserted rows at the top.
+    val ready = sections.filter { section ->
+        when (section) {
+            "pins" -> pinned.isNotEmpty()
+            "daily-mix" -> state.dailyMix.isNotEmpty()
+            "recent", "memory" -> recent.isNotEmpty()
+            "suggestions" -> suggestions.value.isNotEmpty()
+            "albums" -> albums.isNotEmpty()
+            "artists" -> artists.isNotEmpty()
+            "favorites" -> favorites.isNotEmpty() || albums.isEmpty() && tracks.isNotEmpty()
+            else -> true
+        }
+    }
+    var previous by remember(scroll) { mutableStateOf(ready) }
+    SideEffect {
+        if (previous != ready) {
+            previous = ready
+            if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0 && !scroll.isScrollInProgress)
+                scroll.requestScrollToItem(0)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(17.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)) {
+        for (section in sections) when (section) {
+            "main" -> item("home-main") {
+                HomeHero(state, current ?: albums.firstOrNull()?.tracks?.firstOrNull() ?: tracks.firstOrNull(), model, onHeroArtworkReady)
             }
-        } else if (albums.isEmpty() && tracks.isNotEmpty()) item("home-tracks") {
-            HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model, state.current?.path)
+            "shortcuts" -> item("home-shortcuts") {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(tr("Медиатека"), false, Glyph.Library, onClick = showLibrary)
+                    Pill(tr("Открыть файл"), false, Glyph.Music) { selectAudio()?.let(model::openFile) }
+                    val journal = LocalOpenJournal.current
+                    Pill(tr("Машина времени"), false, Glyph.History) { journal(JournalRoute.Memories) }
+                    Pill(tr("Папки и источники"), false, Glyph.Folder, onClick = showSettings)
+                }
+            }
+            "pins" -> if (pinned.isNotEmpty()) item("home-pins") { PinnedRail(pinned, state, model, openLibrary) }
+            "daily-mix" -> if (state.dailyMix.isNotEmpty()) item("home-daily-mix") {
+                DailyMixFeature(state.dailyMix, model, state.dailyMixFromAi,
+                    if (aiProviders.isNotEmpty()) ({ aiMixDialog = true }) else null)
+            }
+            "recent" -> if (recent.isNotEmpty()) item("home-recent") { HomeTrackRows(tr("Недавно слушали"), recent, model, state.current?.path) }
+            "memory" -> if (recent.isNotEmpty()) item("home-memory") { HomeMemory(model) }
+            "suggestions" -> if (suggestions.value.isNotEmpty()) item("home-suggestions") {
+                HomeTrackRows(tr("Может понравиться"), suggestions.value, model, state.current?.path, recommendations = true)
+            }
+            "albums" -> if (albums.isNotEmpty()) item("home-albums") {
+                BrowseRail(tr("Альбомы из медиатеки"), albums.size, key = { albums[it].key }) { index ->
+                    val album = albums[index]
+                    AlbumTile(album, model, Modifier.width(157.dp)) { openLibrary(LibraryDestination.Album(album.key)) }
+                }
+            }
+            "artists" -> if (artists.isNotEmpty()) item("home-artists") {
+                BrowseRail(tr("Исполнители"), artists.size, key = { artists[it].key }) { index ->
+                    val artist = artists[index]
+                    Box(Modifier.width(151.dp)) {
+                        ArtistTile(artist, state, model) { openLibrary(LibraryDestination.Artist(artist.key)) }
+                    }
+                }
+            }
+            "favorites" -> if (favorites.isNotEmpty()) {
+                item("home-favorites") { Text(tr("Избранное"), style = MaterialTheme.typography.titleLarge) }
+                itemsIndexed(favorites, key = { _, track -> track.path }) { index, track ->
+                    TrackRow(track, state, model, { model.play(track, favorites) }, edit, leading = index + 1)
+                }
+            } else if (albums.isEmpty() && tracks.isNotEmpty()) item("home-tracks") {
+                HomeTrackRail(tr("Из медиатеки"), tracks.take(12), model, state.current?.path)
+            }
+        }
+        if (sections.isEmpty()) item {
+            TextButton(onClick = { model.updateShelf { it.copy(home = LayoutOrder()) } }) { Text(tr("Вернуть разделы главной")) }
         }
     }
     if (aiMixDialog && aiProviders.isNotEmpty()) AiDailyMixDialog(state, model, aiProviders) { aiMixDialog = false }
@@ -365,10 +457,11 @@ internal fun LibraryPage(
                 else {
                     val tracks = state.playlistTracks.takeIf { state.selectedPlaylist == destination.id }.orEmpty()
                     TrackGroup(playlist.name, tracks, state, model, edit, onBack,
+                        localPlaylist = playlist.id,
                         remove = { model.removeFromPlaylist(playlist.id, it) },
                         playPlaylist = { model.playPlaylist(playlist.id, shuffle = it) },
                     ) {
-                        LocalPlaylistMenu(rename = { renamePlaylist(playlist) }, export = { exportPlaylist(playlist) }) {
+                        LocalPlaylistMenu(playlist, state, model, rename = { renamePlaylist(playlist) }, export = { exportPlaylist(playlist) }) {
                             model.deletePlaylist(playlist.id)
                             onBack()
                         }
@@ -492,17 +585,55 @@ internal fun LibraryPage(
     Column(Modifier.fillMaxSize().then(searchArrival(tab, LocalPixelMotion.current))) {
         val sortOptions = when (tab) {
             LibraryTab.Songs, LibraryTab.Favorites, LibraryTab.Server ->
-                listOf(LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration, LibrarySort.Date)
+                listOf(LibrarySort.Title, LibrarySort.Artist, LibrarySort.Duration, LibrarySort.Date) +
+                    if (tab == LibraryTab.Favorites) listOf(LibrarySort.Original) else emptyList()
+            LibraryTab.Playlists -> listOf(LibrarySort.Title, LibrarySort.Count, LibrarySort.Original)
             LibraryTab.Albums -> listOf(LibrarySort.Title, LibrarySort.Artist, LibrarySort.Count, LibrarySort.Date)
             else -> listOf(LibrarySort.Title, LibrarySort.Count)
         }
         val sort = sortOptions.firstOrNull { it.name == browsing.sort } ?: LibrarySort.Title
-        LibraryListControls(
-            query, { value -> model.updateLibrarySection(tab.name) { it.copy(query = value) } },
-            sort, { value -> model.updateLibrarySection(tab.name) { it.copy(sort = value.name) } },
-            descending, { model.updateLibrarySection(tab.name) { it.copy(descending = !it.descending) } },
-            sortOptions, resetScroll = ::resetSectionScroll,
-        )
+        var reorder by remember(tab) { mutableStateOf(false) }
+        var favoriteOrder by remember(tab) { mutableStateOf<List<Track>?>(null) }
+        if (reorder && tab == LibraryTab.Playlists) {
+            val choices = remember(state.playlists) { state.playlists.associate { it.id.toString() to it.name } }
+            OrderEditor(tab.label, choices, LayoutOrder(state.shelf.playlists), currentLocale.language == "ru",
+                { reorder = false }, hide = false) { updated ->
+                resetSectionScroll()
+                model.updateLibrarySection(tab.name) { it.copy(sort = LibrarySort.Original.name, descending = false) }
+                model.updateShelf { it.copy(playlists = updated.order) }
+            }
+        }
+        if (favoriteOrder == null) {
+            LibraryListControls(
+                query, { value -> model.updateLibrarySection(tab.name) { it.copy(query = value) } },
+                sort, { value -> model.updateLibrarySection(tab.name) { it.copy(sort = value.name) } },
+                descending, { model.updateLibrarySection(tab.name) { it.copy(descending = !it.descending) } },
+                sortOptions, resetScroll = ::resetSectionScroll,
+                reorder = when {
+                    tab == LibraryTab.Playlists && !downloadedOnly && state.playlists.size > 1 -> ({ reorder = true })
+                    tab == LibraryTab.Favorites && state.favoriteTracks.size > 1 -> ({
+                        favoriteOrder = state.favoriteTracks.sortedTracks(sort, descending)
+                    })
+                    else -> null
+                },
+            )
+        }
+        favoriteOrder?.let { order ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Свой порядок"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton({ favoriteOrder = null }) { Text(tr("Отмена")) }
+                Button({
+                    model.updateLibrarySection(tab.name) { it.copy(sort = LibrarySort.Original.name, descending = false) }
+                    model.updateShelf { it.copy(liked = order.map(Track::path)) }
+                    favoriteOrder = null
+                }) { Text(tr("Готово")) }
+            }
+            FavoriteOrderList(order, state, model, edit, scroll, Modifier.weight(1f)) { from, to ->
+                favoriteOrder = favoriteOrder?.toMutableList()?.apply { add(to, removeAt(from)) }
+            }
+            return@Column
+        }
         if (hasTiles) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -588,7 +719,7 @@ internal fun LibraryPage(
                             play = { model.playPlaylist(list.id, shuffle = false) },
                             shuffle = { model.playPlaylist(list.id, shuffle = true) },
                         ) {
-                            LocalPlaylistMenu(rename = { renamePlaylist(list) }, export = { exportPlaylist(list) }) {
+                            LocalPlaylistMenu(list, state, model, rename = { renamePlaylist(list) }, export = { exportPlaylist(list) }) {
                                 model.deletePlaylist(list.id)
                             }
                         }
@@ -791,7 +922,9 @@ internal fun LibraryPage(
     if (showName) {
         AlertDialog(
             onDismissRequest = { showName = false },
-            title = { Text(if (renameId == null) tr("Новый плейлист") else tr("Имя плейлиста")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(if (renameId == null) tr("Новый плейлист") else tr("Имя плейлиста")) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Название")) }) },
             confirmButton = {
                 Button(enabled = name.isNotBlank(), onClick = {
@@ -894,8 +1027,11 @@ private fun PlaylistOptions(actions: @Composable (close: () -> Unit) -> Unit) {
 }
 
 @Composable
-private fun LocalPlaylistMenu(rename: () -> Unit, export: () -> Unit, delete: () -> Unit) {
+private fun LocalPlaylistMenu(list: Playlist, state: PlayerState, model: PlayerModel,
+    rename: () -> Unit, export: () -> Unit, delete: () -> Unit) {
     PlaylistOptions { close ->
+        val id = list.pinKey()
+        TrackAction(pinLabel(state.shelf.pins.isPinned(id)), if (state.shelf.pins.isPinned(id)) Glyph.PinFilled else Glyph.Pin) { close(); model.pin("playlist", id) }
         PlayerMenuItem(text = { Text(tr("Переименовать")) }, onClick = { close(); rename() })
         PlayerMenuItem(text = { Text(tr("Экспорт M3U8")) }, onClick = { close(); export() })
         PlayerMenuItem(text = { Text(tr("Удалить плейлист")) }, onClick = { close(); delete() })
@@ -996,6 +1132,7 @@ internal fun LibraryListControls(
     query: String, onQuery: (String) -> Unit, sort: LibrarySort, onSort: (LibrarySort) -> Unit,
     descending: Boolean, reverse: () -> Unit, options: List<LibrarySort>,
     resetScroll: () -> Unit,
+    reorder: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val updateQuery: (String) -> Unit = { value ->
@@ -1007,6 +1144,7 @@ internal fun LibraryListControls(
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         MusicSearchField(query, updateQuery, tr("Фильтр списка"), Modifier.weight(1f))
+        if (reorder != null) FilledTonalIconButton(reorder) { PixelIcon(Glyph.Reorder, tr("Свой порядок")) }
         Box {
             FilledTonalButton(onClick = { menu = true }) { Text(sort.label, maxLines = 1) }
             PlayerMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1092,7 +1230,9 @@ private fun RemoveSavedPlaylistDialog(
 ) {
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(tr("Удалить загрузку")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить загрузку")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("Удалить с диска все скачанные треки плейлиста «{0}»?", name))
@@ -1110,6 +1250,7 @@ private fun TrackGroup(
     title: String, tracks: List<Track>, state: PlayerState, model: PlayerModel, edit: (Track) -> Unit, back: () -> Unit,
     remove: ((Track) -> Unit)? = null, playPlaylist: ((Boolean) -> Unit)? = null,
     keepOccurrences: Boolean = false,
+    localPlaylist: Long? = null,
     titleStatus: @Composable () -> Unit = {},
     extraControl: @Composable () -> Unit = {},
     playlistActions: @Composable () -> Unit = {},
@@ -1146,6 +1287,30 @@ private fun TrackGroup(
                     if (credits.isNotEmpty()) Text(credits, style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     PlaylistControls(tracks.isNotEmpty(), { playPlaylist(false) }, { playPlaylist(true) }, extraControl)
+                    if (localPlaylist != null) {
+                        val key = localPlaylist.toString()
+                        val selected = state.shelf.playlistPresets[key]
+                        val presets = pixelplayer.desktop.audio.EqualizerPreset.entries
+                        var expanded by remember { mutableStateOf(false) }
+                        Box {
+                            TextButton(onClick = { expanded = true }) {
+                                PixelIcon(Glyph.Spectrum, null, Modifier.size(19.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(presets.find { it.name == selected }?.label ?: tr("Звук устройства"))
+                            }
+                            PlayerMenu(expanded, { expanded = false }) {
+                                for (preset in listOf(null) + presets) {
+                                    PlayerMenuItem(text = { Text(preset?.label ?: tr("Звук устройства")) },
+                                        leadingIcon = { if (preset?.name == selected) PixelIcon(Glyph.Check, null) },
+                                        onClick = {
+                                            model.updateShelf { it.copy(playlistPresets = if (preset == null) it.playlistPresets - key
+                                                else it.playlistPresets + (key to preset.name)) }
+                                            expanded = false
+                                        })
+                                }
+                            }
+                        }
+                    }
                     playlistActions()
                 }
             }
@@ -1156,7 +1321,7 @@ private fun TrackGroup(
         if (entries == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         else if (entries.isEmpty()) EmptyLibraryList(matcher.active, tr("Нет треков"), tr("Треки появятся здесь после добавления."))
         else TrackList(entries, state, model, edit, modifier = Modifier.weight(1f), scroll = scroll, remove = remove,
-            keepOccurrences = keepOccurrences)
+            keepOccurrences = keepOccurrences, localPlaylist = localPlaylist)
     }
 }
 
@@ -1179,6 +1344,8 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
             DetailHeader(
                 title = album.title,
                 albumKey = album.key,
+                pinKey = album.pinKey(),
+                pins = state.shelf.pins,
                 subtitle = album.subtitle(),
                 art = art,
                 track = album.tracks.firstOrNull(),
@@ -1211,7 +1378,7 @@ private fun AlbumDetail(album: AlbumGroup, state: PlayerState, model: PlayerMode
 @Composable
 private fun DetailHeader(
     title: String, subtitle: String, art: CoverData?, track: Track?, shape: Shape,
-    albumKey: pixelplayer.desktop.library.AlbumKey,
+    albumKey: pixelplayer.desktop.library.AlbumKey, pinKey: String, pins: List<HomePin>,
     tracks: List<Track>, model: PlayerModel, back: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1224,6 +1391,17 @@ private fun DetailHeader(
                 FilledTonalIconButton(onClick = back) { PixelIcon(Glyph.Back, tr("Назад")) }
                 Spacer(Modifier.weight(1f))
                 val journal = LocalOpenJournal.current
+                val pinned = pins.isPinned(pinKey)
+                val label = pinLabel(pinned)
+                DownloadTooltip(label) {
+                    ToolIcon(if (pinned) Glyph.PinFilled else Glyph.Pin, label,
+                        modifier = Modifier.clip(CircleShape).background(
+                            if (pinned) colors.primaryContainer else colors.surfaceContainerHigh),
+                        tint = if (pinned) colors.onPrimaryContainer else colors.onSurfaceVariant) {
+                        model.pin("album", pinKey)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 Pill(tr("Статистика"), false, Glyph.Stats) { journal(JournalRoute.Details(albumKey.title, albumKey)) }
             }
             val text: @Composable () -> Unit = {
@@ -1321,7 +1499,8 @@ private fun SearchContents(
     val tracks = results?.tracks?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Tracks }.orEmpty()
     val albums = results?.albums?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Albums }.orEmpty()
     val artists = results?.artists?.takeIf { selected == SearchResultTab.All || selected == SearchResultTab.Artists }.orEmpty()
-    val songQuery = query.trim().take(512).takeIf { it.length >= 3 }
+    val linked = org.toneshelf.connect.linkActive(model.links)
+    val songQuery = query.trim().take(512).takeIf { !linked && it.length >= 3 }
     val sharedSearch = selected == SearchResultTab.All || selected == SearchResultTab.Tracks
     val soulseekQuery = songQuery.takeIf { soulseekUser != null && (sharedSearch || selected == SearchResultTab.Soulseek) }
     val jioQuery = songQuery.takeIf { state.jioSaavnSearch && (sharedSearch || selected == SearchResultTab.JioSaavn) }
@@ -1375,7 +1554,12 @@ private fun SearchContents(
         MusicSearchField(query, updateQuery, tr("Название, исполнитель, альбом"), Modifier.fillMaxWidth().focusRequester(focus))
         if (query.isNotBlank()) {
             Box(Modifier.padding(vertical = 8.dp)) {
-                ConnectedChoices(tabs.map { Choice(it.label) }, tabs.indexOf(selected)) { tabName = tabs[it].name }
+                ConnectedChoices(tabs.map { Choice(it.label) }, tabs.indexOf(selected)) {
+                    val target = tabs[it]
+                    if ((target != SearchResultTab.Soulseek && target != SearchResultTab.JioSaavn) || !model.links.blockService()) {
+                        tabName = target.name
+                    }
+                }
             }
         }
         transfer?.let { active ->
@@ -1417,6 +1601,7 @@ private fun SearchContents(
             val text = if (query.isBlank()) tr("Ищи в медиатеке") else tr("Совпадений нет")
             val detail = when {
                 query.isBlank() -> tr("Введи название композиции, альбома или исполнителя.")
+                linked && (selected == SearchResultTab.Soulseek || selected == SearchResultTab.JioSaavn) -> model.links.serviceNotice
                 selected == SearchResultTab.Soulseek -> tr("Введи хотя бы 3 символа для поиска в Soulseek.")
                 selected == SearchResultTab.JioSaavn -> tr("Введи хотя бы 3 символа для поиска в JioSaavn.")
                 else -> tr("Попробуй другой запрос.")
@@ -1584,6 +1769,7 @@ internal fun TrackList(
     scroll: LazyListState = rememberLazyListState(),
     remove: ((Track) -> Unit)? = null,
     keepOccurrences: Boolean = false,
+    localPlaylist: Long? = null,
 ) {
     if (tracks.isEmpty()) {
         Hint(tr("Нет треков"), tr("Треки появятся здесь после добавления."))
@@ -1598,7 +1784,8 @@ internal fun TrackList(
     LazyColumn(modifier.fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         itemsIndexed(tracks, key = { index, track -> track.path + "#" + index }) { index, track ->
             TrackRow(track, state, model, {
-                if (keepOccurrences) model.playOfflinePlaylist(tracks, index = index)
+                if (localPlaylist != null) model.playPlaylistEntry(localPlaylist, tracks, index)
+                else if (keepOccurrences) model.playOfflinePlaylist(tracks, index = index)
                 else model.play(track, tracks)
             }, edit, leading = index + 1,
                 remote = remote || track.path in remotePaths, remove = remove?.let { { it(track) } })
@@ -1606,48 +1793,95 @@ internal fun TrackList(
     }
 }
 
+internal fun songMenuLabels() = linkedMapOf(
+    "next" to tr("Играть сразу следующим"), "queue" to tr("После добавленных вручную"), "last" to tr("В конец очереди"),
+    "liked" to tr("Избранное"), "pin" to tr("Закрепить на главной"), "send" to tr("Отправить на устройство"),
+    "edit" to tr("Изменить теги"), "download" to tr("Загрузка трека"), "remove" to tr("Убрать из плейлиста"),
+    "hide" to tr("Скрыть из медиатеки"), "playlist" to tr("Добавить в плейлист")
+)
+
+@Composable
+internal fun SongMenuEditor(state: PlayerState, model: PlayerModel, dismiss: () -> Unit) {
+    OrderEditor(tr("Меню трека"), songMenuLabels(), state.shelf.menu, currentLocale.language == "ru", dismiss) { order ->
+        model.updateShelf { it.copy(menu = order) }
+    }
+}
+
 @Composable
 internal fun TrackRow(
     track: Track, state: PlayerState, model: PlayerModel, play: () -> Unit, edit: (Track) -> Unit,
     leading: Int? = null, remote: Boolean = false, remove: (() -> Unit)? = null,
+    reordering: Boolean = false,
 ) {
     val favorite = track.path in state.favorites
     val current = state.current?.path == track.path
+    var dialog by remember(track.path) { mutableStateOf("") }
+    when (dialog) {
+        "menu" -> SongMenuEditor(state, model) { dialog = "" }
+        "send" -> org.toneshelf.connect.SendTrackDialog(model.links, track.audioFile()) { dialog = "" }
+        "hide" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Скрыть из медиатеки")) },
+            text = { Text(tr("Файл останется на диске. Вернуть трек можно в настройках медиатеки.")) },
+            confirmButton = { Button({
+                dialog = ""
+                model.updateShelf { it.copy(hidden = it.hidden + (track.path to (track.displayTitle() + " · " + track.displayArtist()))) }
+            }) { Text(tr("Скрыть")) } },
+            dismissButton = { TextButton({ dialog = "" }) { Text(tr("Отмена")) } },
+        )
+    }
     MusicTrackRow(track.displayTitle(), track.displayArtist(), if (track.durationMs > 0) formatClock(track.durationMs) else "",
-        leading, current, state.audio.playing, true, play, togglesCurrent = false,
+        leading, current, state.audio.playing, !reordering, play, togglesCurrent = false, allowActions = !reordering,
         artwork = { Cover(rememberArtwork(model, track), it, track = track) }, quick = {
             TrackDownloadBadge(track)
             if (favorite) PixelIcon(Glyph.Favorite, tr("В избранном"), Modifier.size(17.dp), MaterialTheme.colorScheme.primary)
         }) { close ->
-        TrackAction(tr("Играть следующим"), Glyph.Next) { close(); model.queueNext(track) }
-        TrackAction(tr("Добавить в очередь"), Glyph.Queue) { close(); model.enqueue(track) }
-        TrackAction(if (favorite) tr("Убрать из избранного") else tr("В избранное"),
-            if (favorite) Glyph.Favorite else Glyph.FavoriteBorder) { close(); model.toggleFavorite(track) }
         val serverTrack = remote || model.serverDownloadKey(track.path) != null
-        if (!serverTrack) TrackAction(tr("Изменить теги"), Glyph.Edit) { close(); edit(track) }
-        if (track.path in state.downloadedPaths) {
-            TrackAction(tr("Удалить загрузку"), Glyph.Close) { close(); model.removeOfflineTrack(track) }
-        } else if (serverTrack) {
-            if (track.path in state.queuedStandaloneDownloadPaths) {
-                TrackAction(tr("Отменить загрузку"), Glyph.Close) {
-                    close()
-                    model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
-                }
-            } else {
-                val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
-                TrackAction(label, Glyph.Download) { close(); model.download(track) }
+        val local = !serverTrack && track.path !in state.downloadedPaths
+        val linked by model.links.state.collectAsState()
+        val guest = linked.host != null
+        val virtual = org.toneshelf.data.cue.cueRegion(track.path) != null
+        val labels = songMenuLabels()
+        for (command in state.shelf.menu.visible(labels.keys)) when (command) {
+            "next" -> if (!guest) TrackAction(labels.getValue(command), Glyph.Next) { close(); model.queueNext(track) }
+            "queue" -> if (!guest || local && !virtual && linked.allowed) TrackAction(
+                if (guest) tr("В очередь комнаты") else labels.getValue(command), Glyph.Queue
+            ) { close(); model.enqueue(track) }
+            "last" -> if (!guest) TrackAction(labels.getValue(command), Glyph.Queue) { close(); model.enqueueLast(track) }
+            "liked" -> TrackAction(if (favorite) tr("Убрать из избранного") else tr("В избранное"),
+                if (favorite) Glyph.Favorite else Glyph.FavoriteBorder) { close(); model.toggleFavorite(track) }
+            "pin" -> if (local) {
+                val id = track.pinKey()
+                TrackAction(pinLabel(state.shelf.pins.isPinned(id)), if (state.shelf.pins.isPinned(id)) Glyph.PinFilled else Glyph.Pin) { close(); model.pin("song", id) }
             }
-        }
-        remove?.let { action -> TrackAction(tr("Убрать из плейлиста"), Glyph.Close) { close(); action() } }
-        if (state.playlists.isNotEmpty()) {
-            HorizontalDivider()
-            state.playlists.forEach { list ->
+            "send" -> if (local && !virtual) TrackAction(labels.getValue(command), Glyph.Share) { close(); dialog = "send" }
+            "edit" -> if (!serverTrack && !virtual) TrackAction(labels.getValue(command), Glyph.Edit) { close(); edit(track) }
+            "download" -> if (track.path in state.downloadedPaths) {
+                TrackAction(tr("Удалить загрузку"), Glyph.Close) { close(); model.removeOfflineTrack(track) }
+            } else if (serverTrack) {
+                if (track.path in state.queuedStandaloneDownloadPaths) {
+                    TrackAction(tr("Отменить загрузку"), Glyph.Close) {
+                        close()
+                        model.serverDownloadKey(track.path)?.let(model::cancelStandaloneDownload)
+                    }
+                } else {
+                    val label = if (track.path in state.queuedDownloadPaths) tr("Скачать отдельно") else tr("Скачать трек")
+                    TrackAction(label, Glyph.Download) { close(); model.download(track) }
+                }
+            }
+            "remove" -> remove?.let { action -> TrackAction(labels.getValue(command), Glyph.Close) { close(); action() } }
+            "hide" -> if (local) TrackAction(labels.getValue(command), Glyph.Close) { close(); dialog = "hide" }
+            "playlist" -> state.playlists.forEach { list ->
                 TrackAction(tr("В плейлист «{0}»", list.name), Glyph.PlaylistAdd) {
                     close()
                     model.addToPlaylist(list.id, track)
                 }
             }
         }
+        HorizontalDivider()
+        TrackAction(tr("Настроить меню"), Glyph.Settings) { close(); dialog = "menu" }
     }
 }
 

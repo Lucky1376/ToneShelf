@@ -71,7 +71,9 @@ internal fun MomentsPage(state: PlayerState, model: PlayerModel) {
         MomentDialog(track, model, state, moment.atMs, moment) { editing = null }
     }
     removing?.let { moment ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text(tr("Удалить момент?")) },
+        AlertDialog(onDismissRequest = { removing = null }, title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить момент?")) },
             text = { Text(moment.name) },
             confirmButton = { TextButton({ model.deleteMoment(moment); removing = null }) { Text(tr("Удалить")) } },
             dismissButton = { TextButton({ removing = null }) { Text(tr("Отмена")) } })
@@ -99,7 +101,9 @@ internal fun MomentDialog(track: Track, model: PlayerModel, state: PlayerState, 
     }
     fun precise(ms: Long) = formatClock(ms) + "." + (ms % 1000 / 100)
     AlertDialog(onDismissRequest = close, icon = { PixelIcon(Glyph.Bookmark, null) },
-        title = { Text(tr("Любимый момент")) }, text = {
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Любимый момент")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

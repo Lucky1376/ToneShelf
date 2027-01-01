@@ -54,4 +54,14 @@ class LibrarySearchTest {
         assertEquals(2, albums.size)
         assertEquals(listOf(first, second), albums.single { it.tracks.size == 2 }.tracks)
     }
+
+    @Test
+    fun exactBeforePrefixBeforeMetadataAndLiteralPunctuation() {
+        val songs = listOf(Track("1", "Песня", "Маяк"), Track("2", "Маяк на берегу"),
+            Track("3", "Маяк"), Track("4", "100% Beyoncé", "R&B"), Track("5", "Новый маяк"))
+        assertEquals(listOf("3", "2", "5", "1"), searchLibrary("маяк", songs).tracks.map { it.path })
+        assertEquals(listOf(songs[3]), searchLibrary("beyonce 100% r&b", songs).tracks)
+        assertEquals(listOf(songs[3]), searchLibrary("%", songs).tracks)
+    }
+
 }

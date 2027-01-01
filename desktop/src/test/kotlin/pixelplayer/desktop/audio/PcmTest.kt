@@ -34,4 +34,12 @@ class PcmTest {
         assertEquals(0, readSample(pcm, 0))
         assertEquals(0, readSample(pcm, 2))
     }
+
+    @Test fun fadeEnvelopesAreIndependentAndZeroIsInstant() {
+        check(rampGain(1f, false, 0, PCM_CHUNK_FRAMES) == 0f)
+        check(rampGain(0f, true, 0, PCM_CHUNK_FRAMES) == 1f)
+        check(rampGain(0f, true, 400, PCM_RATE / 5) == .5f)
+        check(rampGain(.5f, false, 100, PCM_RATE / 5) == 0f)
+    }
+
 }

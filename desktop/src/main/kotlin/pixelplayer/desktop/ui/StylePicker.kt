@@ -86,7 +86,9 @@ internal fun StylePicker(state: PlayerState, model: PlayerModel) {
     }
     draft?.let { SaveStyleDialog(it, state, model) { draft = null } }
     removing?.let { style ->
-        AlertDialog(onDismissRequest = { removing = null }, title = { Text(tr("Удалить стиль «{0}»?", style.name)) },
+        AlertDialog(onDismissRequest = { removing = null }, title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить стиль «{0}»?", style.name)) },
             confirmButton = { Button({ model.removeStyle(style); removing = null }) { Text(tr("Удалить")) } },
             dismissButton = { TextButton({ removing = null }) { Text(tr("Отмена")) } })
     }
@@ -96,7 +98,9 @@ internal fun StylePicker(state: PlayerState, model: PlayerModel) {
 internal fun SaveStyleDialog(style: PlayerStyle, state: PlayerState, model: PlayerModel, dismiss: () -> Unit) {
     var name by remember(style) { mutableStateOf(style.name) }
     val duplicate = state.styles.any { it.name.equals(name.trim(), ignoreCase = true) }
-    AlertDialog(onDismissRequest = { dismiss() }, title = { Text(tr("Сохранить стиль")) },
+    AlertDialog(onDismissRequest = { dismiss() }, title = {
+        pixelplayer.desktop.ui.MenuPresence()
+         Text(tr("Сохранить стиль")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { if (it.length <= 64) name = it }, singleLine = true,

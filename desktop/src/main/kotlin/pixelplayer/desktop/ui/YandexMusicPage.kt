@@ -312,7 +312,9 @@ internal fun YandexMusicPage(
             AlertDialog(
                 onDismissRequest = { if (!mutationBusy) newPlaylist = false },
                 icon = { BrandMark(MusicBrand.YANDEX, 50.dp) },
-                title = { Text(tr("Создать плейлист")) },
+                title = {
+                    pixelplayer.desktop.ui.MenuPresence()
+                     Text(tr("Создать плейлист")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(tr("Плейлист будет виден только вам."), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -631,7 +633,9 @@ private fun YandexPlaylistPicker(
     AlertDialog(
         onDismissRequest = { if (!saving) dismiss() },
         icon = { BrandMark(MusicBrand.YANDEX, 44.dp) },
-        title = { Text(tr(if (track != null) "Добавить в плейлист" else "Добавить трек")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr(if (track != null) "Добавить в плейлист" else "Добавить трек")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(track?.track?.title ?: playlist?.title.orEmpty(), style = MaterialTheme.typography.titleMedium,

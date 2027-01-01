@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.EncodedImageFormat
+import org.toneshelf.connect.MAX_COVER_SIDE
+import org.toneshelf.connect.encodeLinkCover
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
@@ -30,7 +33,10 @@ internal enum class ArtworkSize(private val economy: Int, val pixels: Int, priva
 internal fun decodeCover(
     bytes: ByteArray, size: ArtworkSize, quality: ArtworkQuality = ArtworkQuality.BALANCED,
 ): CoverData? {
-    val side = size.pixelsFor(quality)
+    return decodeCover(bytes, size.pixelsFor(quality))
+}
+
+private fun decodeCover(bytes: ByteArray, side: Int): CoverData? {
     return runCatching { readStandardCover(bytes, side) }.getOrNull()
         ?: decodeSkiaCover(bytes, side)
 }
@@ -59,6 +65,10 @@ private fun readStandardCover(bytes: ByteArray, maximumSide: Int): CoverData? {
             if (width <= 0 || height <= 0 || width.toLong() * height > 64_000_000L) return null
             val square = min(width, height)
             val side = min(square, maximumSide)
+            // A full-size square can go straight into Skia without a second large JVM raster.
+            if (width == side && height == side && side >= 512) {
+                decodeSkiaCover(bytes, side)?.let { return it }
+            }
             // Ask the decoder for the needed region and a reduced raster before scaling.
             val sample = (square / (side * 2)).coerceAtLeast(1)
             val params = reader.defaultReadParam.apply {
@@ -85,6 +95,23 @@ private fun readStandardCover(bytes: ByteArray, maximumSide: Int): CoverData? {
     }
 }
 
+internal fun linkCover(bytes: ByteArray): String {
+    val bitmap = decodeCover(bytes, MAX_COVER_SIDE)?.image?.asSkiaBitmap() ?: return ""
+    return bitmap.use {
+        Image.makeFromBitmap(bitmap).use { image ->
+            val source = Rect.makeWH(image.width.toFloat(), image.height.toFloat())
+            encodeLinkCover(image.width) { side, quality ->
+                fun Image.jpeg() = encodeToData(EncodedImageFormat.JPEG, quality)?.use { it.bytes }
+                if (side == image.width) image.jpeg() else Surface.makeRasterN32Premul(side, side).use { raster ->
+                    val dest = Rect.makeWH(side.toFloat(), side.toFloat())
+                    raster.canvas.drawImageRect(image, source, dest, CoverSampling, null, true)
+                    raster.makeImageSnapshot().use { it.jpeg() }
+                }
+            }
+        }
+    }
+}
+
 internal fun validatedArtwork(bytes: ByteArray): ByteArray? {
     val bitmap = decodeCover(bytes, ArtworkSize.THUMBNAIL)?.image?.asSkiaBitmap() ?: return null
     bitmap.close()
@@ -104,14 +131,17 @@ private fun decodeSkiaCover(bytes: ByteArray, maximumSide: Int): CoverData? = ru
         val scaled = Bitmap()
         try {
             check(scaled.allocN32Pixels(side, side))
-            Surface.makeRasterN32Premul(side, side).use { raster ->
+            if (original.width == side && original.height == side) {
+                check(original.readPixels(scaled))
+            } else Surface.makeRasterN32Premul(side, side).use { raster ->
                 // Linear mipmaps integrate pixels when a large cover becomes a tiny list thumbnail.
                 raster.canvas.drawImageRect(original, source, destination, CoverSampling, null, true)
                 raster.makeImageSnapshot().use { check(it.readPixels(scaled)) }
             }
-            val swatch = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
-            for (y in 0 until 32) for (x in 0 until 32) {
-                swatch.setRGB(x, y, scaled.getColor(x * side / 32, y * side / 32))
+            val samples = min(36, side)
+            val swatch = BufferedImage(samples, samples, BufferedImage.TYPE_INT_ARGB)
+            for (y in 0 until samples) for (x in 0 until samples) {
+                swatch.setRGB(x, y, scaled.getColor(x * side / samples, y * side / samples))
             }
             scaled.setImmutable()
             CoverData(scaled.asComposeImageBitmap(), artworkHue(swatch))

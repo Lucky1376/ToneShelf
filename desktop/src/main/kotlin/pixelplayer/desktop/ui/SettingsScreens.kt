@@ -9,6 +9,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import pixelplayer.desktop.online.VkMusicAccount
 
+import pixelplayer.desktop.i18n.currentLocale
 import pixelplayer.desktop.i18n.tr
 
 import androidx.compose.animation.AnimatedContent
@@ -128,6 +129,10 @@ internal fun SettingsPage(
         },
         label = "Settings section",
     ) { selected ->
+        if (selected == SettingsSection.DEVICES) {
+            DesktopDeviceSettings(model.links) { section = null }
+            return@AnimatedContent
+        }
         Column(Modifier.fillMaxSize()) {
             if (selected == null) {
                 ScreenTitle(tr("Настройки"), Glyph.Settings)
@@ -175,7 +180,11 @@ internal fun SettingsPage(
                             item(key = group.first().name) {
                                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                     group.forEach { category ->
-                                        Box(Modifier.weight(1f)) { SettingsCategory(category) { section = category } }
+                                        Box(Modifier.weight(1f)) {
+                                            SettingsCategory(category) {
+                                                if (category != SettingsSection.MUSIC_INTEGRATIONS || !model.links.blockService()) section = category
+                                            }
+                                        }
                                     }
                                     if (group.size < columns) Spacer(Modifier.weight(1f))
                                 }
@@ -207,12 +216,30 @@ internal fun SettingsPage(
                             }
                         }
                     }
+                    if (selected == SettingsSection.LIBRARY) item("cue") {
+                        SettingsCard(tr("Альбомы CUE")) {
+                            Text(tr("Если рядом с длинной записью лежит файл .cue с границами песен, пересканируй папку. Песни появятся по отдельности, файл записи останется целым."),
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (selected == SettingsSection.LIBRARY) item("hidden-tracks") {
+                        var showHidden by remember { mutableStateOf(false) }
+                        if (state.shelf.hidden.isNotEmpty()) SettingsCard(tr("Скрытые треки")) {
+                            Pill(tr("Открыть скрытые треки ({0})", state.shelf.hidden.size), false) { showHidden = true }
+                        }
+                        if (showHidden) HiddenTracksDialog(state.shelf.hidden, { showHidden = false }) { path ->
+                            model.updateShelf { it.copy(hidden = it.hidden - path) }
+                        }
+                    }
                 if (selected == SettingsSection.LANGUAGE) item {
                     SettingsCard(tr("Язык интерфейса")) {
                         OptionRow(AppLanguage.entries.map { it to it.label }, state.language, model::setLanguage)
                     }
                 }
-                if (selected == SettingsSection.PLAYBACK) item { PlaybackOptions(state, model) }
+                if (selected == SettingsSection.PLAYBACK) {
+                    if (com.sun.jna.Platform.isWindows()) item("audio-output-mode") { AudioOutputModeCard(model) }
+                    item { PlaybackOptions(state, model) }
+                }
                     if (selected == SettingsSection.EQUALIZER) item { EqualizerOptions(state, model) }
                     if (selected == SettingsSection.LYRICS) item { LyricsOptions(state, model) }
                     if (selected == SettingsSection.ONLINE_SERVICES) {
@@ -321,7 +348,9 @@ internal fun SettingsPage(
     folderToRemove?.let { folder ->
         AlertDialog(
             onDismissRequest = { folderToRemove = null },
-            title = { Text(tr("Убрать папку из медиатеки?")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Убрать папку из медиатеки?")) },
             text = { Text(folder) },
             confirmButton = { Button(onClick = { model.removeFolder(Path.of(folder)); folderToRemove = null }) { Text(tr("Убрать")) } },
             dismissButton = { TextButton(onClick = { folderToRemove = null }) { Text(tr("Отмена")) } },
@@ -330,7 +359,9 @@ internal fun SettingsPage(
     restoreFrom?.let { path ->
         AlertDialog(
             onDismissRequest = { restoreFrom = null },
-            title = { Text(tr("Восстановить данные из копии?")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Восстановить данные из копии?")) },
             text = { Text(tr("Сохранённые в копии настройки, плейлисты и история заменят текущие.")) },
             confirmButton = { Button(onClick = { model.restore(path); restoreFrom = null }) { Text(tr("Восстановить")) } },
             dismissButton = { TextButton(onClick = { restoreFrom = null }) { Text(tr("Отмена")) } },
@@ -344,6 +375,7 @@ private val SettingsSection.glyph: Glyph
     get() = when (this) {
         SettingsSection.LANGUAGE -> Glyph.Settings
         SettingsSection.LIBRARY -> Glyph.Library
+        SettingsSection.DEVICES -> Glyph.Display
         SettingsSection.OFFLINE -> Glyph.Download
         SettingsSection.APPEARANCE -> Glyph.Settings
         SettingsSection.PLAYBACK -> Glyph.Music
@@ -385,6 +417,24 @@ private fun AppearancePage(state: PlayerState, model: PlayerModel, modifier: Mod
     val preview = state.appearance
     val controls: @Composable (Modifier) -> Unit = { layout ->
         LazyColumn(layout, contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            item("layout") {
+                var edit by remember { mutableStateOf("") }
+                SettingsCard(tr("Разделы и действия")) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(tr("Главная"), false, Glyph.Home) { edit = "home" }
+                        Pill(tr("Кнопки под обложкой"), false, Glyph.Reorder) { edit = "buttons" }
+                        Pill(tr("Меню трека"), false, Glyph.More) { edit = "menu" }
+                    }
+                }
+                when (edit) {
+                    "home" -> org.toneshelf.library.OrderEditor(tr("Разделы главной"), homeLabels(), state.shelf.home,
+                        pixelplayer.desktop.i18n.currentLocale.language == "ru", { edit = "" }) { order ->
+                            model.updateShelf { it.copy(home = order) }
+                        }
+                    "buttons" -> PlayerButtonsEditor(state, model) { edit = "" }
+                    "menu" -> SongMenuEditor(state, model) { edit = "" }
+                }
+            }
             item("styles") { StylePicker(state, model) }
             item {
                 AppearanceOptions(
@@ -443,6 +493,12 @@ private fun AppearanceOptions(
         }
         if (!settings.albumColors) {
             AccentPalette(settings.customAccentRgb) { model.setAppearance(settings.copy(customAccentRgb = it)) }
+        }
+        org.toneshelf.library.TitleOptions(state.shelf.reading.title, currentLocale.language == "ru") { title ->
+            model.updateShelf { it.copy(reading = it.reading.copy(title = title)) }
+        }
+        SettingsSwitch(tr("Размытие под меню"), tr("Смягчать фон под меню и диалогами."), state.shelf.menuBlur) { checked ->
+            model.updateShelf { it.copy(menuBlur = checked) }
         }
         SettingsSwitch(tr("Анимация"), tr("Анимировать переходы, кнопки и шкалу воспроизведения."), settings.animations) {
             model.setAppearance(settings.copy(animations = it))
@@ -636,6 +692,33 @@ private fun AppearancePreview(state: PlayerState, model: PlayerModel, settings: 
 @Composable
 private fun PlaybackOptions(state: PlayerState, model: PlayerModel) {
     val settings = state.playback
+    SettingsCard(tr("Очередь и продолжение прослушивания")) {
+        Text(
+            tr("«Играть сразу следующим» ставит трек сразу после текущего. «После добавленных вручную» ставит его за уже добавленными треками, перед продолжением альбома или плейлиста."),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SettingsSwitch(tr("Похожие треки после очереди"), tr("Автоподбор из медиатеки по исполнителю, жанру и альбому."), state.shelf.autoplay) { enabled ->
+            model.updateShelf { it.copy(autoplay = enabled) }
+        }
+        SettingsSwitch(tr("Кнопки «Назад» и «Далее» переключают главы"), tr("Главы — это отметки внутри одной записи, например части подкаста. Настройка действует только для файлов, где есть такие отметки."), state.shelf.chapters) { enabled ->
+            model.updateShelf { it.copy(chapters = enabled) }
+        }
+        Text(tr("Продолжать записи от 15 минут"), style = MaterialTheme.typography.titleSmall)
+        OptionRow(listOf("off" to tr("С начала"), "ask" to tr("Спрашивать"), "auto" to tr("Автоматически")), state.shelf.resume) { mode ->
+            model.updateShelf { it.copy(resume = mode) }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
+    SettingsCard(tr("Плавность воспроизведения")) {
+        for (start in listOf(true, false)) {
+            val value = if (start) state.shelf.fadeIn else state.shelf.fadeOut
+            EffectSlider(if (start) tr("Плавный старт") else tr("Затухание при паузе"), value.coerceIn(0, 3000), 0..3000, tr(" мс")) { ms ->
+                model.updateShelf { if (start) it.copy(fadeIn = ms) else it.copy(fadeOut = ms) }
+            }
+        }
+    }
+    Spacer(Modifier.height(9.dp))
     SettingsCard(tr("Переход между треками")) {
         val faded = state.crossfadeMs / 1000f
         var dragging by remember { mutableStateOf<Float?>(null) }
@@ -671,6 +754,9 @@ private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
     var confirmEmbed by remember { mutableStateOf(false) }
     val settings = state.playback
     SettingsCard(tr("Вид текста")) {
+        org.toneshelf.library.LineOptions(state.shelf.reading, currentLocale.language == "ru", settings.lyricsFontSizeSp) { style ->
+            model.updateShelf { it.copy(reading = style.copy(title = it.reading.title)) }
+        }
         LyricsOptionSlider(
             label = tr("Размер текста"),
             value = settings.lyricsFontSizeSp,
@@ -765,7 +851,9 @@ private fun LyricsOptions(state: PlayerState, model: PlayerModel) {
     if (confirmEmbed) {
         AlertDialog(
             onDismissRequest = { confirmEmbed = false },
-            title = { Text(tr("Записать сохранённые тексты в файлы?")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Записать сохранённые тексты в файлы?")) },
             text = { Text(tr("Тексты из памяти плеера заменят встроенные тексты в поддерживаемых аудиофайлах.")) },
             confirmButton = {
                 Button(onClick = { confirmEmbed = false; model.embedSavedLyrics() }) { Text(tr("Записать")) }
@@ -1016,7 +1104,9 @@ private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: (
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     AlertDialog(
-        onDismissRequest = dismiss, title = { Text(tr("Подключение к серверу")) },
+        onDismissRequest = dismiss, title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Подключение к серверу")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1039,10 +1129,29 @@ private fun ServerDialog(model: PlayerModel, initialKind: ServerKind, dismiss: (
 }
 
 @Composable
+internal fun AudioOutputModeCard(model: PlayerModel) {
+    val outputs by model.audioOutputs.collectAsState()
+    SettingsCard(tr("Режим вывода звука")) {
+        OptionRow(listOf(false to tr("Общий WASAPI"), true to tr("Эксклюзивный WASAPI")),
+            outputs.exclusiveRequested, model::setExclusiveAudioOutput)
+        Text(tr("Эксклюзивный режим обходит общий микшер Windows и может занять устройство. Плеер выводит PCM 48 кГц, 16 бит."),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        outputs.exclusiveFallbackMessage()?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.tertiary)
+            TextButton(onClick = { model.setExclusiveAudioOutput(true) }) { Text(tr("Повторить подключение")) }
+        }
+        if (outputs.exclusiveActive == true) {
+            Text(tr("Эксклюзивный WASAPI активен."), color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
 private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
     val effects = state.effects
     val outputs by model.audioOutputs.collectAsState()
-    if (outputs.devices.isNotEmpty() || state.separateSound) SettingsCard(tr("Звук по устройствам")) {
+    val showDeviceSound = outputs.devices.isNotEmpty() || state.separateSound
+    if (showDeviceSound) SettingsCard(tr("Звук по устройствам")) {
         val device = outputs.devices.find { it.id == (outputs.activeId ?: outputs.targetId) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AudioOutputPicker(model, MaterialTheme.colorScheme.primary)
@@ -1053,9 +1162,16 @@ private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
             tr("При смене выхода возвращать его громкость, эквалайзер и эффекты. Громкость может увеличиться."),
             state.separateSound, model::setSeparateSound)
     }
+    if (showDeviceSound) Spacer(Modifier.height(9.dp))
     val bands = listOf(tr("31 Гц"), tr("62 Гц"), tr("125 Гц"), tr("250 Гц"), tr("500 Гц"), tr("1 кГц"), tr("2 кГц"), tr("4 кГц"), tr("8 кГц"), tr("16 кГц"))
     val levels = List(bands.size) { effects.bandLevelsDb.getOrElse(it) { 0 } }
     SettingsCard(tr("Десять полос")) {
+        org.toneshelf.library.SoundCompare(tr("Удерживай для сравнения"), tr("Без эффектов"), tr("Отменить"),
+            state.undoEffects != null, model::compareSound, model::undoSound)
+        state.activePlaylist?.let { state.shelf.playlistPresets[it.toString()] }?.let { name ->
+            val preset = EqualizerPreset.entries.find { it.name == name }
+            if (preset != null) Text(tr("Пресет плейлиста · {0}", preset.label), color = MaterialTheme.colorScheme.primary)
+        }
         SettingsSwitch(tr("Эквалайзер"), "", effects.equalizerEnabled) { model.setEffects(effects.copy(equalizerEnabled = it)) }
         if (effects.equalizerEnabled) {
             val matchingPreset = EqualizerPreset.entries.find { it.bandLevels == levels }
@@ -1063,6 +1179,10 @@ private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
             OptionRow(EqualizerPreset.entries.map { it to it.label }, matchingPreset) { preset ->
                 if (preset != null) model.setEffects(effects.copy(bandLevelsDb = preset.bandLevels))
             }
+            org.toneshelf.library.SoundCurve(levels, true) { band, gain ->
+                if (levels[band] != gain) model.setEffects(effects.copy(bandLevelsDb = levels.toMutableList().apply { set(band, gain) }), bands[band])
+            }
+            Text(tr("Перетяни точку или нажми дважды для сброса полосы."), style = MaterialTheme.typography.bodySmall)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val rows = if (maxWidth >= 680.dp) 5 else bands.size
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -1070,7 +1190,7 @@ private fun EqualizerOptions(state: PlayerState, model: PlayerModel) {
                         Column(Modifier.weight(1f)) {
                             group.forEach { index ->
                                 EffectSlider(bands[index], levels[index], -15..15, tr(" дБ")) { gain ->
-                                    model.setEffects(effects.copy(bandLevelsDb = levels.toMutableList().apply { set(index, gain) }))
+                                    model.setEffects(effects.copy(bandLevelsDb = levels.toMutableList().apply { set(index, gain) }), bands[index])
                                 }
                             }
                         }
@@ -1188,7 +1308,9 @@ internal fun TrackEditor(track: Track, model: PlayerModel, dismiss: () -> Unit) 
         }
     }
     AlertDialog(
-        onDismissRequest = dismiss, title = { Text(tr("Теги трека")) },
+        onDismissRequest = dismiss, title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Теги трека")) },
         text = {
             Column(Modifier.heightIn(max = 550.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(shape = SoftCorner, color = MaterialTheme.colorScheme.surfaceContainerLow) {

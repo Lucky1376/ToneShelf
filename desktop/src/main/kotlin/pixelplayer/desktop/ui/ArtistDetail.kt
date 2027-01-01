@@ -239,7 +239,7 @@ private fun ExpandedArtistTracks(
             release.tracks.forEachIndexed { index, track ->
                 key(track.path) {
                     TrackRow(track, state, model, {
-                        if (model.state.value.current?.path == track.path) model.togglePlayback()
+                        if (model.playerState.value.current?.path == track.path) model.togglePlayback()
                         else model.play(track, release.tracks)
                     }, edit, leading = track.number.takeIf { it > 0 } ?: index + 1)
                 }

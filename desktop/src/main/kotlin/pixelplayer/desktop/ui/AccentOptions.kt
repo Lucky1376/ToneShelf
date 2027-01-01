@@ -37,6 +37,8 @@ private val accentPresets get() = listOf(
     0xBD639B to tr("Розовый"),
     0x489F82 to tr("Мятный"),
     0x458ECA to tr("Синий"),
+    0x29A5A4 to tr("Бирюзовый"),
+    0x839D45 to tr("Оливковый"),
 )
 
 internal fun parseAccentHex(input: String): Int? =
@@ -53,7 +55,7 @@ internal fun AccentPalette(selectedRgb: Int?, onSelect: (Int) -> Unit) {
         if (parseAccentHex(input) != selected) input = selected.accentHex()
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         accentPresets.forEach { (rgb, name) ->
             val checked = rgb == selected
             Box(

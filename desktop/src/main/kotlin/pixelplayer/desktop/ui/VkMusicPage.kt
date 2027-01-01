@@ -87,7 +87,9 @@ internal fun VkMusicSettings(
         val same = profile?.handle == candidate.handle
         AlertDialog(
             onDismissRequest = { decision.complete(AccountChoice.Cancel) },
-            title = { Text(if (same) tr("Этот аккаунт уже подключён") else tr("Подключить аккаунт VK")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(if (same) tr("Этот аккаунт уже подключён") else tr("Подключить аккаунт VK")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     VkProfileRow(candidate)
@@ -182,7 +184,9 @@ internal fun MusicChromiumSettings(account: VkMusicAccount, install: () -> Unit,
     var confirm by remember { mutableStateOf(false) }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text(tr("Удалить Chromium?")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить Chromium?")) },
         text = { Text(tr("Для входа нужен встроенный Chromium.")) },
         confirmButton = { Button({ confirm = false; remove() }) { Text(tr("Удалить Chromium")) } },
         dismissButton = { OutlinedButton({ confirm = false }) { Text(tr("Отмена")) } },

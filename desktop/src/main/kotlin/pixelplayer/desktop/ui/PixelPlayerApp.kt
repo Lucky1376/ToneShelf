@@ -80,6 +80,21 @@ private enum class Page(private val sourceLabel: String, val glyph: Glyph) {
 internal enum class Stage { Now, Lyrics, Queue }
 internal val LocalKeyboardFocus = compositionLocalOf { false }
 
+@Composable
+internal fun MutableInteractionSource.keyboardFocused(): Boolean =
+    collectIsFocusedAsState().value && LocalKeyboardFocus.current
+
+internal fun Modifier.trackInputMode(onKeyboard: (Boolean) -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) onKeyboard(false)
+        }
+    }
+}.onPreviewKeyEvent {
+    if (it.type == KeyEventType.KeyDown) onKeyboard(true)
+    false
+}
+
 private data class PageEntry(
     val page: Page,
     val key: String = page.name,
@@ -114,11 +129,13 @@ internal fun PixelPlayerApp(
     onInitialArtworkReady: () -> Unit,
 ) {
     val state by model.displayState.collectAsState(model.state.value)
+    val linked = org.toneshelf.connect.linkActive(model.links)
+    var journalSource by remember { mutableStateOf<String?>(null) }
     val vkMusic = remember(profileDirectory) { VkMusicAccount(profileDirectory) }
     val vkProfile by vkMusic.profile.collectAsState()
     val yandexProfile by model.yandexMusic.profile.collectAsState()
     SideEffect { model.attachVkMusic(vkMusic) }
-    LaunchedEffect(vkMusic) { vkMusic.checkBrowserInstallation() }
+    LaunchedEffect(vkMusic) { withFrameNanos { }; vkMusic.checkBrowserInstallation() }
     // тихое восстановление VK-сессии по сохранённым кукам (без окна и QR) —
     // ровно одна попытка за запуск, чтобы «Отключить» не превращался в мгновенный релогин
     var vkRestoreAttempted by remember { mutableStateOf(false) }
@@ -152,12 +169,14 @@ internal fun PixelPlayerApp(
         size = if (showLargeCover) ArtworkSize.HERO else ArtworkSize.THUMBNAIL,
         onLoaded = onInitialArtworkReady.takeIf { fullscreen && !motionEnabled })
     val upcoming = state.queue.firstOrNull()?.track
-    LaunchedEffect(model, upcoming, state.artworkRevision, showLargeCover, motionEnabled) {
+    LaunchedEffect(model, upcoming, state.artworkRevision, showLargeCover, motionEnabled, cover?.image?.width) {
         if (!motionEnabled || !showLargeCover || upcoming == null || model.vkTrack(upcoming.path) != null ||
             model.serverDownloadKey(upcoming.path) != null) return@LaunchedEffect
         // Wait for rapid skips to settle. Don't start a network request for a future song.
         delay(180)
-        prefetchTrackArtwork(model, upcoming, state.artworkRevision, ArtworkQuality.ORIGINAL, ArtworkSize.HERO)
+        // Two 2048 px covers cannot fit in the hero cache together. Keep the current one sharp.
+        val nextSize = if ((cover?.image?.width ?: 0) > 1024) ArtworkSize.CARD else ArtworkSize.HERO
+        prefetchTrackArtwork(model, upcoming, state.artworkRevision, ArtworkQuality.ORIGINAL, nextSize)
     }
     var editTrack by remember { mutableStateOf<Track?>(null) }
     var settingsReset by remember { mutableIntStateOf(0) }
@@ -172,6 +191,7 @@ internal fun PixelPlayerApp(
         backStack = retained
     }
     fun selectPage(destination: Page) {
+        if (destination.isMusicService && model.links.blockService()) return
         val active = backStack.last()
         if (destination.isMusicService) lastMusicService = destination
         if (destination == Page.Settings) {
@@ -210,6 +230,7 @@ internal fun PixelPlayerApp(
         playerOnly = false
     }
     fun openVkDestination(destination: VkDestination) {
+        if (model.links.blockService()) return
         lastMusicService = Page.VkMusic
         if (backStack.last().vkDestination != destination) {
             push(PageEntry(Page.VkMusic, "vk-catalog-" + nextRoute++, returnToPlayer = playerOnly,
@@ -219,6 +240,7 @@ internal fun PixelPlayerApp(
         if (fullscreen) onExitFullscreen()
     }
     fun openYandexRelease(release: YandexRelease) {
+        if (model.links.blockService()) return
         lastMusicService = Page.YandexMusic
         val active = backStack.last().yandexRelease
         if (active == null || active.id != release.id || active.catalog != release.catalog || active.owner != release.owner) {
@@ -258,6 +280,16 @@ internal fun PixelPlayerApp(
     val navigateForward by rememberUpdatedState(::forward)
     LaunchedEffect(navigationEvents) {
         navigationEvents.collect { direction -> if (direction < 0) navigateBack() else if (direction > 0) navigateForward() }
+    }
+    val request by model.resumeRequest.collectAsState()
+    request?.let { (track, position) ->
+        AlertDialog(onDismissRequest = { model.answerResume(null) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Продолжить прослушивание?")) },
+            text = { Text(track.title + " · " + formatClock(position)) },
+            confirmButton = { TextButton(onClick = { model.answerResume(true) }) { Text(tr("Продолжить")) } },
+            dismissButton = { TextButton(onClick = { model.answerResume(false) }) { Text(tr("С начала")) } })
     }
     val grouping = model.libraryGroups
     val current = state.current
@@ -310,26 +342,29 @@ internal fun PixelPlayerApp(
     val animated = state.appearance.animations && motionEnabled &&
         (fullscreen || !state.desktop.game || androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused)
     var keyboardFocus by remember { mutableStateOf(false) }
-    val inputMode = Modifier.pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) keyboardFocus = false
-            }
-        }
-    }.onPreviewKeyEvent {
-        if (it.type == KeyEventType.KeyDown) keyboardFocus = true
-        false
-    }
+    val inputMode = Modifier.trackInputMode { keyboardFocus = it }
     val hue = cover?.hue.takeIf { state.appearance.albumColors }
     val accent = if (state.appearance.albumColors && cover != null && hue == null) 0x808080
         else state.appearance.activeCustomAccentRgb
     CompositionLocalProvider(
         LocalKeyboardFocus provides keyboardFocus,
+        LocalPlayerAction provides { command ->
+            if (fullscreen) onExitFullscreen()
+            when (command) {
+                "eq" -> { selectPage(Page.Settings); settingsStart = SettingsSection.EQUALIZER }
+                "playlists" -> openLibrary(LibraryDestination.Section(LibraryTab.Playlists))
+                else -> {
+                    stage = if (command == "queue") Stage.Queue else Stage.Lyrics
+                    playerOnly = !windowUsesDock
+                }
+            }
+        },
         LocalQuickSearch provides onQuickSearch,
         LocalOpenJournal provides { route ->
             push(PageEntry(Page.Stats, "journal-" + nextRoute++, returnToPlayer = playerOnly, journal = route))
             playerOnly = false
         },
+        org.toneshelf.library.LocalReadingStyle provides state.shelf.reading,
         LocalArtworkRevision provides state.artworkRevision,
         LocalArtworkQuality provides state.appearance.artworkQuality,
         LocalDownloadedPaths provides state.downloadedPaths,
@@ -340,7 +375,10 @@ internal fun PixelPlayerApp(
             quickTargets.collect { target ->
                 when (target) {
                     is QuickTarget.Library -> openLibrary(target.destination)
-                    is QuickTarget.Settings -> { selectPage(Page.Settings); settingsStart = target.section }
+                    is QuickTarget.Settings -> if (target.section != SettingsSection.MUSIC_INTEGRATIONS || !model.links.blockService()) {
+                        selectPage(Page.Settings)
+                        settingsStart = target.section
+                    }
                     is QuickTarget.Player -> { stage = target.stage; playerOnly = !windowUsesDock }
                     is QuickTarget.Journal -> journal(target.route)
                     QuickTarget.Fullscreen -> Unit
@@ -448,13 +486,15 @@ internal fun PixelPlayerApp(
                             ) { selected ->
                                 pageState.SaveableStateProvider(selected.key) {
                                     Box(Modifier.fillMaxSize().clipToBounds()) {
-                                        when (selected.page) {
+                                        if (linked && selected.page.isMusicService) {
+                                            androidx.compose.material3.Text(model.links.serviceNotice, Modifier.padding(24.dp))
+                                        } else when (selected.page) {
                                             Page.Home -> HomePage(state, model, { selectPage(Page.Library) }, { selectPage(Page.Settings) }, { editTrack = it },
                                                 openLibrary = ::openLibrary, onHeroArtworkReady = onInitialArtworkReady.takeUnless { motionEnabled })
                                             Page.Search -> SearchPage(state, model, searchFocus, { editTrack = it }, ::openLibrary)
                                             Page.Library -> LibraryPage(state, model, { editTrack = it }, selected.library, ::openLibrary, ::back)
                                             Page.Stats -> if (selected.journal != null) {
-                                                JournalPage(selected.journal, state, model, ::back)
+                                                JournalPage(selected.journal, state, model, ::back, journalSource) { journalSource = it }
                                             } else ListeningInsightsPage(state, model, ::openLibrary)
                                             Page.YandexMusic -> YandexMusicPage(
                                                 model, state, requireNotNull(selected.yandexMemory), selected.yandexRelease,
@@ -507,12 +547,20 @@ internal fun PixelPlayerApp(
                 PlayerNotice(state, model)
             }
         }
+            DesktopLinkDialog(model.links, library = { selectPage(Page.Library) }, devices = {
+                if (page.page != Page.Settings) {
+                    selectPage(Page.Settings)
+                    settingsStart = SettingsSection.DEVICES
+                }
+            })
             editTrack?.let { track -> TrackEditor(track, model) { editTrack = null } }
             updateNotice?.takeIf { showUpdateNotice && state.notifyUpdatesAtStartup }?.let { release ->
                 AlertDialog(
                     onDismissRequest = updates::dismissNotice,
                     icon = { PixelIcon(Glyph.Download, null) },
-                    title = { Text(tr("Доступна версия {0}", release.version)) },
+                    title = {
+                        pixelplayer.desktop.ui.MenuPresence()
+                         Text(tr("Доступна версия {0}", release.version)) },
                     text = { Text(tr(if (updates.usesWindowsInstaller) {
                         "Открой обновления, чтобы посмотреть изменения и скачать установщик."
                     } else "Открой обновления, чтобы посмотреть изменения и скачать новую версию.")) },
@@ -763,7 +811,7 @@ private fun HeaderTab(
     val motion = LocalPixelMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.keyboardFocused()
     val pressed by interaction.collectIsPressedAsState()
     val container by animateColorAsState(
         when {
@@ -802,7 +850,7 @@ private fun MusicServicesBack(onClick: () -> Unit, enabled: Boolean) {
     val motion = LocalPixelMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.keyboardFocused()
     val pressed by interaction.collectIsPressedAsState()
     val backLabel = tr("Назад")
     val fill by animateColorAsState(
@@ -834,7 +882,7 @@ internal fun ToolIcon(
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+    val focused = source.keyboardFocused()
     val hovered by source.collectIsHoveredAsState()
     val size by animateDpAsState(if (enabled && (hovered || focused)) 25.dp else 22.dp,
         spatialMotion(LocalPixelMotion.current), label = "Tool icon")
@@ -856,7 +904,7 @@ internal fun Pill(
     val motion = LocalPixelMotion.current
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
-    val focus by source.collectIsFocusedAsState()
+    val focus = source.keyboardFocused()
     val tint by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant,
         spatialMotion(motion), label = "Chip label")
     val fill by animateColorAsState(when {

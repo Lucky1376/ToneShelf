@@ -170,6 +170,7 @@ private fun AiMixComposer(
     Dialog(onDismissRequest = {
         if (page == ComposerPage.Request) cancel() else if (!saving) returnToRequest()
     }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        pixelplayer.desktop.ui.MenuPresence()
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = cancel))
             val expanded = working || page == ComposerPage.Preview

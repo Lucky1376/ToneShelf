@@ -131,4 +131,23 @@ class ListeningJournalTest {
             assertEquals(3, db.listeningHistory().size)
         }
     }
+
+    @Test fun newYearSplitsSecondsButOnlyCountsStarts(@TempDir dir: Path) {
+        val midnight = today.withDayOfYear(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val first = Listen(a, midnight - 60_000, 120_000, true, false)
+        val second = Listen(a, midnight + 60_000, 120_000, true, false)
+        val journal = ListeningJournal(listOf(first, second), today)
+        assertEquals(2, journal.all.plays)
+        assertEquals(1, journal.report(2025).plays)
+        assertEquals(1, journal.report(2026).plays)
+        assertEquals(180_000L, journal.report(2026).time)
+        MusicLibrary(dir).use { db ->
+            db.recordListening(a.path, first.listenedMs, true, first.atMs, metadata = a)
+            assertEquals(listOf(60_000L, 60_000L), db.listeningDays(0).map { it.listenedMs })
+            assertEquals(listOf(1L, 0L), db.listeningDays(0).map { it.plays })
+            assertEquals(0L, db.listeningStats(midnight).single().playCount)
+            assertEquals(60_000L, db.listeningStats(midnight).single().listenedMs)
+        }
+    }
+
 }

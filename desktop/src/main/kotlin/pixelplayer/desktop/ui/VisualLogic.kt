@@ -1,5 +1,7 @@
 ﻿package pixelplayer.desktop.ui
 
+import org.toneshelf.library.lyricStroke
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -38,10 +40,10 @@ import pixelplayer.desktop.library.LyricLine
 @Composable
 internal fun PlayerModel.collectPlaybackPosition(trackPath: String?): State<Long> {
     val position = remember(this, trackPath) {
-        state.map { if (it.current?.path == trackPath) it.audio.positionMs else 0L }.distinctUntilChanged()
+        playerState.map { if (it.current?.path == trackPath) it.audio.positionMs else 0L }.distinctUntilChanged()
     }
     return key(position) {
-        val initial = state.value
+        val initial = playerState.value
         position.collectAsState(if (initial.current?.path == trackPath) initial.audio.positionMs else 0L)
     }
 }
@@ -82,10 +84,11 @@ internal fun TimedLyricText(
     motion: Boolean,
     modifier: Modifier,
     style: TextStyle,
+    outline: Int = 0,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     if (line.words.isEmpty() || position == null) {
-        Text(line.text, modifier, color = color, style = style, onTextLayout = onTextLayout)
+        org.toneshelf.library.LyricText(line.text, modifier, color, style, outline, onTextLayout)
         return
     }
     val words = remember(line) { line.words.sortedBy { it.timeMs } }
@@ -96,7 +99,7 @@ internal fun TimedLyricText(
     val layout = remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
     val muted = color.copy(alpha = color.alpha * .45f)
     Text(
-        line.text, modifier.drawWithCache {
+        line.text, modifier.lyricStroke(outline, color) { layout.value }.drawWithCache {
             val textLayout = layout.value
             if (textLayout == null) return@drawWithCache onDrawWithContent { drawContent() }
             val index = activeIndex.value

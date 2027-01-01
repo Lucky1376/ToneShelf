@@ -27,6 +27,7 @@ internal interface PcmStream : AutoCloseable {
 
 /** Terminates blocking native reads when a user changes tracks or seeks. */
 internal class DecodeResources : AutoCloseable {
+    var tempo: Float = 1f
     private val processes = mutableSetOf<Process>()
     private var closed = false
 
@@ -69,26 +70,34 @@ internal class FfmpegDecoder(
     }
 
     override fun open(source: String, startMs: Long, resources: DecodeResources): PcmStream {
-        val input = resolveInput(source)
+        val cue = org.toneshelf.data.cue.cueRegion(source)
+        val input = resolveInput(cue?.image ?: source)
         val isNetwork = input.isNetworkAudio()
         val serverDuration = if (isNetwork) serverDurationMs(source) else null
-        val duration = serverDuration?.takeIf { it > 0 } ?: synchronized(durations) { durations[input] }
+        val duration = cue?.duration ?: serverDuration?.takeIf { it > 0 } ?: synchronized(durations) { durations[input] }
             ?: probe(input, inputOptions(input, serverDuration != null), resources).also {
                 if (it > 0) synchronized(durations) { durations[input] = it }
             }
 
         fun start(positionMs: Long, playbackInput: String = input, sequential: Boolean = false): ProcessPcm {
             val serverStream = playbackInput.isNetworkAudio() && serverDuration != null
-            val offset = listOf("-ss", "${positionMs / 1000}.${(positionMs % 1000).toString().padStart(3, '0')}")
+            fun seconds(value: Long) = (value / 1000).toString() + "." + (value % 1000).toString().padStart(3, '0')
+            val start = if (cue == null) positionMs else cue.startMs + positionMs.coerceIn(0, duration)
+            val offset = listOf("-ss", seconds(start))
             val command = buildList {
                 addAll(listOf(decoderPath, "-nostdin", "-hide_banner", "-loglevel", "error"))
                 // FFmpeg can return success after an HTTP read error if it decoded some audio.
                 if (serverStream) add("-xerror")
                 addAll(inputOptions(playbackInput, serverStream))
                 if (sequential) addAll(listOf("-seekable", "0"))
-                if (positionMs > 0 && !sequential) addAll(offset)
+                if (start > 0 && !sequential) addAll(offset)
                 addAll(listOf("-i", playbackInput))
                 if (sequential) addAll(offset)
+                val filters = buildList {
+                    if (cue != null) add("atrim=end=" + seconds((duration - positionMs).coerceAtLeast(0)))
+                    if (!isNetwork && resources.tempo != 1f) add("atempo=" + resources.tempo.coerceIn(.5f, 2f))
+                }
+                if (filters.isNotEmpty()) addAll(listOf("-af", filters.joinToString(",")))
                 addAll(listOf("-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "$PCM_CHANNELS",
                     "-ar", "$PCM_RATE", "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"))
             }

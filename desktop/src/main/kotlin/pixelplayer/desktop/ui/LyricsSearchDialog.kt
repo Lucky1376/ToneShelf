@@ -147,6 +147,7 @@ internal fun LyricsSearchDialog(
         shape = LargeCorner,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
+            pixelplayer.desktop.ui.MenuPresence()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {

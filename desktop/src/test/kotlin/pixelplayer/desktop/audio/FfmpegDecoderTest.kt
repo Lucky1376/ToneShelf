@@ -27,6 +27,111 @@ import pixelplayer.desktop.online.ServerKind
 
 class FfmpegDecoderTest {
     @Test
+    fun cueSongsSeekAndStopAtTheirOwnBoundaries() {
+        val folder = Files.createTempDirectory("toneshelf-cue-")
+        try {
+            val file = folder.resolve("Диск.wav")
+            val cue = folder.resolve("Диск.cue")
+            val second = PCM_RATE * PCM_FRAME_BYTES
+            val samples = ByteArray(3 * second)
+            for (i in samples.indices step 2) putSample(samples, i, 1024 * (1 + i / second))
+            Files.write(file, wav(samples))
+            Files.writeString(cue, """
+                TITLE "Альбом"
+                PERFORMER "Группа"
+                FILE "Диск.wav" WAVE
+                TRACK 01 AUDIO
+                TITLE "Начало"
+                INDEX 01 00:00:00
+                TRACK 02 AUDIO
+                TITLE "Средняя"
+                INDEX 01 00:01:00
+                TRACK 03 AUDIO
+                INDEX 01 00:02:00
+            """.trimIndent())
+            MusicLibrary(folder.resolve("profile")).use { library ->
+                library.scan(folder)
+                val songs = library.tracks().sortedBy { it.number }
+                assertEquals(3, songs.size)
+                val song = songs[1]
+                assertEquals("Средняя", song.title)
+                assertEquals(1000L, song.durationMs)
+                assertTrue(!library.canEmbedLyrics(song))
+                library.setFavorite(song.path, true)
+                library.rescan()
+                assertTrue(song.path in library.favorites())
+                for (offset in listOf(0L, 300L, 1000L)) {
+                    DecodeResources().use { resources ->
+                        FfmpegDecoder().open(song.path, offset, resources).use { audio ->
+                            assertEquals(1000L, audio.durationMs)
+                            val buffer = ByteArray(PCM_CHUNK_BYTES)
+                            var bytes = 0
+                            while (true) {
+                                val size = audio.read(buffer, buffer.size)
+                                if (size == 0) break
+                                assertEquals(2048, readSample(buffer, 0))
+                                assertEquals(2048, readSample(buffer, size - 2))
+                                bytes += size
+                            }
+                            assertEquals(second * (1000L - offset) / 1000L, bytes.toLong())
+                        }
+                    }
+                }
+                Files.delete(cue)
+                library.rescan()
+                assertEquals(file.toRealPath().toString(), library.tracks().single().path)
+                assertContentEquals(wav(samples), Files.readAllBytes(file))
+            }
+        } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun builtInChaptersStayWithinTheSameTrack() {
+        val folder = Files.createTempDirectory("toneshelf-chapters")
+        val audio = folder.resolve("Подкаст.m4a")
+        val tags = folder.resolve("chapters.txt")
+        try {
+            Files.writeString(tags, """
+                ;FFMETADATA1
+                [CHAPTER]
+                TIMEBASE=1/1000
+                START=0
+                END=800
+                title=Intro
+                [CHAPTER]
+                TIMEBASE=1/1000
+                START=800
+                END=2000
+                title=Интервью
+            """.trimIndent())
+            val encoder = ProcessBuilder(
+                Loader.load(ffmpeg::class.java), "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc",
+                "-i", tags.toString(), "-map_chapters", "1", "-t", "2", audio.toString()
+            ).start()
+            try {
+                assertTrue(encoder.waitFor(10, TimeUnit.SECONDS))
+                assertEquals(0, encoder.exitValue(), encoder.errorStream.bufferedReader().readText())
+            } finally {
+                if (encoder.isAlive) encoder.destroyForcibly()
+            }
+            val chapters = checkNotNull(pixelplayer.desktop.library.probeFileInfo(audio)).chapters
+            assertEquals(listOf(0L, 800L), chapters.map { it.startMs })
+            assertEquals("Интервью", chapters.last().title)
+            val snapshot = org.toneshelf.data.chapters.SongChapters(audio.toString(), chapters, 0, true)
+            assertEquals(800L, snapshot.nextStartMs(500L))
+            assertEquals(0L, snapshot.previousStartMs(950L) { false })
+            assertNull(snapshot.nextStartMs(1100L))
+            assertNull(snapshot.copy(areSkipped = false).nextStartMs(100L))
+        } finally {
+            Files.deleteIfExists(tags)
+            Files.deleteIfExists(audio)
+            Files.deleteIfExists(folder)
+        }
+    }
+
+    @Test
     fun `bundled decoder opens a Unicode path, probes duration and seeks into PCM`() {
         val directory = Files.createTempDirectory("pixelplayer-audio-")
         val file = directory.resolve("Проверка музыки 01.wav")
@@ -299,4 +404,26 @@ class FfmpegDecoderTest {
         }
         assertTrue(Files.deleteIfExists(file))
     }
+
+    @Test fun changingTempoAltersOutputLengthWithoutChangingSourceDuration() {
+        val file = Files.createTempFile("toneshelf-tempo-", ".wav")
+        try {
+            Files.write(file, wav(ByteArray(PCM_RATE * PCM_FRAME_BYTES * 2)))
+            DecodeResources().use { resources ->
+                resources.tempo = 2f
+                FfmpegDecoder().open(file.toString(), 0, resources).use { audio ->
+                    val buffer = ByteArray(4096)
+                    var size = 0
+                    while (true) {
+                        val bytes = audio.read(buffer, buffer.size)
+                        if (bytes <= 0) break
+                        size += bytes
+                    }
+                    check(audio.durationMs in 1950..2050)
+                    check(size / PCM_FRAME_BYTES in 44_000..52_000)
+                }
+            }
+        } finally { deleteFixture(file) }
+    }
+
 }

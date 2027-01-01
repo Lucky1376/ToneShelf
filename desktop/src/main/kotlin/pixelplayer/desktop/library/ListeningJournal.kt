@@ -14,8 +14,41 @@ internal data class Listen(
     val counted: Boolean,
     val skipped: Boolean,
     val local: LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs), ZoneId.systemDefault()),
+    val source: String = "",
+    val device: String = "",
 ) {
     val date: LocalDate get() = local.toLocalDate()
+}
+
+internal inline fun splitListeningDays(start: Long, length: Long, zone: ZoneId, visit: (Long, Long, LocalDate) -> Unit) {
+    var cursor = start
+    val end = start + length
+    while (cursor < end) {
+        val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
+        val next = minOf(end, day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+        if (next <= cursor) return
+        visit(cursor, next - cursor, day)
+        cursor = next
+    }
+}
+
+internal fun List<Listen>.byListeningDay(): List<Listen> {
+    val zone = ZoneId.systemDefault()
+    val slices = ArrayList<Listen>(size)
+    var split = false
+    for (event in this) {
+        if (event.listenedMs <= 0L) slices += event
+        splitListeningDays(event.atMs, event.listenedMs, zone) { start, length, _ ->
+            if (length == event.listenedMs) slices += event else {
+                split = true
+                slices += event.copy(atMs = start, listenedMs = length,
+                    counted = event.counted && start == event.atMs, skipped = event.skipped && start == event.atMs,
+                    local = LocalDateTime.ofInstant(Instant.ofEpochMilli(start), zone))
+            }
+        }
+    }
+    if (split) slices.sortBy { it.atMs }
+    return slices
 }
 
 internal data class TrackHistory(
@@ -93,7 +126,9 @@ internal class ListeningJournal(
         val past = resolveAlbumKeys(missing)
         songs.associate { it.path to (libraryAlbums[it.path] ?: past.getValue(it.path)) }
     }
-    val all = ListeningReport(events, albumKeys)
+    val all = ListeningReport(events.byListeningDay(), albumKeys)
+    val devices = events.associate { it.source to it.device }
+    fun fromDevice(id: String) = ListeningJournal(all.events.filter { it.source == id }, today, albumKeys)
     val months = all.days.keys.map { YearMonth.from(it) }.distinct().asReversed()
     val years = months.map { it.year }.distinct()
     val debuts = all.artists.associate { it.key to it.first }

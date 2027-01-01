@@ -50,6 +50,14 @@ private fun highlights(journal: ListeningJournal, report: ListeningReport) = bui
         tr("Дней с музыкой: {0}   ·   Прослушиваний: {1}", report.days.size, report.plays) +
             "\n" + tr("Пик прослушиваний в {0}", hour.toString().padStart(2, '0') + ":00"),
         sequence, hours = hours.map { it.toFloat() / hours[hour].coerceAtLeast(1L) }))
+    if (journal.devices.keys.any { it.isNotEmpty() }) {
+        val ru = pixelplayer.desktop.i18n.currentLocale.language == "ru"
+        val devices = report.events.groupBy { it.source }.values.sortedByDescending { rows -> rows.sumOf { it.listenedMs } }
+        fun device(rows: List<Listen>) = rows.last().device.ifBlank { if (ru) "Этот компьютер" else "This computer" }
+        add(Recap(if (ru) "Где чаще звучала музыка" else "Where you listened most", device(devices.first()),
+            devices.take(5).joinToString("\n") { device(it) + "  ·  " + listenedTime(it.sumOf { row -> row.listenedMs }) },
+            devices.first().map { it.track }.distinctBy { it.path }))
+    }
     add(Recap(if (most.plays > 1) tr("Трек на повторе") else tr("Больше всего времени"), most.track.displayTitle(),
         most.track.displayArtist() + "  ·  " + listenedTime(most.time) +
             if (most.plays > 1) "  ·  " + tr("Прослушиваний · {0}", most.plays) else "", listOf(most.track)))

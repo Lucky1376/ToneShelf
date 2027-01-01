@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -199,7 +198,7 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
             val playInteraction = remember { MutableInteractionSource() }
             val hovered by hover.collectIsHoveredAsState()
             val pressed by playInteraction.collectIsPressedAsState()
-            val focused by playInteraction.collectIsFocusedAsState()
+            val focused = playInteraction.keyboardFocused()
             val rowColor = when {
                 lifted -> colors.secondaryContainer
                 pressed || focused -> lerp(colors.surfaceContainerLow, colors.onSurface, .14f)
@@ -241,7 +240,8 @@ internal fun QueueRows(entries: List<QueueEntry<Track>>, model: PlayerModel, mod
                         Cover(rememberArtwork(model, track), Modifier.size(37.dp), track = track)
                         Column(Modifier.weight(1f)) {
                             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.displayArtist(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text((if (entry.source == pixelplayer.desktop.QueueSource.AUTOMATIC) tr("Подборка") + " · " else "") +
+                                track.displayArtist(), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TrackDownloadBadge(track)
                     }

@@ -60,7 +60,9 @@ internal fun LyricsTimingDialog(model: PlayerModel, track: Track, onDismiss: () 
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(tr("Синхронизация текста")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Синхронизация текста")) },
         text = {
             Column(
                 Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState()),

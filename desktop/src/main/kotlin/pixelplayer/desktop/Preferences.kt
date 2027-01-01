@@ -3,6 +3,8 @@ package pixelplayer.desktop
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,6 +40,7 @@ internal data class Preferences(
     val lyricsOffsets: Map<String, Long> = emptyMap(),
     val libraryBrowsing: LibraryBrowsingSettings = LibraryBrowsingSettings(),
     val outputDeviceId: String? = null,
+    val exclusiveAudioOutput: Boolean = false,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val artistHeroViews: Map<String, ArtistHeroView> = emptyMap(),
     val notifyUpdatesAtStartup: Boolean = true,
@@ -71,13 +74,23 @@ internal data class Preferences(
     val moments: List<SongMoment> = emptyList(),
     val smartRules: List<pixelplayer.desktop.library.SmartRule> = emptyList(),
     val separateSound: Boolean = false,
+    val shelf: org.toneshelf.library.ShelfOptions = org.toneshelf.library.ShelfOptions(),
+    val activePlaylist: Long? = null,
+    val bookmarks: Map<String, Long> = emptyMap(),
+    val manualQueue: Set<Int> = emptySet(),
+    val automaticQueue: Set<Int> = emptySet(),
+    val currentSource: QueueSource = QueueSource.COLLECTION,
+    val lastQueue: Set<Int> = emptySet(),
     val deviceSounds: Map<String, pixelplayer.desktop.audio.DeviceSound> = emptyMap(),
 )
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 internal class PreferencesStore(private val path: Path) {
     private val json = Json { ignoreUnknownKeys = true }
     @Synchronized fun read(): Preferences {
-        if (Files.isRegularFile(path)) runCatching { decode(Files.readString(path)) }.getOrNull()?.let { return it }
+        if (Files.isRegularFile(path)) runCatching {
+            Files.newInputStream(path).buffered().use { json.decodeFromStream<Preferences>(it) }
+        }.getOrNull()?.let { return it }
         return Preferences(appearance = AppearanceSettings.Default)
     }
 
@@ -88,7 +101,7 @@ internal class PreferencesStore(private val path: Path) {
         Files.createDirectories(path.parent)
         val temp = Files.createTempFile(path.parent, "preferences-", ".tmp")
         try {
-            Files.writeString(temp, encode(prefs))
+            Files.newOutputStream(temp).buffered().use { json.encodeToStream(prefs, it) }
             try {
                 Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {

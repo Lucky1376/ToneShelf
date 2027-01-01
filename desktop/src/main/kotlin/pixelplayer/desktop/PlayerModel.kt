@@ -1,5 +1,7 @@
 package pixelplayer.desktop
 
+import org.toneshelf.library.mergePins
+import org.toneshelf.library.inCustomOrder
 import pixelplayer.desktop.i18n.tr
 
 import pixelplayer.desktop.i18n.AppLanguage
@@ -23,9 +25,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
@@ -67,6 +73,18 @@ import pixelplayer.desktop.library.groupLibrary
 import pixelplayer.desktop.library.probeFileInfo
 import pixelplayer.desktop.library.MAX_ARTWORK_BYTES
 import pixelplayer.desktop.ui.validatedArtwork
+import pixelplayer.desktop.ui.DesktopLinkDeck
+import pixelplayer.desktop.ui.audioFile
+import pixelplayer.desktop.ui.asTrack
+import pixelplayer.desktop.ui.shareLines
+import pixelplayer.desktop.ui.saveSharedFile
+import pixelplayer.desktop.ui.shareDetails
+import pixelplayer.desktop.ui.presentLink
+import pixelplayer.desktop.ui.liveId
+import pixelplayer.desktop.library.byListeningDay
+import pixelplayer.desktop.library.Listen
+import pixelplayer.desktop.library.ListeningDay
+import org.toneshelf.connect.*
 import pixelplayer.desktop.online.MusicServer
 import pixelplayer.desktop.online.MusicServerAuthenticationExpired
 import pixelplayer.desktop.online.PlaybackCache
@@ -146,7 +164,9 @@ import pixelplayer.desktop.online.isVkStream
 import pixelplayer.desktop.online.vkImageUri
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.nameWithoutExtension
 import java.time.LocalDate
 import java.time.ZoneId
@@ -172,7 +192,7 @@ class PlayerModel internal constructor(
     private val offlineStore = OfflineDownloadsStore(dataDir.resolve("offline-downloads.json"))
     private val offlineLock = Mutex()
     private val offlineFileLock = Mutex()
-    private var offline = OfflineDownloads()
+    @Volatile private var offline = OfflineDownloads()
     private var offlineStoreReadable = true
     @Volatile private var offlineFiles = emptyMap<String, OfflineFile>()
     private var offlineWorker: Job? = null
@@ -261,19 +281,24 @@ class PlayerModel internal constructor(
     private val mutableWaveform = MutableStateFlow<Pair<String, FloatArray>?>(null)
     internal val waveform = mutableWaveform.asStateFlow()
     private val queue = PlaybackQueue<String>()
+    private var queueFill: kotlinx.coroutines.Job? = null
+    private var savedQueue = SavedQueue()
+    private val bookmarks = linkedMapOf<String, Long>()
+    private var autoJob: kotlinx.coroutines.Job? = null
+    private var autoDismissed = false
+    private val resumePrompt = kotlinx.coroutines.flow.MutableStateFlow<Pair<Track, Long>?>(null)
+    internal val resumeRequest = resumePrompt.asStateFlow()
+    private var resumeAction: ((Long) -> Unit)? = null
     private val mutable = MutableStateFlow(PlayerState())
     val state = mutable.asStateFlow()
-    // Position ticks have dedicated UI consumers. Keep the full state for playback and system media controls.
-    internal val displayState = state.distinctUntilChanged { previous, next ->
-        previous.audio == next.audio.copy(positionMs = previous.audio.positionMs) &&
-            previous == next.copy(audio = previous.audio)
-    }
     private val seeks = MutableSharedFlow<Long>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     internal val seekEvents = seeks.asSharedFlow()
     internal var libraryGroups = LibraryGroups(emptyList(), emptyList(), emptyMap())
         private set
     private val startupComplete = MutableStateFlow(false)
     val startupReady = startupComplete.asStateFlow()
+    private val firstScreen = MutableStateFlow(false)
+    internal val firstScreenReady = firstScreen.asStateFlow()
     private val ui get() = mutable.value
     private val known = mutableMapOf<String, Track>()
     private val external = mutableMapOf<String, Track>()
@@ -298,10 +323,122 @@ class PlayerModel internal constructor(
     private var savedAiMixPaths = emptyList<String>()
     private var closed = false
 
+    private fun savedVkPath(path: String) = " [VK " in path &&
+        runCatching { vkSavedDownloadMatch(Path.of(path)) != null }.getOrDefault(false)
+
+    private fun servicePath(path: String) = path.isNetworkAudio() || path.startsWith("pixelplayer:") ||
+        offlineFiles.values.any { it.track.path == path }
+
+    private fun refuse(track: Track, request: Boolean = false): Boolean {
+        if (!links.active) return false
+        if (org.toneshelf.data.cue.cueRegion(track.path) != null) {
+            links.notice(tr("Дорожку CUE можно слушать отдельно. В комнате нужен отдельный аудиофайл."))
+            return true
+        }
+        if (servicePath(track.path)) return links.blockService()
+        if (request && links.state.value.host != null) {
+            links.offer(track.audioFile())
+            return true
+        }
+        return links.blockPersonal()
+    }
+
+    internal val links = LinkHub(object : LinkPlatform {
+        override val root = dataDir.resolve("links").toFile()
+        override val name = System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "ToneShelf PC"
+        override val ru get() = pixelplayer.desktop.i18n.currentLocale.language == "ru"
+        override fun identity() = desktopIdentity(root)
+        override fun snapshot(): Sample {
+            val state = ui
+            val track = state.current
+            val service = track != null && servicePath(track.path)
+            val local = track?.takeUnless { service || org.toneshelf.data.cue.cueRegion(it.path) != null }?.audioFile()?.let {
+                if (it.duration > 0) it else it.copy(duration = duration(track))
+            }
+            return Sample(local, state.audio.positionMs, state.audio.playing,
+                state.queue.asSequence().map { it.track }.filterNot { servicePath(it.path) }.take(50).map { it.title }.toList(),
+                state.volume, service, if (service) emptyList() else state.lyrics.shareLines(state.lyricsOffsetMs))
+        }
+        override fun localTracks(): List<LocalAudio> {
+            val state = ui
+            return (state.tracks + state.standaloneDownloads.map { it.file.track })
+                .distinctBy { it.path }.filterNot { servicePath(it.path) }.map { it.audioFile() }
+        }
+        override fun historyTracks(): List<LocalAudio> {
+            val exclude = offlineFiles.values.mapTo(hashSetOf()) { it.track.path } + offline.standaloneFiles.keys
+            val standalone = ui.standaloneDownloads.mapTo(hashSetOf()) { it.file.track.path }
+            return ui.tracks.filterNot { it.path in exclude || it.path in standalone || savedVkPath(it.path) ||
+                it.path.isNetworkAudio() || it.path.startsWith("pixelplayer:") }
+                .map { it.audioFile() }
+        }
+        override fun command(name: String, value: Long) {
+            when (name) {
+                "play" -> if (!ui.audio.playing) togglePlayback()
+                "pause" -> {
+                    engine.pause()
+                    mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
+                }
+                "next","advanceAndPlay" -> nextTrack(false)
+                "previous" -> previous()
+                "seek" -> seek(value)
+                "volume" -> setVolume(value / 100f)
+            }
+        }
+        override fun startHere(track: LocalAudio, position: Long) {
+            val song = ui.tracks.find { it.path == track.id } ?: track.asTrack()
+            startQueue(song, listOf(song), false, startMs = position)
+        }
+        override fun feedback(message: String) = this@PlayerModel.notify(message)
+        override fun deck() = DesktopLinkDeck(scope, outputProvider, audioOutputs)
+        override suspend fun details(local: LocalAudio, media: Media) = withContext(disk) { library.shareDetails(local.asTrack(), media, ::localArtwork) }
+        override fun homePins() = ui.shelf.pins
+        override fun mergePins(entries: List<org.toneshelf.library.HomePin>) {
+            updateShelf { it.copy(pins = it.pins.mergePins(entries)) }
+        }
+        override suspend fun history() = withContext(disk) {
+            library.listeningHistory().map { LocalListen(it.track.path, it.atMs, it.listenedMs, it.counted, it.skipped) }
+        }
+        override fun updated() { scope.launch { refreshStats() } }
+        override fun checkFolder(folder: String, size: Long) = java.io.File(folder).run {
+            isDirectory && canWrite() && usableSpace >= size
+        }
+        override fun existingSize(folder: String, device: String, song: Media): Long? = runCatching {
+            val root = Path.of(folder).toRealPath()
+            val dir = root.resolve(safeName(device)).toRealPath()
+            if (dir.parent != root) return null
+            val file = Files.readAttributes(dir.resolve(song.filename), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            if (file.isRegularFile) file.size() else -1L
+        }.getOrNull()
+        override suspend fun save(folder: String, device: String, song: Media, write: suspend (java.io.OutputStream) -> Unit): LocalAudio {
+            val track = saveSharedFile(folder, device, song, write)
+            scope.launch { addFolder(track.file.parentFile.toPath()) }
+            return track
+        }
+    })
+
+    // Library, statistics and persistence keep the personal queue while the room owns the player.
+    internal val playerState = combine(state, links.state) { local, link -> local.presentLink(link) }
+        .stateIn(scope, SharingStarted.Eagerly, state.value)
+    internal val displayState = playerState.distinctUntilChanged { previous, next ->
+        previous.audio == next.audio.copy(positionMs = previous.audio.positionMs) &&
+            previous == next.copy(audio = previous.audio)
+    }
+
     init {
         scope.launch {
+            links.state.map { it.active to it.queue.isNotEmpty() }.distinctUntilChanged().drop(1).collect { (active, _) ->
+                if (active && ui.speed != 1f) {
+                    if (restoredPosition == null) engine.setTempo(1f)
+                    mutable.update { it.copy(speed = 1f) }
+                }
+                rebuildQueue()
+            }
+        }
+        scope.launch {
             engine.sound.collect { sound ->
+                if (links.outputVolume() != sound.volume) links.volume(sound.volume)
                 mutable.update { it.copy(volume = sound.volume, effects = sound.effects) }
+                applyPlaylistEffects()
             }
         }
         scope.launch {
@@ -378,7 +515,7 @@ class PlayerModel internal constructor(
         scope.launch {
             engine.events.collect { event ->
                 when (event) {
-                    is AudioEvent.Ended -> if (ui.current?.path == event.source) nextTrack(true)
+                    is AudioEvent.Ended -> if (ui.current?.path == event.source && !links.state.value.hasOverride && !links.hostNext()) nextTrack(true)
                     is AudioEvent.Failed -> if (ui.current?.path == event.source) {
                         error(if (isJioSaavnStream(event.source)) tr("Не удалось воспроизвести аудио JioSaavn.")
                             else if (isVkStream(event.source)) tr("Не удалось воспроизвести трек VK.")
@@ -419,6 +556,7 @@ class PlayerModel internal constructor(
                     error(tr("Не удалось прочитать очередь загрузок."))
                 }
                 val prefs = withContext(disk) { storage.read() }
+                mutable.update { it.copy(shelf = prefs.shelf) }
                 withContext(disk) { syncListeningSources(offline) }
                 val downloads = scanStandaloneLibrary(standaloneFolders(
                     prefs.soulseekDownloadFolder, prefs.jioSaavnDownloadFolder, prefs.vkDownloadFolder,
@@ -433,8 +571,6 @@ class PlayerModel internal constructor(
                 publishStandaloneDownloads(downloads)
                 refreshVkDownloads()
                 ready = true
-                if (prefs.navidromeRemembered) restoreNavidrome()
-                refreshDailyMix()
                 if (initialInput != null) {
                     if (withContext(disk) { Files.isDirectory(initialInput) }) {
                         withContext(disk) { library.scan(initialInput) }
@@ -445,11 +581,17 @@ class PlayerModel internal constructor(
                         play(track, listOf(track))
                     }
                 }
+                // Compose and warm the first route while the journal and recommendations load.
+                firstScreen.value = true
+                if (prefs.navidromeRemembered) restoreNavidrome()
+                refreshStats()
+                refreshDailyMix()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error(e.message ?: tr("Не удалось открыть медиатеку."))
             } finally {
+                firstScreen.value = true
                 startupComplete.value = true
             }
         }
@@ -480,18 +622,44 @@ class PlayerModel internal constructor(
 
     private fun startQueue(
         track: Track, context: List<Track>, shuffle: Boolean, occurrence: Int? = null, keepYandexWave: Boolean = false,
-        startMs: Long = 0, section: pixelplayer.desktop.audio.RepeatSection? = null,
+        startMs: Long = 0, section: pixelplayer.desktop.audio.RepeatSection? = null, playlist: Long? = null,
     ) {
+        if (refuse(track, request = true)) return
+        resumeAction = null
+        resumePrompt.value = null
         if (!keepYandexWave) resetYandexWave()
         if (ui.current?.path == track.path && context.isEmpty()) {
             togglePlayback()
             return
         }
+        if (startMs == 0L && section == null && !links.active && ui.shelf.resume != "off") {
+            val position = org.toneshelf.library.resumablePosition(track.durationMs, bookmarks[track.path] ?: 0L)
+            if (position != null) {
+                if (ui.shelf.resume == "ask") {
+                    resumeAction = { offset ->
+                        bookmarks.remove(track.path)
+                        startQueue(track, context, shuffle, occurrence, keepYandexWave, offset, null, playlist)
+                    }
+                    resumePrompt.value = track to position
+                    return
+                }
+                return startQueue(track, context, shuffle, occurrence, keepYandexWave, position, null, playlist)
+            }
+        }
+        autoDismissed = false
         (context + track).forEach { known[it.path] = it }
         storeListening(skipped = ui.audio.playing && ui.current?.path != track.path)
         queue.start(track.path, context.map(Track::path), shuffle, occurrence)
-        mutable.update { it.copy(shuffle = shuffle) }
+        mutable.update { it.copy(shuffle = shuffle, activePlaylist = playlist) }
         startKnown(track.path, startMs = startMs, section = section)
+    }
+
+    internal fun answerResume(resume: Boolean?) {
+        val request = resumePrompt.value ?: return
+        val action = resumeAction
+        resumePrompt.value = null
+        resumeAction = null
+        if (resume != null) action?.invoke(if (resume) request.second else 0L)
     }
 
     internal fun playCollection(tracks: List<Track>, shuffle: Boolean = false) {
@@ -506,6 +674,11 @@ class PlayerModel internal constructor(
     }
 
     fun togglePlayback() {
+        if (links.takesPlayback) {
+            links.togglePlayback()
+            return
+        }
+        if (!ui.audio.playing && ui.current?.let { refuse(it) } == true) return
         val track = ui.current ?: run {
             if (queue.peek(ui.repeat) != null) nextTrack(false)
             else ui.tracks.firstOrNull()?.let { play(it, ui.tracks) }
@@ -515,7 +688,7 @@ class PlayerModel internal constructor(
             ui.audio.playing -> engine.pause()
             restoredPosition != null -> {
                 previousPosition = restoredPosition
-                engine.play(track.path, restoredPosition ?: 0L, ui.section)
+                engine.play(track.path, restoredPosition ?: 0L, ui.section, ui.speed)
                 restoredPosition = null
             }
             engine.state.value.source == track.path && engine.state.value.positionMs < duration(track) -> engine.resume()
@@ -537,12 +710,29 @@ class PlayerModel internal constructor(
         persistAsync()
     }
 
-    fun next() = nextTrack(false)
+    fun next() = skipForward(preservePlayback = false)
 
-    internal fun nextFromMediaSession() = nextTrack(automatic = false, preservePlayback = true)
+    internal fun nextFromMediaSession() = skipForward(preservePlayback = true)
+
+    private fun skipForward(preservePlayback: Boolean) {
+        if (links.takesPlayback) return links.command("next")
+        if (links.hostNext()) return
+        val at = ui.audio.positionMs
+        val chapter = ui.chaptersAt(at)?.nextStartMs(at)
+        if (chapter != null) seek(chapter) else nextTrack(automatic = false, preservePlayback = preservePlayback)
+    }
 
     private fun nextTrack(automatic: Boolean, preservePlayback: Boolean = false) {
-        if (!automatic && queue.peek(ui.repeat) == null) return
+        val candidate = queue.peek(ui.repeat, automatic)
+        if (!automatic && candidate == null) return
+        if (candidate?.let(known::get)?.let { refuse(it) } == true) {
+            if (automatic) {
+                storeListening(completed = true)
+                engine.pause()
+                mutable.update { it.copy(audio = it.audio.copy(playing = false)) }
+            }
+            return
+        }
         storeListening(completed = automatic, skipped = !automatic && ui.audio.playing)
         val next = queue.advance(ui.repeat, automatic)
         if (next != null) {
@@ -556,7 +746,11 @@ class PlayerModel internal constructor(
     }
 
     fun previous() {
-        if (ui.audio.positionMs > 3_000) {
+        if (links.takesPlayback) return links.command("previous")
+        val at = ui.audio.positionMs
+        val chapter = ui.chaptersAt(at)?.previousStartMs(at) { it > 3_000 }
+        if (chapter != null) return seek(chapter)
+        if (at > 3_000) {
             seek(0)
             return
         }
@@ -564,6 +758,11 @@ class PlayerModel internal constructor(
     }
 
     internal fun previousTrack(preservePlayback: Boolean = false): Boolean {
+        if (links.takesPlayback) {
+            links.command("previous")
+            return true
+        }
+        if (queue.peekBack()?.let(known::get)?.let { refuse(it) } == true) return true
         val previous = queue.back() ?: return false
         storeListening(skipped = ui.audio.playing)
         startKnown(previous, preservePlayback = preservePlayback)
@@ -571,10 +770,12 @@ class PlayerModel internal constructor(
     }
 
     fun seek(ms: Long) {
+        if (links.takesPlayback) return links.command("seek", ms)
         val track = ui.current ?: return
         val position = ms.coerceIn(0, duration(track).takeIf { it > 0 } ?: Long.MAX_VALUE)
         ui.section?.let { if (position !in it.startMs until it.endMs) clearSection() }
         sampleListening()
+        links.markSeek(position)
         previousPosition = position
         if (restoredPosition != null || engine.state.value.source != track.path) {
             restoredPosition = position
@@ -614,6 +815,7 @@ class PlayerModel internal constructor(
     }
 
     internal fun playMoment(track: Track, atMs: Long, section: pixelplayer.desktop.audio.RepeatSection? = null) {
+        if (refuse(track)) return
         val total = if (track.path == ui.current?.path) duration(track) else track.durationMs
         if (total > 0 && (atMs >= total || (section?.endMs ?: 0L) > total)) {
             error(tr("Фрагмент выходит за пределы трека."))
@@ -642,8 +844,18 @@ class PlayerModel internal constructor(
         if (ready) persistAsync()
     }
 
+    fun setExclusiveAudioOutput(exclusive: Boolean) {
+        engine.setExclusiveOutput(exclusive)
+        if (ready) persistAsync()
+    }
+
     fun setVolume(value: Float) {
         if (!value.isFinite()) return
+        val link = links.state.value
+        if (link.takesPlayback && link.remote != null) {
+            if (link.mirror) links.volume(value) else links.command("volume", (value * 100).toLong())
+            return
+        }
         val volume = value.coerceIn(0f, 1f)
         engine.setVolume(volume)
         mutable.update { it.copy(volume = volume) }
@@ -668,6 +880,7 @@ class PlayerModel internal constructor(
     }
 
     fun queueNext(track: Track) {
+        if (refuse(track, request = true)) return
         if (ui.current == null) return play(track)
         known[track.path] = track
         queue.insertNext(track.path)
@@ -675,13 +888,29 @@ class PlayerModel internal constructor(
     }
 
     fun enqueue(track: Track) {
+        if (refuse(track, request = true)) return
+        if (ui.current == null) return play(track)
+        known[track.path] = track
+        queue.enqueue(track.path)
+        rebuildQueue()
+    }
+
+    fun enqueueLast(track: Track) {
+        if (refuse(track, request = true)) return
         if (ui.current == null) return play(track)
         known[track.path] = track
         queue.append(track.path)
         rebuildQueue()
     }
 
+    fun clearSuggestions() {
+        autoDismissed = true
+        queue.clearAutomatic()
+        rebuildQueue()
+    }
+
     fun playFromQueue(id: Long) {
+        if (ui.queue.firstOrNull { it.id == id }?.track?.let { refuse(it) } == true) return
         val path = queue.playOccurrence(id) ?: return
         storeListening(skipped = ui.audio.playing && ui.current?.path != path)
         startKnown(path)
@@ -700,6 +929,10 @@ class PlayerModel internal constructor(
     private fun startKnown(path: String, transitioned: Boolean = false, preservePlayback: Boolean = false,
                            startMs: Long = 0L, section: pixelplayer.desktop.audio.RepeatSection? = null) {
         val track = known[path] ?: return
+        if (refuse(track)) {
+            engine.pause()
+            return
+        }
         val startPlayback = !preservePlayback || ui.audio.playing
         val stopped = !startPlayback && ui.audio.source == null && ui.audio.positionMs == 0L
         restoredPosition = if (startPlayback) null else 0
@@ -712,8 +945,9 @@ class PlayerModel internal constructor(
         )
         val offset = lyricsOffsets[lyricsSource(track).path] ?: 0L
         mutable.update {
-            it.copy(current = track, audio = audio, section = section, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = offset, fileInfo = null)
+            it.copy(current = track, audio = audio, section = section, speed = 1f, lyrics = emptyList(), lyricsText = "", lyricsOffsetMs = offset, fileInfo = null)
         }
+        applyPlaylistEffects()
         if (!transitioned) {
             if (startPlayback) engine.play(path, startMs, section) else engine.stop()
         }
@@ -724,6 +958,7 @@ class PlayerModel internal constructor(
 
     internal fun trackLocation(track: Track): String {
         val path = track.path
+        org.toneshelf.data.cue.cueRegion(path)?.let { return it.image }
         remote[path]?.let { remoteTrack ->
             return downloadedTrack(remoteTrack.downloadKey)?.path ?: ui.serverLabel ?: tr("Музыкальный сервер")
         }
@@ -743,7 +978,11 @@ class PlayerModel internal constructor(
             track.path in vkPlayingMatches || isYandexTrack(track.path)
         ) return
         fileInfoJob = scope.launch {
-            val info = withContext(Dispatchers.IO) { runCatching { probeFileInfo(Path.of(track.path)) }.getOrNull() }
+            val info = withContext(Dispatchers.IO) {
+                val cue = org.toneshelf.data.cue.cueRegion(track.path)
+                val details = runCatching { probeFileInfo(Path.of(cue?.image ?: track.path)) }.getOrNull()
+                if (cue == null) details else details?.copy(chapters = emptyList())
+            }
             if (ui.current?.path == track.path) mutable.update { it.copy(fileInfo = info) }
         }
     }
@@ -755,16 +994,57 @@ class PlayerModel internal constructor(
         if (ui.current?.path == track.path) mutable.update { it.copy(lyricsOffsetMs = value) }
     }
 
+    private fun suggestNext() {
+        autoJob?.cancel()
+        if (!ui.shelf.autoplay || autoDismissed || queue.size > 2 || queue.hasAutomatic() ||
+            ui.repeat != RepeatMode.OFF || ui.section != null || links.takesPlayback) return
+        val seed = ui.current ?: return
+        if (servicePath(seed.path) || seed.path.isNetworkAudio()) return
+        val excluded = queue.excluded()
+        val tracks = ui.tracks
+        autoJob = scope.launch {
+            val picks = withContext(Dispatchers.Default) {
+                org.toneshelf.library.similarTracks(seed, tracks, excluded, Track::path, Track::artist, Track::genre, Track::album)
+            }
+            if (picks.isNotEmpty() && ui.current?.path == seed.path && ui.tracks === tracks && !links.takesPlayback) {
+                queue.suggest(picks.map { it.path })
+                autoJob = null
+                rebuildQueue()
+            }
+        }
+    }
+
     private fun rebuildQueue() {
-        mutable.update {
-            it.copy(queue = queue.entries.mapNotNull { item -> known[item.track]?.let { track -> QueueEntry(item.id, track) } })
+        suggestNext()
+        queueFill?.cancel()
+        val entries = queue.entries
+        savedQueue = entries.savedQueue(::localQueuePath)
+        val rows = ArrayList<QueueEntry<Track>>(entries.size)
+        fun append(index: Int) {
+            val item = entries[index]
+            known[item.track]?.let { rows.add(QueueEntry(item.id, it, item.source)) }
+        }
+        if (!ready && entries.size > 512) {
+            repeat(16, ::append)
+            mutable.update { it.copy(queue = rows.toList()) }
+            queueFill = scope.launch {
+                for (i in 16 until entries.size) {
+                    if ((i - 16) % 512 == 0) kotlinx.coroutines.yield()
+                    append(i)
+                }
+                mutable.update { it.copy(queue = rows) }
+            }
+        } else {
+            repeat(entries.size, ::append)
+            mutable.update { it.copy(queue = rows) }
         }
         val section = ui.section
-        if (section != null) engine.setNext(ui.current?.path, section)
-        else engine.setNext(queue.peek(ui.repeat, automatic = true))
+        if (links.state.value.queue.isNotEmpty()) engine.setNext(null)
+        else if (section != null) engine.setNext(ui.current?.path, section)
+        else engine.setNext(queue.peek(ui.repeat, automatic = true)?.takeUnless { links.active && servicePath(it) })
         prefetchYandexTracks()
         prefetchVkTracks()
-        if (queue.upcoming.size <= 2 && ui.current?.path?.let(::isYandexTrack) == true) {
+        if (queue.size <= 2 && ui.current?.path?.let(::isYandexTrack) == true) {
             yandexWaveCursor?.let { loadYandexWave(it) }
         }
     }
@@ -871,6 +1151,7 @@ class PlayerModel internal constructor(
         val saved = withContext(disk) { library.playlistTracks(id) }
         val connected = ui.serverTracks.associateBy { playlistEntry(it.path) }
         return saved.mapNotNull { track ->
+            if (track.path in ui.shelf.hidden) return@mapNotNull null
             if (track.path.startsWith(SERVER_TRACK_PREFIX)) {
                 connected[track.path] ?: downloadedTrack(track.path.removePrefix(SERVER_TRACK_PREFIX))
             } else known[track.path] ?: track
@@ -879,7 +1160,13 @@ class PlayerModel internal constructor(
 
     internal fun playPlaylist(id: Long, shuffle: Boolean) = libraryAction {
         val tracks = tracksInPlaylist(id)
-        playCollection(tracks, shuffle)
+        val first = tracks.firstOrNull() ?: return@libraryAction
+        startQueue(if (shuffle) tracks.random() else first, tracks, shuffle, playlist = id)
+    }
+
+    internal fun playPlaylistEntry(id: Long, tracks: List<Track>, index: Int) {
+        val track = tracks.getOrNull(index) ?: return
+        startQueue(track, tracks, ui.shuffle, occurrence = index, playlist = id)
     }
 
     fun importPlaylist(path: Path) = libraryAction {
@@ -899,7 +1186,19 @@ class PlayerModel internal constructor(
         notify(if (skipped == 0) tr("Плейлист сохранён") else tr("Плейлист сохранён · пропущено: {0}", skipped))
     }
 
+    private fun localArtwork(track: Track) = library.artwork(track) { file ->
+        vkSavedDownloadMatch(file)?.groupValues?.get(1)?.let { savedVkArtwork(vkArtworkDir, it) { null } }
+    }
+
     suspend fun artwork(track: Track): ByteArray? {
+        if (track.path.startsWith("pixelplayer:room:")) {
+            val song = links.state.value.now.media?.takeIf { it.liveId == track.path } ?: return null
+            return withContext(Dispatchers.IO) {
+                val own = links.ownTrack(song)
+                own?.let { runCatching { localArtwork(it.asTrack()) }.getOrNull() }
+                    ?: song.cover.takeIf { it.isNotBlank() }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            }
+        }
         val serverKey = if (track.path.startsWith(SERVER_TRACK_PREFIX)) track.path.removePrefix(SERVER_TRACK_PREFIX) else null
         val remoteTrack = serverKey?.let(remoteByKey::get) ?: remote[track.path]
         val onlineArtwork = jioSaavnMatch(track.path)?.artwork
@@ -913,9 +1212,7 @@ class PlayerModel internal constructor(
                     remoteTrack != null -> downloadedTrack(remoteTrack.downloadKey)?.let(library::artwork)
                         ?: remoteTrack.artworkUrl?.let(ArtworkFetch::read)
                     serverKey != null -> downloadedTrack(serverKey)?.let(library::artwork)
-                    else -> library.artwork(track) { file ->
-                        vkSavedDownloadMatch(file)?.groupValues?.get(1)?.let { savedVkArtwork(vkArtworkDir, it) { null } }
-                    }
+                    else -> localArtwork(track)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1139,6 +1436,26 @@ class PlayerModel internal constructor(
         persistAsync()
     }
 
+    fun updateShelf(transform: (org.toneshelf.library.ShelfOptions) -> org.toneshelf.library.ShelfOptions) {
+        val old = ui.shelf
+        val next = transform(old)
+        engine.fadeInMs = next.fadeIn.coerceIn(0, 3000)
+        engine.fadeOutMs = next.fadeOut.coerceIn(0, 3000)
+        mutable.update { it.copy(shelf = next) }
+        when {
+            old.hidden != next.hidden -> libraryAction { refreshLibrary() }
+            old.liked != next.liked || old.playlists != next.playlists -> libraryAction(false) { refreshCollections() }
+        }
+        if (old.playlistPresets != next.playlistPresets) applyPlaylistEffects()
+        if (old.autoplay != next.autoplay) {
+            autoDismissed = false
+            if (!next.autoplay) queue.clearAutomatic()
+            rebuildQueue()
+        }
+        if (next.resume == "off") bookmarks.clear()
+        if (ready) persistAsync()
+    }
+
     fun setPlayback(value: PlaybackSettings) = mutable.update { it.copy(playback = value.normalized()) }
 
     fun setDownloadQuality(value: DownloadQuality) {
@@ -1265,6 +1582,7 @@ class PlayerModel internal constructor(
     }
 
     internal fun setJioSaavnSearch(enabled: Boolean) {
+        if (enabled && links.blockService()) return
         mutable.update { it.copy(jioSaavnSearch = enabled) }
         persistAsync()
     }
@@ -1349,6 +1667,7 @@ class PlayerModel internal constructor(
     internal fun jioSaavnMatch(path: String?) = jioSaavnPlayingMatches[path] ?: jioSaavnSearchMatches[path]
 
     internal fun playJioSaavn(match: JioSaavnMatch, results: List<JioSaavnMatch>) {
+        if (links.blockService()) return
         if (ui.current?.path == match.track.path) {
             togglePlayback()
             return
@@ -1391,18 +1710,21 @@ class PlayerModel internal constructor(
         }
 
     internal fun playYandexTrack(item: YandexTrack, context: List<YandexTrack>) {
+        if (links.blockService()) return
         if (yandexMusic.profile.value?.hasPlus != true) return
         rememberYandexTracks(context)
         play(item.track, context.map(YandexTrack::track))
     }
 
     internal fun playYandexCollection(items: List<YandexTrack>, shuffle: Boolean) {
+        if (links.blockService()) return
         if (yandexMusic.profile.value?.hasPlus != true) return
         rememberYandexTracks(items)
         playCollection(items.map(YandexTrack::track), shuffle)
     }
 
     internal fun enqueueYandexTrack(item: YandexTrack) {
+        if (links.blockService()) return
         if (yandexMusic.profile.value?.hasPlus != true) return
         rememberYandexTracks(listOf(item))
         enqueue(item.track)
@@ -1425,6 +1747,7 @@ class PlayerModel internal constructor(
     }
 
     private fun prefetchYandexTracks() {
+        if (links.active) return
         val targets = queue.nearbyTracks().filter(::isYandexTrack).toSet().takeIf { yandexMusic.profile.value?.hasPlus == true }.orEmpty()
         if (targets == yandexBufferTargets) return
         yandexBufferTargets = targets
@@ -1446,12 +1769,14 @@ class PlayerModel internal constructor(
     }
 
     internal fun startYandexWave() {
+        if (links.blockService()) return
         if (yandexMusic.profile.value?.hasPlus != true) return
         resetYandexWave()
         loadYandexWave(null)
     }
 
     internal fun playFromYandexWave(item: YandexTrack) {
+        if (links.blockService()) return
         if (yandexMusic.profile.value?.hasPlus != true) return
         startQueue(item.track, yandexWave.value.tracks.map(YandexTrack::track), shuffle = false, keepYandexWave = true)
     }
@@ -1568,6 +1893,7 @@ class PlayerModel internal constructor(
     }
 
     internal fun playVk(track: VkTrack, list: List<VkTrack>, shuffle: Boolean = false, restartQueue: Boolean = false) {
+        if (links.blockService()) return
         val first = rememberVkTrack(track) ?: return
         if (!restartQueue && ui.current?.path?.let(vkPlayingMatches::get)?.downloadId == track.downloadId) {
             togglePlayback()
@@ -1594,6 +1920,7 @@ class PlayerModel internal constructor(
     }
 
     private fun prefetchVkTracks() {
+        if (links.active) return
         val targets = queue.nearbyTracks().filter { it != queue.current && it in vkPlayingMatches }
         if (targets == vkPrefetchTargets) return
         vkPrefetchTargets = targets
@@ -2061,9 +2388,41 @@ class PlayerModel internal constructor(
         }
     }
 
-    fun setEffects(settings: AudioEffectsSettings) {
+    private var lastEditMs = 0L
+    private var lastEditKey: String? = null
+
+    fun setEffects(settings: AudioEffectsSettings, gesture: String? = null) {
+        val before = engine.sound.value.effects
+        if (before == settings) return
+        val now = System.nanoTime() / 1_000_000L
+        val grouped = gesture != null && gesture == lastEditKey && now - lastEditMs < 350
+        lastEditMs = now
+        lastEditKey = gesture
         engine.setEffects(settings)
-        mutable.update { it.copy(effects = engine.sound.value.effects) }
+        mutable.update { it.copy(effects = engine.sound.value.effects, undoEffects = if (grouped) it.undoEffects else before) }
+    }
+
+    internal fun undoSound() {
+        val before = ui.undoEffects ?: return
+        lastEditKey = null
+        engine.setEffects(before)
+        mutable.update { it.copy(effects = before, undoEffects = null) }
+    }
+
+    internal fun compareSound(dry: Boolean) { engine.compareDry = dry }
+
+    private fun applyPlaylistEffects() {
+        val playlist = ui.activePlaylist.takeIf { queue.currentSource == QueueSource.COLLECTION }
+        val preset = playlist?.let { ui.shelf.playlistPresets[it.toString()] }
+        val levels = pixelplayer.desktop.audio.EqualizerPreset.entries.find { it.name == preset }?.bandLevels
+        engine.playlistEffects = levels?.let { ui.effects.copy(equalizerEnabled = true, bandLevelsDb = it) }
+    }
+
+    internal fun setTrackSpeed(value: Float) {
+        val track = ui.current ?: return
+        if (links.active || track.path.isNetworkAudio() || !value.isFinite() || value !in .5f..2f) return
+        if (restoredPosition == null) engine.setTempo(value)
+        mutable.update { it.copy(speed = value) }
     }
 
     fun activeLyricsProviders(): Set<LyricsProvider> = ui.lyricsProviders.takeIf { ui.lyricsOnline }.orEmpty()
@@ -3005,7 +3364,9 @@ class PlayerModel internal constructor(
                 named
             }
             offlineFiles = files
-            Triple(catalog, library.folders().filterNot { Path.of(it) in roots }, groupLibrary(catalog))
+            val hidden = ui.shelf.hidden
+            val visible = if (hidden.isEmpty()) catalog else catalog.filterNot { it.path in hidden }
+            Triple(visible, library.folders().filterNot { Path.of(it) in roots }, groupLibrary(visible))
         }
         val old = ui.tracks.mapTo(HashSet(), Track::path)
         val newOfflineFiles = offlineFiles.values.any { it.track.path !in old }
@@ -3024,8 +3385,10 @@ class PlayerModel internal constructor(
         refreshCollections()
         val artworkKeys = withContext(disk) { library.artistArtworkKeys() }
         mutable.update { it.copy(customArtistArtworkKeys = artworkKeys) }
-        refreshStats()
-        if (ready) refreshDailyMix()
+        if (ready) {
+            refreshStats()
+            refreshDailyMix()
+        }
         rebuildQueue()
     }
 
@@ -3083,8 +3446,9 @@ class PlayerModel internal constructor(
         mutable.update {
             val identities = favorites.mapTo(hashSetOf(), ::playlistEntry)
             val available = (it.tracks + it.serverTracks).filter { track -> playlistEntry(track.path) in identities }
-            it.copy(favorites = favorites + available.map(Track::path), favoriteTracks = available.distinctBy { track -> playlistEntry(track.path) },
-                playlists = playlists, playlistTracks = if (selected == it.selectedPlaylist) tracks else it.playlistTracks)
+            it.copy(favorites = favorites + available.map(Track::path), favoriteTracks = available.distinctBy { track -> playlistEntry(track.path) }
+                    .inCustomOrder(it.shelf.liked, Track::path),
+                playlists = playlists.inCustomOrder(it.shelf.playlists) { list -> list.id.toString() }, playlistTracks = if (selected == it.selectedPlaylist) tracks else it.playlistTracks)
         }
     }
 
@@ -3105,11 +3469,17 @@ class PlayerModel internal constructor(
         val range = statsDays
         val (stats, days, recent) = withContext(disk) {
             cachedJournal.clear()
-            Triple(library.listeningStats(since), library.listeningDays(since), library.recentTracks())
+            val shared = linkedListens().byListeningDay().filter { it.atMs >= since }
+            val all = library.listeningStats(since) + shared.map { TrackStats(it.track, it.listenedMs, if (it.counted) 1 else 0) }
+            val days = (library.listeningDays(since) + shared.map { ListeningDay(it.date, it.listenedMs, if (it.counted) 1 else 0) })
+                .groupBy { it.date }.map { (date, rows) -> ListeningDay(date, rows.sumOf { it.listenedMs }, rows.sumOf { it.plays }) }
+                .sortedBy { it.date }
+            Triple(all, days, library.recentTracks())
         }
         if (statsDays == range) mutable.update {
             it.copy(stats = listeningStatsFor(stats), listeningDays = days, statsPeriodDays = range,
-                recentTracks = recent.map(::listeningRepresentative).mapNotNull(::resolveListeningTrack).distinctBy(Track::path))
+                recentTracks = recent.map(::listeningRepresentative).mapNotNull(::resolveListeningTrack)
+                    .filterNot { track -> track.path in it.shelf.hidden }.distinctBy(Track::path))
         }
     }
 
@@ -3150,11 +3520,23 @@ class PlayerModel internal constructor(
         }
     }
 
+    private fun linkedListens(): List<Listen> {
+        val events = importedListens(links.platform.root)
+        if (events.isEmpty()) return emptyList()
+        val byPath = ui.tracks.associateBy { it.path }
+        return events.mapNotNull { (path, e) ->
+            val track = byPath[path] ?: return@mapNotNull null
+            if (servicePath(path) || savedVkPath(path) || path in offline.standaloneFiles || ui.standaloneDownloads.any { it.file.track.path == path } ||
+                !verifiedListen(java.io.File(path), e.hash)) return@mapNotNull null
+            Listen(track, e.start, e.length, e.counted, e.skip, source = e.source, device = e.device)
+        }
+    }
+
     internal suspend fun listeningJournal(): ListeningJournal {
         val albums = libraryGroups.albumByPath
         return withContext(disk) {
             cachedJournal.get()?.takeIf { it.today == LocalDate.now() }
-                ?: ListeningJournal(library.listeningHistory(), libraryAlbums = albums).also {
+                ?: ListeningJournal((library.listeningHistory() + linkedListens()).sortedBy { it.atMs }, libraryAlbums = albums).also {
                     cachedJournal = java.lang.ref.SoftReference(it)
                 }
         }
@@ -3182,7 +3564,17 @@ class PlayerModel internal constructor(
 
     private data class ListeningSample(val track: Track, val elapsed: Long, val qualified: Boolean, val atMs: Long)
 
+    private fun rememberPosition(completed: Boolean = false) {
+        val track = ui.current ?: return
+        if (ui.shelf.resume == "off" || links.takesPlayback || servicePath(track.path) || track.path.isNetworkAudio()) return
+        val position = if (completed) null else org.toneshelf.library.resumablePosition(duration(track), restoredPosition ?: ui.audio.positionMs)
+        bookmarks.remove(track.path)
+        if (position != null) bookmarks[track.path] = position
+        if (bookmarks.size > 256) bookmarks.remove(bookmarks.keys.first())
+    }
+
     private fun takeListening(completed: Boolean): ListeningSample? {
+        rememberPosition(completed)
         val track = ui.current ?: return null
         sampleListening()
         val elapsed = listeningMs
@@ -3208,9 +3600,9 @@ class PlayerModel internal constructor(
             val section = ui.section
             if (delta < 0L && section != null && audio.playing) delta + section.endMs - section.startMs else delta
         }
-        if (played in 1..(elapsed + 200)) {
+        if (played in 1..((elapsed * ui.speed).toLong() + 200)) {
             if (listeningMs == 0L) listeningStartedAt = System.currentTimeMillis() - played
-            listeningMs += played
+            listeningMs += if (ui.speed == 1f) played else minOf(elapsed, (played / ui.speed).toLong())
         }
     }
 
@@ -3266,6 +3658,8 @@ class PlayerModel internal constructor(
         dailyMixLibrary = if (hasMix) ui.tracks else null
         queue.clear()
         lyricsOffsets.clear()
+        bookmarks.clear()
+        bookmarks.putAll(prefs.bookmarks)
         prefs.lyricsOffsets.forEach { (key, value) -> lyricsOffsets[key] = value.coerceIn(-30_000L, 30_000L) }
         val track = prefs.track?.let(known::get)
         val position = if (prefs.playback.rememberPosition) {
@@ -3274,7 +3668,7 @@ class PlayerModel internal constructor(
         restoredPosition = track?.let { position }
         mutable.update {
             it.copy(
-                dark = prefs.theme, repeat = prefs.repeat, shuffle = prefs.shuffle, current = track,
+                shelf = prefs.shelf, activePlaylist = prefs.activePlaylist, speed = 1f, undoEffects = null, dark = prefs.theme, repeat = prefs.repeat, shuffle = prefs.shuffle, current = track,
                 audio = AudioState(source = track?.path, durationMs = track?.durationMs ?: 0L, positionMs = position),
                 lyricsOnline = prefs.lyricsOnline, lyricsText = "", lyrics = emptyList(),
                 artistArtworkOnline = prefs.artistArtworkOnline,
@@ -3317,11 +3711,17 @@ class PlayerModel internal constructor(
             )
         }
         if (track != null) {
-            queue.restore(track.path, prefs.queue.filter { it in known }, prefs.shuffle)
-            if (ready) loadLyrics(track) else readLyrics(track)
+            val valid = prefs.queue.indices.filter { prefs.queue[it] in known }
+            fun indices(set: Set<Int>) = if (set.isEmpty()) emptySet() else valid.indices.filterTo(hashSetOf()) { valid[it] in set }
+            queue.restore(track.path, valid.map(prefs.queue::get), prefs.shuffle,
+                indices(prefs.manualQueue), indices(prefs.automaticQueue), indices(prefs.lastQueue), prefs.currentSource)
+            loadLyrics(track)
             loadFileInfo(track)
         }
+        engine.fadeInMs = prefs.shelf.fadeIn.coerceIn(0, 3000)
+        engine.fadeOutMs = prefs.shelf.fadeOut.coerceIn(0, 3000)
         engine.setOutputDevice(prefs.outputDeviceId)
+        engine.setExclusiveOutput(prefs.exclusiveAudioOutput)
         setCrossfade(prefs.crossfadeMs)
         val effects = AudioEffectsSettings(prefs.equalizer, prefs.bands, prefs.bassEnabled, prefs.bass,
             prefs.spaceEnabled, prefs.space, prefs.loudnessEnabled, prefs.loudness)
@@ -3329,20 +3729,22 @@ class PlayerModel internal constructor(
             pixelplayer.desktop.audio.DeviceSound(prefs.volume.takeIf { it.isFinite() } ?: 0.8f, effects))
         mutable.update { it.copy(separateSound = prefs.separateSound, volume = engine.sound.value.volume,
             effects = engine.sound.value.effects) }
+        applyPlaylistEffects()
         rebuildQueue()
     }
+
+    private fun localQueuePath(path: String): String? = if (path.isNetworkAudio()) {
+        remote[path]?.downloadKey?.let { offlineFiles[it]?.track?.path }
+    } else path
 
     private fun snapshot(): Preferences {
         val state = ui
         val cache = playbackCacheStatus.value
-        fun localPath(path: String): String? = if (path.isNetworkAudio()) {
-            remote[path]?.downloadKey?.let { offlineFiles[it]?.track?.path }
-        } else path
-        val current = state.current?.path?.let(::localPath)
+        val current = state.current?.path?.let(::localQueuePath)
         val fx = state.effects
         return Preferences(
             state.dark, state.volume, state.shuffle, state.repeat, current,
-            queue.upcoming.mapNotNull(::localPath),
+            savedQueue.paths,
             if (current == null || !state.playback.rememberPosition) 0 else restoredPosition ?: state.audio.positionMs,
             state.crossfadeMs, state.lyricsOnline, fx.equalizerEnabled, fx.bandLevelsDb,
             fx.bassBoostEnabled, fx.bassBoostStrength, fx.virtualizerEnabled, fx.virtualizerStrength,
@@ -3352,6 +3754,7 @@ class PlayerModel internal constructor(
             lyricsOffsets.toMap(),
             state.libraryBrowsing,
             outputDeviceId = audioOutputs.value.preferredId,
+        exclusiveAudioOutput = audioOutputs.value.exclusiveRequested,
             separateSound = state.separateSound,
             deviceSounds = engine.profiles,
             language = state.language,
@@ -3386,6 +3789,9 @@ class PlayerModel internal constructor(
             desktop = state.desktop,
             moments = state.moments,
             smartRules = state.smartRules,
+            shelf = state.shelf, activePlaylist = state.activePlaylist, bookmarks = bookmarks.toMap(),
+            currentSource = queue.currentSource,
+            manualQueue = savedQueue.manual, automaticQueue = savedQueue.automatic, lastQueue = savedQueue.last,
         )
     }
 
@@ -3406,6 +3812,7 @@ class PlayerModel internal constructor(
     override fun close() {
         if (closed) return
         closed = true
+        links.close()
         val lastListening = takeListening(completed = false)
         scope.cancel()
         engine.close()

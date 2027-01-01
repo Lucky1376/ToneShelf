@@ -21,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import pixelplayer.desktop.PlayerModel
 import pixelplayer.desktop.PlayerState
 import pixelplayer.desktop.i18n.currentLocale
@@ -90,7 +92,8 @@ internal fun CoverFan(model: PlayerModel, tracks: List<Track>, modifier: Modifie
 }
 
 @Composable
-internal fun JournalPage(route: JournalRoute, state: PlayerState, model: PlayerModel, back: () -> Unit) {
+internal fun JournalPage(route: JournalRoute, state: PlayerState, model: PlayerModel, back: () -> Unit,
+                         source: String?, selectSource: (String?) -> Unit) {
     val open = LocalOpenJournal.current
     var retry by remember { mutableIntStateOf(0) }
     val result by produceState<Result<ListeningJournal>?>(null, state.listeningDays, retry) {
@@ -98,7 +101,13 @@ internal fun JournalPage(route: JournalRoute, state: PlayerState, model: PlayerM
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Result.failure(e) }
     }
-    val journal = result?.getOrNull()
+    val full = result?.getOrNull()
+    val filtered by produceState(full, full, source) {
+        val id = source
+        value = if (full == null || id == null) full
+            else withContext(Dispatchers.Default) { full.fromDevice(id) }
+    }
+    val journal = filtered
     val current = state.current?.path?.let(model::playlistEntry)
     val title = when (route) {
         JournalRoute.Calendar -> tr("Календарь")
@@ -117,6 +126,7 @@ internal fun JournalPage(route: JournalRoute, state: PlayerState, model: PlayerM
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
             if (route != JournalRoute.Calendar) ToolIcon(Glyph.Calendar, tr("Календарь")) { open(JournalRoute.Calendar) }
         }
+        if (full != null) org.toneshelf.connect.DeviceFilter(model.links, full.devices, source, selectSource)
         when {
             result == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             journal == null -> Hint(tr("Не удалось загрузить историю"), "", Glyph.History) {

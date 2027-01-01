@@ -117,7 +117,9 @@ internal fun SmartPage(state: PlayerState, model: PlayerModel, edit: (Track) -> 
         }
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false },
-        title = { Text(tr("Удалить умный плейлист?")) }, text = { Text(rule.name) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить умный плейлист?")) }, text = { Text(rule.name) },
         confirmButton = { TextButton({
             model.setSmartRules(state.smartRules - rule)
             index = 0
@@ -139,7 +141,9 @@ private fun SmartDialog(original: SmartRule, rules: List<SmartRule>, close: () -
     var r by remember { mutableStateOf(original) }
     val named = r.copy(name = r.name.trim(), artist = r.artist.trim(), genre = r.genre.trim())
     val duplicate = rules.any { it != original && it.name.equals(named.name, true) }
-    AlertDialog(onDismissRequest = close, title = { Text(tr("Умный плейлист")) }, text = {
+    AlertDialog(onDismissRequest = close, title = {
+        pixelplayer.desktop.ui.MenuPresence()
+         Text(tr("Умный плейлист")) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             OutlinedTextField(r.name, { r = r.copy(name = it.take(80)) }, Modifier.fillMaxWidth(),
                 label = { Text(tr("Название")) }, singleLine = true, isError = duplicate)

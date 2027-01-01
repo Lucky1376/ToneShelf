@@ -21,6 +21,12 @@ import java.time.Instant
 import java.util.HexFormat
 import java.util.Locale
 import java.util.UUID
+import org.toneshelf.data.cue.CueParser
+import org.toneshelf.data.cue.CueRegion
+import org.toneshelf.data.cue.MAX_CUE_BYTES
+import org.toneshelf.data.cue.cueRegion
+import org.toneshelf.data.cue.resolveCueSibling
+import org.toneshelf.data.cue.validFor
 import kotlin.io.path.extension
 import kotlin.io.path.nameWithoutExtension
 
@@ -159,6 +165,7 @@ class MusicLibrary(
         warnings: MutableList<String>,
         downloads: Boolean = false,
     ) {
+        val cues = mutableListOf<Path>()
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (dir == profile || attrs.isOther || Files.isSymbolicLink(dir)) return FileVisitResult.SKIP_SUBTREE
@@ -174,6 +181,8 @@ class MusicLibrary(
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (!downloads && attrs.isRegularFile && file.extension.equals("cue", ignoreCase = true) &&
+                    attrs.size() in 1..MAX_CUE_BYTES.toLong()) cues.add(file)
                 if (attrs.isRegularFile && file.extension.lowercase(Locale.ROOT) in audioExtensions) {
                     if (downloads && (attrs.size() == 0L || file.fileName.toString().startsWith(".pixelplayer-") ||
                             MusicServer.managedDownloadKey(file, requireComplete = false) != null)) {
@@ -202,6 +211,35 @@ class MusicLibrary(
                 if (warnings.size < 20) warnings.add("Cannot read $path")
             }
         })
+        if (cues.isNotEmpty()) applyCueSheets(cues, discovered)
+    }
+
+    private fun applyCueSheets(cues: List<Path>, found: MutableMap<String, CachedTrack>) {
+        val directories = found.keys.groupBy { Path.of(it).parent }
+        for (cue in cues.sorted()) {
+            val candidates = directories[cue.parent] ?: continue
+            val sheet = runCatching {
+                Files.newInputStream(cue, NOFOLLOW_LINKS).use { CueParser.parse(it.readNBytes(MAX_CUE_BYTES + 1)) }
+            }.getOrNull() ?: continue
+            for (file in sheet.files) {
+                val path = resolveCueSibling(file.fileName, candidates) ?: continue
+                val cached = found[path] ?: continue
+                val image = cached.track
+                if (!file.validFor(image.durationMs)) continue
+                found.remove(path)
+                for (entry in file.tracks) {
+                    val region = CueRegion(path, entry.startMs, entry.endMs ?: image.durationMs)
+                    val track = image.copy(
+                        path = region.key, title = entry.title ?: tr("Трек {0}", entry.number),
+                        artist = entry.performer ?: sheet.performer ?: image.artist,
+                        album = sheet.title ?: image.album, albumArtist = sheet.performer ?: image.albumArtist,
+                        durationMs = region.duration, number = entry.number, disc = sheet.discNumber ?: image.disc,
+                        year = sheet.year?.toString() ?: image.year, genre = sheet.genre ?: image.genre
+                    )
+                    found[region.key] = cached.copy(track = track)
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -233,7 +271,7 @@ class MusicLibrary(
     }
 
     fun artwork(track: Track, serviceCover: (Path) -> ByteArray? = { null }): ByteArray? {
-        val file = localPath(track) ?: return null
+        val file = cueRegion(track.path)?.let { Path.of(it.image) } ?: localPath(track) ?: return null
         return (if (Files.isRegularFile(file)) readEmbeddedArtwork(file) else null) ?: serviceCover(file) ?: readFolderArtwork(file)
     }
 
@@ -554,20 +592,37 @@ class MusicLibrary(
     @Synchronized
     fun listeningStats(sinceEpochMs: Long = 0): List<TrackStats> = query(
         """SELECT a.path AS item, a.listened_ms, a.plays, t.* FROM
-           (SELECT path, SUM(duration) listened_ms, SUM(completed) plays
-            FROM library_listening WHERE at_ms >= ? GROUP BY +path) a LEFT JOIN tracks t ON a.path = t.path
-           ORDER BY a.listened_ms DESC, a.path""", sinceEpochMs,
+           (SELECT path, SUM(MIN(duration, at_ms + duration - ?)) listened_ms,
+                   SUM(CASE WHEN at_ms >= ? THEN completed ELSE 0 END) plays
+            FROM library_listening WHERE at_ms + duration > ? GROUP BY +path) a LEFT JOIN tracks t ON a.path = t.path
+           ORDER BY a.listened_ms DESC, a.path""", sinceEpochMs, sinceEpochMs, sinceEpochMs,
     ) { row ->
         val track = row.getString("path")?.let { row.track() } ?: fallbackTrack(row.getString("item"))
         TrackStats(track, row.getLong("listened_ms"), row.getLong("plays"))
     }
 
     @Synchronized
-    internal fun listeningDays(sinceEpochMs: Long): List<ListeningDay> = query(
-        """SELECT date(at_ms / 1000, 'unixepoch', 'localtime') AS day,
-                  SUM(duration) AS listened_ms, SUM(completed) AS plays
-           FROM library_listening WHERE at_ms >= ? GROUP BY day ORDER BY day""", sinceEpochMs,
-    ) { row -> ListeningDay(java.time.LocalDate.parse(row.getString("day")), row.getLong("listened_ms"), row.getLong("plays")) }
+    internal fun listeningDays(sinceEpochMs: Long): List<ListeningDay> {
+        val zone = java.time.ZoneId.systemDefault()
+        val result = sortedMapOf<java.time.LocalDate, ListeningDay>()
+        db.prepareStatement("SELECT at_ms, duration, completed FROM library_listening WHERE at_ms + duration > ?").use { query ->
+            query.setLong(1, sinceEpochMs)
+            query.executeQuery().use { rows ->
+                while (rows.next()) {
+                    val start = rows.getLong(1)
+                    splitListeningDays(start, rows.getLong(2), zone) { at, duration, date ->
+                        val time = at + duration - maxOf(sinceEpochMs, at)
+                        if (time > 0) {
+                            val before = result[date]
+                            val count = if (at == start && start >= sinceEpochMs) rows.getLong(3) else 0L
+                            result[date] = ListeningDay(date, time + (before?.listenedMs ?: 0L), count + (before?.plays ?: 0L))
+                        }
+                    }
+                }
+            }
+        }
+        return result.values.toList()
+    }
 
     @Synchronized
     internal fun recentTracks(): List<Track> = db.createStatement().use { statement ->
@@ -734,7 +789,8 @@ private fun fallbackTrack(path: String) = Track(path, when {
     path.startsWith("https://") || path.startsWith("http://") -> tr("Онлайн-поток")
     else -> runCatching { Path.of(path).nameWithoutExtension }.getOrDefault(path)
 })
-private fun localPath(track: Track) = runCatching { Path.of(track.path) }.getOrNull()?.takeIf { it.isAbsolute }
+private fun localPath(track: Track) = runCatching { Path.of(track.path) }.getOrNull()
+    ?.takeIf { it.isAbsolute && cueRegion(track.path) == null }
 
 private fun musicBrainzUuid(value: String): String = UUID.fromString(value).toString().also {
     require(it.equals(value, ignoreCase = true)) { tr("Недействительный идентификатор MusicBrainz.") }

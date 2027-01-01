@@ -230,7 +230,7 @@ private fun runPlayer(
     var showSplash by remember { mutableStateOf(true) }
     var coversReady by remember { mutableStateOf(false) }
     var uiReady by remember { mutableStateOf(false) }
-    val modelReady by model.startupReady.collectAsState()
+    val modelReady by model.firstScreenReady.collectAsState()
     val shortcut by remember(model) {
         model.state.map { state -> state.desktop.searchShortcut.takeIf { state.desktop.globalSearch } }.distinctUntilChanged()
     }.collectAsState(null)
@@ -315,7 +315,7 @@ private fun runPlayer(
         },
         onKeyEvent = {
             if (it.type != KeyEventType.KeyDown || it.isAltPressed || it.isCtrlPressed ||
-                it.isShiftPressed || it.isMetaPressed || model.state.value.current == null
+                it.isShiftPressed || it.isMetaPressed || model.playerState.value.current == null
             ) false
             else when (it.key) {
                 Key.DirectionLeft -> { model.seekByStep(-1); true }
@@ -375,7 +375,8 @@ private fun runPlayer(
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (modelReady) {
-                    Box(Modifier.fillMaxSize()) {
+                    val menuBlur by remember(model) { model.state.map { it.shelf.menuBlur }.distinctUntilChanged() }.collectAsState(false)
+                    pixelplayer.desktop.ui.MenuBackdrop(menuBlur && mainVisible) {
                         PixelPlayerApp(model, updates, absoluteProfile,
                             onInstallerStarted = { preparedRestart ->
                                 restart = preparedRestart

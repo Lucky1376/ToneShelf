@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -23,6 +24,31 @@ import org.jetbrains.skia.Surface
 import pixelplayer.desktop.ArtworkQuality
 
 class ArtworkImagesTest {
+    @Test
+    fun parallelRequestsForOneAlbumDecodeOnlyOneRaster() = runBlocking {
+        val bytes = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(40, 40, BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val loader = ArtworkLoader { data, key ->
+            calls.incrementAndGet()
+            Thread.sleep(60)
+            decodeCover(data, key.size, key.quality)
+        }
+        val a = async { loader.load(ArtworkKey("a", 0, null, ArtworkSize.HERO)) { bytes } }
+        val b = async { loader.load(ArtworkKey("b", 0, null, ArtworkSize.HERO)) { bytes } }
+        kotlin.test.assertSame(assertNotNull(a.await()), assertNotNull(b.await()))
+        assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun replacementCoverAndMissingImageCannotReuseAnOlderRoomPalette() {
+        val track = org.toneshelf.connect.Media("session", "title", cover = "first")
+        assertNotEquals(track.liveId, track.copy(cover = "updated").liveId)
+        assertNotEquals(track.liveId, track.copy(cover = "").liveId)
+        assertEquals(track.liveId, track.copy(title = "renamed").liveId)
+    }
+
     @Test
     fun `VK artwork can recover from a failed response without restarting`() = runBlocking {
         val loader = ArtworkLoader()
@@ -59,6 +85,21 @@ class ArtworkImagesTest {
         cache.put(firstTrack.copy(path = "other album"), secondCover)
         assertNull(cache.find(firstTrack))
         assertNull(cache.find(secondTrack))
+    }
+
+    @Test
+    fun fullSizeCoverPreservesFinePixelsAndPlayerColors() {
+        val src = BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB)
+        val pixels = IntArray(1024) { x -> if (x % 2 == 0) 0x732fda else 0x137f4b }
+        for (y in pixels.indices) src.setRGB(0, y, 1024, 1, pixels, 0, 1024)
+        val bytes = ByteArrayOutputStream().also { ImageIO.write(src, "png", it) }.toByteArray()
+        val cover = assertNotNull(decodeCover(bytes, ArtworkSize.HERO, ArtworkQuality.ORIGINAL))
+        assertEquals(artworkHue(src), cover.hue)
+        cover.image.asSkiaBitmap().use { image ->
+            assertTrue(image.isImmutable)
+            assertEquals(1024, image.width)
+            for (x in pixels.indices) assertEquals(src.getRGB(x, 512), image.getColor(x, 512))
+        }
     }
 
     @Test

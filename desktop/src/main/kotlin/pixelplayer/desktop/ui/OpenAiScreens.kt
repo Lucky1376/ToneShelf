@@ -174,6 +174,7 @@ internal fun AiOptions(state: PlayerState, model: PlayerModel, modifier: Modifie
                     }) { Text(tr("Загрузить модели")) }
                     DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false },
                         modifier = Modifier.widthIn(min = 260.dp, max = 420.dp).heightIn(max = 350.dp)) {
+                            pixelplayer.desktop.ui.MenuPresence()
                         SettingsField(modelQuery, { modelQuery = it }, tr("Поиск модели"),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp))
                         models.filter { it.contains(modelQuery.trim(), ignoreCase = true) }

@@ -63,7 +63,9 @@ internal fun SearchShortcutOptions(state: PlayerState, model: PlayerModel) {
         var choice by remember { mutableStateOf(shortcut) }
         var invalid by remember { mutableStateOf(false) }
         val focus = remember { FocusRequester() }
-        AlertDialog(onDismissRequest = { editing = false }, title = { Text(tr("Сочетание клавиш")) }, text = {
+        AlertDialog(onDismissRequest = { editing = false }, title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Сочетание клавиш")) }, text = {
             LaunchedEffect(Unit) { focus.requestFocus() }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(tr("Нажми Ctrl или Alt вместе с буквой, цифрой или F1–F11. Можно добавить Shift."))
@@ -115,14 +117,9 @@ internal fun quickResults(
     val term = LibraryQuery(query)
     if (!term.active) return commands
     val matches = searchLibrary(query, state.tracks, library, check)
-    fun rank(name: String) = when {
-        name.equals(query, true) -> 0
-        name.startsWith(query, true) -> 1
-        else -> 2
-    }
     return buildList {
         addAll(commands.filter { term.matches(it.title) })
-        for (t in matches.tracks.sortedBy { rank(it.title) }.take(8))
+        for (t in matches.tracks.take(8))
             add(QuickHit(t.displayTitle(), t.displayArtist(), Glyph.Music, t) { play(t) })
         for (a in matches.artists.take(5)) add(QuickHit(a.name, tr("Исполнитель"), Glyph.Music, a.tracks.firstOrNull()) {
             open(LibraryDestination.Artist(a.key))
@@ -140,7 +137,7 @@ internal fun quickResults(
             add(QuickHit(t.displayTitle(), t.displayArtist() + " · " + state.serverLabel.orEmpty(), Glyph.Music, t) { play(t) })
         for (s in SettingsSection.entries.filter { it.matches(query) })
             add(QuickHit(s.title, tr("Настройки"), Glyph.Settings) { settings(s) })
-    }.sortedBy { rank(it.title) }
+    }.sortedBy { term.rank(it.title) }
 }
 
 @Composable

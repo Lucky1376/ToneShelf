@@ -13,7 +13,7 @@ plugins {
     id("org.jetbrains.compose") version "1.12.2"
 }
 
-val playerVersion = "1.1.0"
+val playerVersion = "1.2.0"
 val osName = System.getProperty("os.name")
 val isWindows = osName.startsWith("Windows", ignoreCase = true)
 val isLinux = osName == "Linux"
@@ -65,6 +65,8 @@ kotlin {
 }
 
 dependencies {
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
+    implementation("com.google.zxing:core:3.5.4")
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
@@ -117,10 +119,18 @@ compose.desktop {
     application {
         mainClass = "pixelplayer.desktop.MainKt"
         jvmArgs(*browserJvmArgs.toTypedArray())
+        if (isWindows) {
+            // Keep the adaptive maximum heap. Release idle space after scans and cap reusable GPU surfaces.
+            jvmArgs(
+                "-Xms32m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=22",
+                "-XX:G1PeriodicGCInterval=12000", "-XX:+UseStringDeduplication",
+                "-XX:ParallelGCThreads=4", "-XX:CICompilerCount=4", "-Dskiko.gpu.resourceCacheLimit=64M",
+            )
+        }
         nativeDistributions {
             packageName = "ToneShelf"
             packageVersion = playerVersion
-            description = "Music player for your local collection and music servers"
+            description = if (isWindows) "ToneShelf" else "Music player for your local collection and music servers"
             vendor = "ToneShelf contributors"
             licenseFile.set(rootProject.file("../LICENSE"))
             includeAllModules = true
@@ -175,7 +185,7 @@ if (isWindows) {
             freeArgs.addAll("--add-launcher", "\"Uninstall ToneShelf=${launcher.asFile.invariantSeparatorsPath}\"")
             // Compose puts this directory on PATH even for app images, which need no WiX.
             if (!wixToolsetDir.isPresent) {
-                wixToolsetDir.set(providers.gradleProperty("wixToolsetDir").orNull?.let(::file) ?: projectDir)
+                wixToolsetDir.set(providers.gradleProperty("wixToolsetDir").orNull?.let(::file) ?: launcher.asFile.parentFile)
             }
         }
     }
@@ -274,7 +284,7 @@ $files
                     "--app-image", appImage.get().asFile.absolutePath,
                     "--dest", destination.get().asFile.absolutePath,
                     "--resource-dir", resources.get().asFile.absolutePath,
-                    "--description", "Material 3 offline music player for Windows",
+                    "--description", "ToneShelf music player",
                     "--vendor", "ToneShelf contributors", "--license-file", license.asFile.absolutePath,
                     "--win-upgrade-uuid", windowsUpgradeCode, "--win-menu-group", "ToneShelf",
                     "--win-dir-chooser", "--win-shortcut", "--win-menu",

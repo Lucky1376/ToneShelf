@@ -142,7 +142,9 @@ private fun AutomaticPlaylistDownloads(state: PlayerState, model: PlayerModel) {
     OutlinedButton(onClick = { show = true }) { Text(tr("Плейлисты для автозагрузки")) }
     if (show) AlertDialog(
         onDismissRequest = { show = false },
-        title = { Text(tr("Плейлисты для автозагрузки")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Плейлисты для автозагрузки")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("Новые треки из выбранных плейлистов скачаются при обновлении сервера."),
@@ -454,7 +456,9 @@ internal fun OfflineDownloadsPage(
     if (clearAll) {
         AlertDialog(
             onDismissRequest = { clearAll = false },
-            title = { Text(tr("Очистить загрузки сервера")) },
+            title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Очистить загрузки сервера")) },
             text = { Text(state.offlineFolder?.let {
                 tr("Файлы ToneShelf будут удалены из выбранной папки «{0}». Очередь загрузок остановится.", it)
             } ?: tr("Выбери папку музыкального сервера в разделе «Папки загрузок».")) },
@@ -476,7 +480,9 @@ internal fun OfflineDownloadsPage(
 internal fun RemoveDownloadDialog(title: String, dismiss: () -> Unit, remove: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(tr("Удалить загрузку")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить загрузку")) },
         text = { Text(tr("Удалить скачанный файл «{0}»?", title)) },
         confirmButton = { TextButton(onClick = { dismiss(); remove() }) { Text(tr("Удалить")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(tr("Отмена")) } },

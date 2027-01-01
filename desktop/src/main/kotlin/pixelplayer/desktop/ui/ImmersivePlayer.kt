@@ -277,7 +277,7 @@ internal fun ImmersivePlayer(
                     if (!expanded) AnimatedVisibility(showTools, enter = appear, exit = disappear) {
                         Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 14.dp)) {
                             Transport(state, model, if (compact) 60.dp else 82.dp)
-                            SecondaryControls(state, model)
+                            SecondaryControls(state, model) { lyricsOpen = true }
                             VolumeControl(state, model, compact)
                         }
                     }
@@ -321,7 +321,7 @@ internal fun ImmersivePlayer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                             ) {
-                                Box(Modifier.weight(1f)) { SecondaryControls(state, model) }
+                                Box(Modifier.weight(1f)) { SecondaryControls(state, model) { lyricsOpen = true } }
                                 Transport(state, model, if (height < 680.dp) 48.dp else 58.dp, Modifier.weight(.92f))
                                 Box(Modifier.weight(1f)) { VolumeControl(state, model, true) }
                             }

@@ -15,6 +15,8 @@ internal const val PCM_CHUNK_BYTES = PCM_CHUNK_FRAMES * PCM_FRAME_BYTES
 
 internal interface PcmOutput : AutoCloseable {
     val deviceId: String? get() = null
+    val exclusive: Boolean get() = false
+    val exclusiveFailure: ExclusiveOutputFailure? get() = null
     val playedFrames: Long
     fun start()
     fun pause()
@@ -113,4 +115,10 @@ internal class PcmProcessor {
         }
         volume = requestedVolume
     }
+}
+
+internal fun rampGain(gain: Float, playing: Boolean, durationMs: Int, frames: Int): Float {
+    if (durationMs <= 0) return if (playing) 1f else 0f
+    val change = frames * 1000f / (PCM_RATE * durationMs)
+    return (gain + if (playing) change else -change).coerceIn(0f, 1f)
 }

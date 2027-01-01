@@ -86,7 +86,7 @@ internal fun PlaybackCapsule(
                     if (editTrack == null) lyricsLabel else track?.displayTitle() ?: tr("Сейчас играет"), Modifier.weight(1f))
             }
             val canEdit = remember(track?.path, state.serverTracks) {
-                track != null && !isJioSaavnStream(track.path) && !model.isVkTrack(track.path) &&
+                track != null && !track.live && !isJioSaavnStream(track.path) && !model.isVkTrack(track.path) &&
                     !pixelplayer.desktop.online.isYandexTrack(track.path) && state.serverTracks.none { it.path == track.path }
             }
             if (track != null && canEdit && editTrack != null) {

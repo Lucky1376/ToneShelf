@@ -1,5 +1,6 @@
 package pixelplayer.desktop.ui
 
+import pixelplayer.desktop.audio.isNetworkAudio
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -30,6 +31,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import pixelplayer.desktop.chaptersAt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -158,7 +160,19 @@ internal fun PlayerStage(
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (current != null) SongCardAction(state, model, includeLine = liveStage == Stage.Lyrics)
+                    val iconTint = LocalContentColor.current
+                    org.toneshelf.connect.sendableSong(model.links)?.takeIf { it.id == current?.path }?.let { song ->
+                        DownloadTooltip(model.links.t("Отправить на устройство", "Send to device")) {
+                            org.toneshelf.connect.SendTrackButton(model.links, song, Modifier.size(36.dp),
+                                IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Transparent, contentColor = iconTint))
+                        }
+                    }
+                    DownloadTooltip(model.links.t("Слушать вместе", "Listen together")) {
+                        MaterialTheme(colorScheme = colors.copy(surfaceContainerHigh = Color.Transparent, onSurface = iconTint)) {
+                            org.toneshelf.connect.LinkButton(model.links, Modifier.size(36.dp))
+                        }
+                    }
+                    if (current != null && !current.live) SongCardAction(state, model, includeLine = liveStage == Stage.Lyrics)
                 }
                 SharedTransitionLayout(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     AnimatedContent(
@@ -207,10 +221,17 @@ private fun NowPlayingBody(
         ) {
             Cover(null, Modifier.size(124.dp), Blossom, largePlaceholder = true)
             Spacer(Modifier.height(20.dp))
-            Text(tr("Пока тишина"), style = MaterialTheme.typography.titleLarge)
-            Text(tr("Выбери трек из медиатеки"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Spacer(Modifier.height(17.dp))
-            FilledTonalButton(onClick = { selectAudio()?.let(model::openFile) }) { Text(tr("Открыть файл")) }
+            val room by model.links.state.collectAsState()
+            if (room.host != null) {
+                Text(room.roomTitle, style = MaterialTheme.typography.titleLarge)
+                Text(if (room.allowed) model.links.t("Выберите трек из медиатеки", "Choose a track from your library")
+                    else model.links.t("Ожидаем трек ведущего…", "Waiting for the host…"), color = colors.onSurfaceVariant)
+            } else {
+                Text(tr("Пока тишина"), style = MaterialTheme.typography.titleLarge)
+                Text(tr("Выбери трек из медиатеки"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Spacer(Modifier.height(17.dp))
+                FilledTonalButton(onClick = { selectAudio()?.let(model::openFile) }) { Text(tr("Открыть файл")) }
+            }
         }
         return
     }
@@ -361,6 +382,10 @@ internal fun Modifier.playerLink(label: String, action: (() -> Unit)?, showHover
 @Composable
 internal fun PlayerDownloadAction(state: PlayerState, model: PlayerModel) {
     val track = state.current ?: return
+    if (track.live) {
+        org.toneshelf.connect.RoomDownloadButton(model.links, Modifier.size(42.dp))
+        return
+    }
     val key = model.serverDownloadKey(track.path)
     if (key == null) {
         val vkTrack = model.vkTrack(track.path)
@@ -541,9 +566,10 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
     }
     val duration = state.audio.durationMs.takeIf { it > 0 } ?: (state.current?.durationMs ?: 0L)
     val color = colors.onPrimaryContainer
-    var drag by remember(state.current?.path) { mutableStateOf<Float?>(null) }
+    val canSeek = org.toneshelf.connect.canControlPlayer(model.links)
+    var drag by remember(state.current?.path, canSeek) { mutableStateOf<Float?>(null) }
     val position = model.collectPlaybackPosition(state.current?.path)
-    val elapsedSeconds by remember(position, duration) {
+    val elapsedSeconds by remember(position, duration, canSeek, state.current?.path) {
         derivedStateOf(structuralEqualityPolicy()) {
             ((drag?.let { (it * duration).toLong() } ?: position.value).coerceAtLeast(0L)) / 1000
         }
@@ -578,7 +604,7 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
             model.seek((it.toDouble() * duration).toLong())
             drag = null
         },
-        enabled = duration > 0,
+        enabled = duration > 0 && canSeek,
         isPlaying = state.audio.playing && state.appearance.wavySeek && !state.appearance.realWaveform && !state.desktop.game,
         motionEnabled = LocalPixelMotion.current,
         activeTrackColor = color,
@@ -592,7 +618,60 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
     Row(Modifier.fillMaxWidth().padding(bottom = if (tight) 0.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(formatClock(elapsedSeconds * 1000), style = MaterialTheme.typography.labelSmall)
         val track = state.current
-        if (showFile && track != null) {
+        if (canSeek && !state.fileInfo?.chapters.isNullOrEmpty()) {
+            val chapters by remember(state.fileInfo, state.shelf.chapters, track?.path, position) {
+                derivedStateOf { state.chaptersAt(position.value) }
+            }
+            chapters?.let { list ->
+                var open by remember(list.mediaId) { mutableStateOf(false) }
+                fun name(index: Int): String = list.chapters.getOrNull(index)?.title?.ifEmpty { tr("Глава {0}", index + 1) }
+                    ?: tr("Главы")
+                Text(name(list.currentIndex), Modifier.weight(1.4f, fill = false).padding(horizontal = 4.dp)
+                    .clip(CircleShape).background(colors.secondaryContainer)
+                    .clickable(onClickLabel = tr("Показать главы")) { open = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp), color = colors.onSecondaryContainer,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (open) AlertDialog(
+                    onDismissRequest = { open = false },
+                    title = {
+                        pixelplayer.desktop.ui.MenuPresence()
+                         Text(tr("Главы")) },
+                    text = {
+                        LazyColumn(
+                            Modifier.width(380.dp).heightIn(max = 360.dp),
+                            state = rememberLazyListState((list.currentIndex - 2).coerceAtLeast(0)),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            itemsIndexed(list.chapters) { i, chapter ->
+                                Surface(
+                                    selected = i == list.currentIndex,
+                                    onClick = { open = false; model.seek(chapter.startMs) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (i == list.currentIndex) colors.secondaryContainer else colors.surfaceContainerHigh
+                                ) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text(name(i), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(formatClock(chapter.startMs), style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { open = false }) { Text(tr("Закрыть")) } }
+                )
+            }
+        }
+        if (showFile && track?.live == true) {
+            val link by model.links.state.collectAsState()
+            Text(
+                link.roomTitle.ifBlank { link.now.by },
+                Modifier.weight(1f, fill = false).padding(horizontal = 6.dp)
+                    .clip(CircleShape).background(colors.onPrimaryContainer.copy(alpha = .13f))
+                    .playerLink(model.links.t("Открыть подключение", "Open connection"), { model.links.open() })
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        } else if (showFile && track != null) {
             val info = state.fileInfo
             var open by remember(track.path) { mutableStateOf(false) }
             val codec = info?.codec?.uppercase(Locale.ROOT)
@@ -644,7 +723,12 @@ internal fun SeekBar(state: PlayerState, model: PlayerModel, showFile: Boolean =
                         }
                     }
         }
-        Text(formatClock(duration), style = MaterialTheme.typography.labelSmall)
+        val shown = if (state.shelf.remaining && duration > 0) "−" + formatClock((duration - elapsedSeconds * 1000).coerceAtLeast(0))
+            else formatClock(duration)
+        Text(shown, Modifier.clip(CircleShape).clickable(
+            enabled = duration > 0, onClickLabel = if (state.shelf.remaining) tr("Длительность") else tr("Оставшееся время")
+        ) { model.updateShelf { it.copy(remaining = !it.remaining) } }.padding(horizontal = 6.dp, vertical = 7.dp),
+            style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -656,6 +740,7 @@ internal fun Transport(
     val colors = MaterialTheme.colorScheme
     val motion = LocalPixelMotion.current
     val waiting = compact && state.audio.playing && state.audio.buffering
+    val canSkip = org.toneshelf.connect.canControlPlayer(model.links)
     val corner by animateDpAsState(if (state.audio.playing) height * 0.30f else height / 2,
         tween(if (motion) 220 else 0, easing = FastOutSlowInEasing), label = "Play shape")
     val weight by animateFloatAsState(if (state.audio.playing) 1.42f else 1f,
@@ -665,7 +750,7 @@ internal fun Transport(
     val stretch = transportStretch(height)
     Box(modifier.fillMaxWidth().padding(horizontal = stretch), contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = height * 4.1f).fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TransportKey(tr("Предыдущий трек"), Modifier.weight(1f), colors.primary, height / 2, model::previous,
+            if (canSkip) TransportKey(tr("Предыдущий трек"), Modifier.weight(1f), colors.primary, height / 2, model::previous,
                 horizontalStretch = -stretch) {
                 PixelIcon(Glyph.Previous, null, Modifier.size(iconSize), colors.onPrimary)
             }
@@ -683,7 +768,7 @@ internal fun Transport(
                     ) else PixelIcon(Glyph.Pause, loading, Modifier.size(iconSize), colors.onTertiary)
                 } else MorphingTransportGlyph(state.audio.playing, colors.onTertiary, iconSize + 2.dp)
             }
-            TransportKey(tr("Следующий трек"), Modifier.weight(1f), colors.primary, height / 2, model::next,
+            if (canSkip) TransportKey(tr("Следующий трек"), Modifier.weight(1f), colors.primary, height / 2, model::next,
                 horizontalStretch = stretch) {
                 PixelIcon(Glyph.Next, null, Modifier.size(iconSize), colors.onPrimary)
             }
@@ -747,10 +832,48 @@ private fun TransportKey(
     }
 }
 
+internal val LocalPlayerAction = compositionLocalOf<(String) -> Unit> { {} }
+
+private fun playerButtons() = linkedMapOf(
+    "shuffle" to tr("Перемешивание"), "repeat" to tr("Повтор"), "liked" to tr("Избранное"),
+    "bookmark" to tr("Любимый момент"), "timer" to tr("Таймер сна"), "queue" to tr("Очередь"),
+    "lyrics" to tr("Текст"), "eq" to tr("Эквалайзер"), "playlist" to tr("Добавить в плейлист"),
+    "speed" to tr("Скорость трека")
+)
+
 @Composable
-internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
+internal fun PlayerButtonsEditor(state: PlayerState, model: PlayerModel, dismiss: () -> Unit) {
+    org.toneshelf.library.OrderEditor(tr("Кнопки под обложкой"), playerButtons(), state.shelf.buttons,
+        pixelplayer.desktop.i18n.currentLocale.language == "ru", dismiss,
+        note = tr("На панель поместятся до пяти команд. Остальные будут в меню «Ещё».")) { order ->
+        model.updateShelf { it.copy(buttons = order) }
+    }
+}
+
+@Composable
+internal fun SecondaryControls(
+    state: PlayerState, model: PlayerModel, openLyrics: (() -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val track = state.current
+    if (track?.live == true) {
+        val link by model.links.state.collectAsState()
+        val by = link.now.by
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (by.isNotBlank()) Text(model.links.t("Выбор · ", "Picked by ") + by,
+                Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (link.room) {
+                Spacer(Modifier.width(10.dp))
+                org.toneshelf.connect.LinkHub.reactions.take(3).forEach { symbol ->
+                    TextButton(onClick = { model.links.react(symbol) }, modifier = Modifier.size(38.dp),
+                        contentPadding = PaddingValues(0.dp)) { Text(symbol) }
+                }
+            }
+        }
+        return
+    }
     val showFavorite = track == null || (!model.isVkTrack(track.path) && !isJioSaavnStream(track.path))
     val yandexTrack = track?.path?.let { pixelplayer.desktop.online.isYandexTrack(it) } == true
     val yandexLiked by model.yandexMusic.likedIds.collectAsState()
@@ -772,37 +895,112 @@ internal fun SecondaryControls(state: PlayerState, model: PlayerModel) {
         RepeatMode.ALL -> tr("Повтор очереди")
         RepeatMode.ONE -> tr("Повтор трека")
     }
-    var sleepMenu by remember { mutableStateOf(false) }
+    val navigate = LocalPlayerAction.current
+    val linked = org.toneshelf.connect.linkActive(model.links)
+    var menu by remember(track?.path) { mutableStateOf("") }
     var marking by remember(track?.path) { mutableStateOf<Long?>(null) }
     if (track != null) marking?.let { MomentDialog(track, model, state, it) { marking = null } }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier.widthIn(max = 256.dp).fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerLowest).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            StageToggle(Glyph.Shuffle, tr("Перемешивание"), state.shuffle, Modifier.weight(1f), start = true, action = model::toggleShuffle)
-            StageToggle(if (state.repeat == RepeatMode.ONE) Glyph.RepeatOne else Glyph.Repeat, repeatLabel, state.repeat != RepeatMode.OFF,
-                Modifier.weight(1f), action = model::cycleRepeat)
-            if (showFavorite) {
-                StageToggle(if (favorite) Glyph.Favorite else Glyph.FavoriteBorder, favoriteLabel, favorite, Modifier.weight(1f),
-                    enabled = track != null && (!yandexTrack || !yandexBusy)) {
-                    track?.let(model::toggleFavorite)
+    if (menu == "edit") PlayerButtonsEditor(state, model) { menu = "" }
+    val labels = remember(state.language) { playerButtons() }
+    val layout = state.shelf.buttons
+    val available = remember(layout, showFavorite, track?.path, linked) {
+        layout.arranged(labels.keys).filter {
+            when (it) {
+                "liked" -> showFavorite
+                "speed" -> !linked && track != null && !track.path.isNetworkAudio()
+                "playlist" -> track != null && showFavorite && !yandexTrack
+                else -> true
+            }
+        }
+    }
+    fun label(key: String) = when (key) {
+        "repeat" -> repeatLabel
+        "liked" -> favoriteLabel
+        "speed" -> labels.getValue(key) + " · " + state.speed.toString().removeSuffix(".0") + "×"
+        "more" -> tr("Ещё")
+        else -> labels.getValue(key)
+    }
+    fun icon(key: String) = when (key) {
+        "shuffle" -> Glyph.Shuffle
+        "repeat" -> if (state.repeat == RepeatMode.ONE) Glyph.RepeatOne else Glyph.Repeat
+        "liked" -> if (favorite) Glyph.Favorite else Glyph.FavoriteBorder
+        "bookmark" -> Glyph.Bookmark
+        "timer" -> Glyph.Timer
+        "queue" -> Glyph.Queue
+        "lyrics" -> Glyph.Lyrics
+        "eq" -> Glyph.Spectrum
+        "playlist" -> Glyph.PlaylistAdd
+        "speed" -> Glyph.Speed
+        else -> Glyph.More
+    }
+    fun selected(key: String) = when (key) {
+        "shuffle" -> state.shuffle
+        "repeat" -> state.repeat != RepeatMode.OFF
+        "liked" -> favorite
+        "bookmark" -> state.section != null
+        "timer" -> state.sleepAt != null
+        "speed" -> state.speed != 1f
+        else -> menu == key
+    }
+    fun enabled(key: String) = when (key) {
+        "liked" -> track != null && (!yandexTrack || !yandexBusy)
+        "bookmark" -> track != null && (track.durationMs > 0 || state.audio.durationMs > 0)
+        "lyrics" -> track != null
+        else -> true
+    }
+    fun perform(key: String) {
+        menu = ""
+        when (key) {
+            "shuffle" -> model.toggleShuffle()
+            "repeat" -> model.cycleRepeat()
+            "liked" -> track?.let(model::toggleFavorite)
+            "bookmark" -> marking = model.state.value.audio.positionMs
+            "lyrics" -> if (openLyrics != null) openLyrics() else navigate(key)
+            "eq", "queue" -> navigate(key)
+            else -> menu = key
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val limit = ((maxWidth.value / 40).toInt() - 1).coerceIn(1, 5)
+        val primary = remember(available, layout, limit) { available.filterNot { it in layout.hidden }.take(limit) + "more" }
+        Row(Modifier.widthIn(max = (primary.size * 46 + 6).dp).fillMaxWidth()
+            .clip(CircleShape).background(colors.surfaceContainerLowest).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            primary.forEachIndexed { index, command ->
+                key(command) {
+                    StageToggle(icon(command), label(command), selected(command), Modifier.weight(1f),
+                        start = index == 0, end = index == primary.lastIndex, enabled = enabled(command)) { perform(command) }
                 }
             }
-            StageToggle(Glyph.Bookmark, tr("Любимый момент"), state.section != null, Modifier.weight(1f),
-                enabled = track != null && (track.durationMs > 0 || state.audio.durationMs > 0)) {
-                marking = model.state.value.audio.positionMs
-            }
-            Box(Modifier.weight(1f)) {
-                StageToggle(Glyph.Timer, tr("Таймер сна"), state.sleepAt != null, Modifier.fillMaxWidth(), end = true) { sleepMenu = true }
-                PlayerMenu(sleepMenu, { sleepMenu = false }) {
-                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                        PlayerMenuItem(text = { Text(tr("{0} мин", minutes)) }, leadingIcon = { PixelIcon(Glyph.Timer, null) }, onClick = { sleepMenu = false; model.setSleep(minutes) })
+        }
+        PlayerMenu(menu.isNotEmpty() && menu != "edit", { menu = "" }) {
+            when (menu) {
+                "more" -> {
+                    available.filterNot { it in primary }.forEach { command ->
+                        PlayerMenuItem(text = { Text(label(command)) }, leadingIcon = { PixelIcon(icon(command), null) },
+                            enabled = enabled(command), chosen = selected(command), onClick = { perform(command) })
                     }
-                    if (state.sleepAt != null) PlayerMenuItem(text = { Text(tr("Отключить таймер")) }, onClick = {
-                        sleepMenu = false
-                        model.setSleep(null)
-                    })
+                    HorizontalDivider()
+                    TrackAction(tr("Кнопки под обложкой"), Glyph.Settings) { menu = "edit" }
+                }
+                "timer" -> {
+                    listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                        TrackAction(tr("{0} мин", minutes), Glyph.Timer) { menu = ""; model.setSleep(minutes) }
+                    }
+                    if (state.sleepAt != null) TrackAction(tr("Отключить таймер"), Glyph.Close) { menu = ""; model.setSleep(null) }
+                }
+                "speed" -> listOf(.5f, .75f, 1f, 1.15f, 1.25f, 1.4f, 1.5f, 1.75f, 2f).forEach { speed ->
+                    PlayerMenuItem(text = { Text(speed.toString().removeSuffix(".0") + "×") }, chosen = state.speed == speed,
+                        onClick = { menu = ""; model.setTrackSpeed(speed) })
+                }
+                "playlist" -> if (track != null) {
+                    if (state.playlists.isEmpty()) TrackAction(tr("Создать плейлист"), Glyph.PlaylistAdd) {
+                        menu = ""
+                        navigate("playlists")
+                    }
+                    state.playlists.forEach { list ->
+                        TrackAction(list.name, Glyph.PlaylistAdd) { menu = ""; model.addToPlaylist(list.id, track) }
+                    }
                 }
             }
         }
@@ -880,14 +1078,29 @@ private fun QueuePane(
     openArtist: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
+        val link by model.links.state.collectAsState()
+        val shared = link.hasSharedQueue
+        val upcoming = if (shared) link.nextUp else emptyList()
         NowChip(state, cover, artworkModifier, artworkShape, openAlbum, artists, openArtist, toggle = model::togglePlayback)
         Row(Modifier.padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PixelIcon(Glyph.Queue, null, Modifier.size(20.dp))
-            Text(tr("Далее · {0}", state.queue.size), style = MaterialTheme.typography.titleMedium)
+            Text(tr("Далее · {0}", if (shared) upcoming.size else state.queue.size), style = MaterialTheme.typography.titleMedium)
         }
-        if (state.queue.isEmpty()) {
-            Hint(tr("Очередь пуста"), tr("Добавь треки из медиатеки."), Glyph.Queue, Modifier.fillMaxWidth().weight(1f))
+        if (!shared && state.queue.any { it.source == pixelplayer.desktop.QueueSource.AUTOMATIC }) {
+            TextButton(onClick = model::clearSuggestions) { Text(tr("Убрать подборку")) }
+        }
+        if (shared && upcoming.isNotEmpty()) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(upcoming, key = { index, entry -> if (entry.key.isEmpty()) "local-$index" else "request-" + entry.key }) { _, entry ->
+                    org.toneshelf.connect.RoomQueueRow(model.links, entry,
+                        entry.key.isNotEmpty() && (link.hosting || entry.key in link.ownQueue), Modifier.animateItem())
+                }
+            }
+        } else if (shared || state.queue.isEmpty()) {
+            val hint = if (link.host != null && !link.allowed) model.links.t("Следующий трек выбирает ведущий.", "The host chooses what plays next.")
+                else tr("Добавь треки из медиатеки.")
+            Hint(tr("Очередь пуста"), hint, Glyph.Queue, Modifier.fillMaxWidth().weight(1f))
         } else {
             QueueRows(state.queue, model, Modifier.weight(1f))
         }
@@ -930,7 +1143,7 @@ internal fun LyricsPane(
             header(1f + .46f * proportion)
             if (lyrics.isEmpty()) {
                 Hint(tr("Текста пока нет"), "", Glyph.Lyrics, Modifier.fillMaxWidth().weight(1f)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (!track.live) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Button(onClick = { search = false }) { Text(tr("Найти текст")) }
                         TextButton(onClick = { edit = true }) { Text(tr("Добавить текст")) }
                     }
@@ -987,6 +1200,7 @@ internal fun LyricsPane(
                         else -> .5f
                     }, .5f)
                     val emphasis = if (immersive) MaterialTheme.colorScheme.onPrimaryContainer else color
+                    val canSeek = org.toneshelf.connect.canControlPlayer(model.links)
                     val seekLabel = tr("Перейти к строке")
                     LazyColumn(
                         Modifier.fillMaxSize().lyricEdges(aligned, immersive && settings.lyricsAnchor == LyricsAnchor.CENTER).pointerInput(model) {
@@ -1008,6 +1222,7 @@ internal fun LyricsPane(
                     ) {
                         itemsIndexed(rows) { index, line ->
                             val highlight = index == activeLine
+                            val reading = state.shelf.reading.line(highlight)
                             if (synced && line.text.isBlank()) {
                                 Box(Modifier.fillMaxWidth().height(nominalRow), contentAlignment = Alignment.Center) {
                                     if (highlight) {
@@ -1034,7 +1249,7 @@ internal fun LyricsPane(
                                 if (highlight) 1f else .91f, spatialMotion(motion), label = "Lyric emphasis",
                             ) else null
                             val action = when {
-                                seek == null || !synced -> Modifier
+                                seek == null || !synced || !canSeek -> Modifier
                                 immersive -> Modifier.playerLink(seekLabel, { model.seek(seek) }, showHover = false)
                                 else -> Modifier.interactiveCard(RoundedCornerShape(12.dp), seekLabel) { model.seek(seek) }
                             }
@@ -1050,7 +1265,8 @@ internal fun LyricsPane(
                                         val radius = blurRadius.toPx()
                                         renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Decal) else null
                                     },
-                                style = lineStyle,
+                                style = reading.style(lineStyle),
+                                outline = reading.outline,
                             )
                         }
                     }
@@ -1061,7 +1277,7 @@ internal fun LyricsPane(
                 Column(Modifier.weight(1f)) { SeekBar(state, model, tight = true) }
             }
             Box(if (immersive) Modifier.height(48.dp) else Modifier) {
-                androidx.compose.animation.AnimatedVisibility(showTools || controlsOpen, enter = routeEnter(motion), exit = routeExit(motion)) {
+                androidx.compose.animation.AnimatedVisibility(!track.live && (showTools || controlsOpen), enter = routeEnter(motion), exit = routeExit(motion)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (timed) {
                             Pill(tr("Синхронно"), synced, compact = true) { model.setPlayback(settings.copy(lyricsView = LyricsView.SYNCED)) }
@@ -1110,7 +1326,9 @@ internal fun LyricsPane(
         var text by remember { mutableStateOf(state.lyricsText) }
         val scope = rememberCoroutineScope()
         AlertDialog(
-            onDismissRequest = { edit = false }, title = { Text(tr("Текст песни")) },
+            onDismissRequest = { edit = false }, title = {
+                pixelplayer.desktop.ui.MenuPresence()
+                 Text(tr("Текст песни")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(190.dp), placeholder = { Text(tr("Текст песни или LRC с временными метками")) })
@@ -1153,7 +1371,9 @@ private fun DeleteLyricsDialog(model: PlayerModel, track: Track, onDismiss: () -
 
     AlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
-        title = { Text(tr("Удалить текст")) },
+        title = {
+            pixelplayer.desktop.ui.MenuPresence()
+             Text(tr("Удалить текст")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (location in locations.orEmpty()) {
@@ -1268,10 +1488,11 @@ private fun NowChip(
 
 @Composable
 internal fun Modifier.lyricRotation(path: String, enabled: Boolean, playing: Boolean): Modifier {
-    if (!enabled || !LocalPixelMotion.current) return this
+    if (!enabled) return this
     val rotation = remember(path) { Animatable(0f) }
-    LaunchedEffect(rotation, playing) {
-        while (playing) {
+    val running = playing && LocalPixelMotion.current
+    LaunchedEffect(rotation, running) {
+        while (running) {
             rotation.animateTo(360f, tween(((360f - rotation.value) * 32).toInt().coerceAtLeast(1), easing = LinearEasing))
             rotation.snapTo(0f)
         }
@@ -1316,6 +1537,7 @@ private fun Modifier.lyricEdges(enabled: Boolean, immersive: Boolean): Modifier 
 
 @Composable
 internal fun Modifier.coverSwipe(model: PlayerModel, trackPath: String): Modifier {
+    if (!org.toneshelf.connect.canControlPlayer(model.links)) return this
     var displacement by remember(trackPath) { mutableFloatStateOf(0f) }
     var dragging by remember(trackPath) { mutableStateOf(false) }
     val animated = LocalPixelMotion.current

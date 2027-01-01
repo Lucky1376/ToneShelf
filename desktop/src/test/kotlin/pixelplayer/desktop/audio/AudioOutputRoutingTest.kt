@@ -3,6 +3,16 @@ package pixelplayer.desktop.audio
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.nio.file.Path
+import java.io.ByteArrayInputStream
+import javax.sound.sampled.AudioFileFormat
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioInputStream
+import javax.sound.sampled.AudioSystem
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.swing.Swing
+import org.junit.jupiter.api.io.TempDir
+import pixelplayer.desktop.PlayerModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,6 +20,39 @@ import kotlin.test.assertTrue
 import pixelplayer.desktop.PreferencesStore
 
 class AudioOutputRoutingTest {
+    @Test
+    fun roomKeepsMuteAndFollowsTheSelectedDevice(@TempDir profile: Path) = runBlocking(Dispatchers.Swing) {
+        val provider = FakeOutputs()
+        val file = profile.resolve("room.wav").toFile()
+        AudioInputStream(ByteArrayInputStream(ByteArray(320_000)), AudioFormat(16_000f, 16, 1, true, false), 160_000).use {
+            AudioSystem.write(it, AudioFileFormat.Type.WAVE, file)
+        }
+        PlayerModel(profile, null, provider).use { model ->
+            withTimeout(10_000) {
+                model.startupReady.first { it }
+                model.audioOutputs.first { it.devices.isNotEmpty() }
+            }
+            model.setAudioOutput("b")
+            model.setVolume(0f)
+            yield()
+            val deck = model.links.platform.deck()
+            try {
+                deck.volume(model.links.outputVolume())
+                deck.open(file.path, 0, true, 10_000)
+                suspend fun output(seconds: Long = 4) = withContext(Dispatchers.IO) { provider.opened.poll(seconds, TimeUnit.SECONDS) }
+                // The first open also unpacks and launches the bundled probe and decoder on a cold machine.
+                assertEquals("b" to 0f, output(10) to model.links.outputVolume())
+                model.setAudioOutput("a")
+                assertEquals("a", output())
+                model.setVolume(.24f)
+                yield()
+                assertEquals(.24f, model.links.outputVolume())
+            } finally {
+                deck.close()
+            }
+        }
+    }
+
     @Test
     fun `sound follows the actual endpoint without boosting a fallback or unmuting`() {
         val store = PreferencesStore(Path.of("preferences.json"))
@@ -119,6 +162,69 @@ class AudioOutputRoutingTest {
         }
     }
 
+    @Test
+    fun exclusiveOutputRestartsAtCurrentPositionAndReleasesOnPause() {
+        val provider = FakeOutputs()
+        AudioEngine(decoder(LinkedBlockingQueue()), provider).use { engine ->
+            engine.refreshOutputs()
+            engine.play("one", 2_500)
+            await { engine.audioOutputs.value.exclusiveActive == false }
+            val before = engine.state.value.positionMs
+            engine.setExclusiveOutput(true)
+            await { engine.audioOutputs.value.exclusiveActive == true }
+            assertTrue(engine.state.value.positionMs >= before)
+            engine.pause()
+            await { engine.audioOutputs.value.exclusiveActive == null && provider.activeExclusive == 0 }
+            val pausedAt = engine.state.value.positionMs
+            assertFalse(engine.state.value.playing)
+            engine.resume()
+            await { engine.audioOutputs.value.exclusiveActive == true }
+            assertTrue(engine.state.value.positionMs >= pausedAt)
+            engine.stop()
+            await { provider.activeExclusive == 0 }
+        }
+    }
+
+    @Test
+    fun sharedFallbackKeepsExclusivePreferenceAndCanRetry() {
+        val provider = FakeOutputs().apply { supportsExclusive = false }
+        AudioEngine(decoder(LinkedBlockingQueue()), provider).use { engine ->
+            engine.setExclusiveOutput(true)
+            engine.play("one", 3_000)
+            await { engine.audioOutputs.value.exclusiveActive == false }
+            assertEquals(true, engine.audioOutputs.value.exclusiveRequested)
+            assertTrue(engine.state.value.playing)
+            assertTrue(engine.state.value.positionMs >= 3_000)
+            assertEquals(ExclusiveOutputFailure.Busy, engine.audioOutputs.value.exclusiveFailure)
+
+            provider.supportsExclusive = true
+            val before = engine.state.value.positionMs
+            engine.setExclusiveOutput(true)
+            await { engine.audioOutputs.value.exclusiveActive == true }
+            assertEquals(null, engine.audioOutputs.value.exclusiveFailure)
+            assertTrue(engine.state.value.positionMs >= before)
+        }
+    }
+
+    @Test
+    fun exclusiveStreamThatStopsConsumingFallsBackWithItsReason() {
+        val provider = FakeOutputs().apply { stallExclusive = true }
+        AudioEngine(decoder(LinkedBlockingQueue()), provider).use { engine ->
+            engine.refreshOutputs()
+            engine.setExclusiveOutput(true)
+            engine.play("one", 3_000)
+            await { engine.audioOutputs.value.exclusiveActive == false }
+            assertEquals(ExclusiveOutputFailure.Stalled, engine.audioOutputs.value.exclusiveFailure)
+            assertTrue(engine.audioOutputs.value.exclusiveRequested)
+            await { engine.state.value.positionMs > 3_000 }
+
+            provider.stallExclusive = false
+            engine.setExclusiveOutput(true)
+            await { engine.audioOutputs.value.exclusiveActive == true }
+            assertEquals(null, engine.audioOutputs.value.exclusiveFailure)
+        }
+    }
+
     private fun decoder(decodes: LinkedBlockingQueue<Long>) = DecoderFactory { _, start, _ ->
         decodes.add(start)
         object : PcmStream {
@@ -138,19 +244,32 @@ class AudioOutputRoutingTest {
         @Volatile var inventory = BOTH
         val opened = LinkedBlockingQueue<String>()
         override fun inventory() = inventory
-        override fun open(id: String?): PcmOutput {
+        @Volatile var supportsExclusive = true
+        @Volatile var stallExclusive = false
+        @Volatile var activeExclusive = 0
+        override fun open(id: String?): PcmOutput = open(id, false)
+
+        override fun open(id: String?, exclusive: Boolean): PcmOutput {
+            val direct = exclusive && supportsExclusive
+            val failure = ExclusiveOutputFailure.Busy.takeIf { exclusive && !direct }
+            if (direct) activeExclusive++
             val target = id ?: inventory.defaultId ?: error("test has no device")
             opened.add(target)
             return object : PcmOutput {
                 override val deviceId = target
+                override val exclusive = direct
+                override val exclusiveFailure = failure
                 override var playedFrames = 0L
                 override fun start() = Unit
                 override fun pause() = Unit
                 override fun write(buffer: ByteArray, count: Int) {
+                    if (direct && stallExclusive) throw AudioOutputException(
+                        "Test output stalled", exclusiveFailureOverride = ExclusiveOutputFailure.Stalled,
+                    )
                     Thread.sleep(3)
                     playedFrames += count / PCM_FRAME_BYTES
                 }
-                override fun close() = Unit
+                override fun close() { if (direct) activeExclusive-- }
             }
         }
 

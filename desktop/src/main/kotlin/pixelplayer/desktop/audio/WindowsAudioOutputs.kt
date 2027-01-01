@@ -11,7 +11,7 @@ import com.sun.jna.ptr.PointerByReference
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** MMDevice endpoint selection and a shared-mode WASAPI render stream. */
+/** MMDevice endpoint selection and WASAPI render streams. */
 internal object WindowsAudioOutputs : AudioOutputProvider {
     private const val CLSCTX_INPROC_SERVER = 1
     private const val E_RENDER = 0
@@ -21,6 +21,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
     private const val VT_LPWSTR = 31
     private const val VT_UI4 = 19
     private const val SHARED_MODE = 0
+    private const val EXCLUSIVE_MODE = 1
     private const val CONVERT_PCM = 0x80000000.toInt()
     private const val QUALITY_SAMPLE_RATE_CONVERSION = 0x08000000
     private const val BUFFER_100NS = 2_200_000L
@@ -29,6 +30,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
     private val enumeratorClass by lazy { guid("bcde0395-e52f-467c-8e3d-c4579291692e") }
     private val enumeratorInterface by lazy { guid("a95664d2-9614-4f35-a746-de8db63617e6") }
     private val audioClientInterface by lazy { guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2") }
+    private val pcmSubtype by lazy { guid("00000001-0000-0010-8000-00aa00389b71") }
     private val renderClientInterface by lazy { guid("f294acfc-3146-4483-a7bf-addca7c260e2") }
     private val friendlyNameKey by lazy { guid("a45c254e-df1c-4efd-8020-67d146a850e0", extra = 4).apply { setInt(16, 14) } }
     private val enumeratorNameKey by lazy { guid("a45c254e-df1c-4efd-8020-67d146a850e0", extra = 4).apply { setInt(16, 24) } }
@@ -62,7 +64,25 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
         null
     }
 
-    override fun open(id: String?): PcmOutput {
+    override fun open(id: String?): PcmOutput = open(id, false)
+
+    override fun open(id: String?, exclusive: Boolean): PcmOutput {
+        try {
+            return openStream(id, exclusive)
+        } catch (error: AudioOutputException) {
+            if (!exclusive) throw error
+            return when (error.exclusiveFailure) {
+                ExclusiveOutputFailure.Busy -> {
+                    Thread.sleep(150)
+                    openStream(id, exclusive = true)
+                }
+                ExclusiveOutputFailure.UnsupportedFormat -> openStream(id, exclusive = true, extensible = true)
+                else -> throw error
+            }
+        }
+    }
+
+    private fun openStream(id: String?, exclusive: Boolean, extensible: Boolean = false): PcmOutput {
         val apartment = initializeCom()
         var client: ComObject? = null
         var render: ComObject? = null
@@ -76,19 +96,27 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
                 }
             }
             val audioClient = checkNotNull(client)
-            Memory(18).use { format ->
+            Memory(if (extensible) 40 else 18).use { format ->
                 format.clear()
-                format.setShort(0, 1) // WAVE_FORMAT_PCM
+                format.setShort(0, if (extensible) 0xfffe.toShort() else 1)
                 format.setShort(2, PCM_CHANNELS.toShort())
                 format.setInt(4, PCM_RATE)
                 format.setInt(8, PCM_RATE * PCM_FRAME_BYTES)
                 format.setShort(12, PCM_FRAME_BYTES.toShort())
                 format.setShort(14, 16)
-                audioClient.call(3, SHARED_MODE, CONVERT_PCM or QUALITY_SAMPLE_RATE_CONVERSION, BUFFER_100NS, 0L, format, null)
+                if (extensible) {
+                    format.setShort(16, 22)
+                    format.setShort(18, 16)
+                    format.setInt(20, 3) // Front left and front right
+                    format.write(24, pcmSubtype.getByteArray(0, 16), 0, 16)
+                }
+                val mode = if (exclusive) EXCLUSIVE_MODE else SHARED_MODE
+                val flags = if (exclusive) 0 else CONVERT_PCM or QUALITY_SAMPLE_RATE_CONVERSION
+                audioClient.call(3, mode, flags, BUFFER_100NS, 0L, format, null)
             }
             val capacity = IntByReference().also { audioClient.call(4, it) }.value
             render = audioClient.reference(14, renderClientInterface)
-            return WasapiOutput(activeId, audioClient, render, capacity, apartment)
+            return WasapiOutput(activeId, audioClient, render, capacity, apartment, exclusive)
         } catch (error: Throwable) {
             render?.close()
             client?.close()
@@ -152,17 +180,26 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
         private val render: ComObject,
         private val capacity: Int,
         private val apartment: AutoCloseable,
+        override val exclusive: Boolean,
     ) : PcmOutput {
         private val scheduler = WindowsAudioScheduling.register()
         private val paddingFrames = IntByReference()
         private val renderMemory = PointerByReference()
         private var submitted = 0L
         private var lastPresented = 0L
+        private var lastProgress = 0L
         private var wantsPlayback = false
         private var playing = false
 
         override val playedFrames: Long get() {
-            lastPresented = maxOf(lastPresented, submitted - padding())
+            val presented = submitted - padding()
+            if (presented > lastPresented) {
+                lastPresented = presented
+                lastProgress = System.nanoTime()
+            } else if (playing && lastPresented < submitted &&
+                System.nanoTime() - lastProgress >= TimeUnit.SECONDS.toNanos(1)) {
+                throw stalled()
+            }
             return lastPresented
         }
 
@@ -180,6 +217,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
             if (wantsPlayback && !playing) {
                 client.call(10)
                 playing = true
+                lastProgress = System.nanoTime()
             }
         }
 
@@ -197,7 +235,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
             while (offset < count) {
                 val frames = minOf((count - offset) / PCM_FRAME_BYTES, capacity - padding())
                 if (frames <= 0) {
-                    if (System.nanoTime() >= deadline) throw AudioOutputException("Windows audio output stopped consuming samples")
+                    if (System.nanoTime() >= deadline) throw stalled()
                     Thread.sleep(5)
                     continue
                 }
@@ -206,10 +244,15 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
                 renderMemory.value.write(0, buffer, offset, bytes)
                 render.call(4, frames, 0) // IAudioRenderClient::ReleaseBuffer
                 offset += bytes
+                if (submitted == lastPresented) lastProgress = System.nanoTime()
                 submitted += frames
                 startClient()
             }
         }
+
+        private fun stalled() = AudioOutputException(
+            "Windows audio device stopped consuming samples", exclusiveFailureOverride = ExclusiveOutputFailure.Stalled,
+        )
 
         override fun close() {
             try {
@@ -244,7 +287,7 @@ internal object WindowsAudioOutputs : AudioOutputProvider {
     }
 
     private fun checkResult(result: Int) {
-        if (result < 0) throw AudioOutputException("Windows audio output error 0x${result.toUInt().toString(16)}")
+        if (result < 0) throw AudioOutputException("Windows audio output error 0x${result.toUInt().toString(16)}", result)
     }
 
     private fun NativeLibrary.fn(name: String) = getFunction(name, Function.ALT_CONVENTION)
