@@ -13,6 +13,7 @@ import kotlinx.serialization.encodeToString
 
 internal fun localAddresses(): List<Inet4Address> = runCatching {
     NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        // Linux port: check this Windows-tested priority with Linux bridges, VPNs and multiple LAN interfaces.
         .sortedBy { nic ->
             val name = (nic.name + " " + nic.displayName).lowercase()
             when {

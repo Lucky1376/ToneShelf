@@ -11,7 +11,10 @@ import com.sun.jna.ptr.PointerByReference
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** MMDevice endpoint selection and WASAPI render streams. */
+/**
+ * MMDevice endpoint selection and WASAPI render streams.
+ * Linux port: this backend is Windows-specific. The engine submits stereo PCM at 48 kHz, 16 bit.
+ */
 internal object WindowsAudioOutputs : AudioOutputProvider {
     private const val CLSCTX_INPROC_SERVER = 1
     private const val E_RENDER = 0

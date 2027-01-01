@@ -104,6 +104,7 @@ internal suspend fun saveSharedFile(folder: String, device: String, song: Media,
         Files.newOutputStream(tmp).buffered().use { write(it) }
         require(Files.size(tmp) == song.bytes)
         val base = song.filename.substringBeforeLast('.')
+        // Linux port: duplicate names follow filesystem case sensitivity here and in PlayerModel.existingSize.
         var file = dir.resolve(song.filename)
         var i = 1
         while (Files.exists(file)) file = dir.resolve("$base (" + ++i + ")." + song.ext)
@@ -114,6 +115,8 @@ internal suspend fun saveSharedFile(folder: String, device: String, song: Media,
     }
 }
 
+// Linux port: the room and remote mirror use the main player's selected route in shared mode.
+// Verify that the Linux sink reports presented frames across pause, seek and route changes.
 internal class DesktopLinkDeck(
     scope: CoroutineScope, outputs: AudioOutputProvider, route: StateFlow<AudioOutputSelection>
 ) : LinkDeck {

@@ -31,6 +31,7 @@ import pixelplayer.desktop.i18n.tr
 
 @Composable
 internal fun AudioOutputPicker(model: PlayerModel, tint: Color) {
+    // Linux port: expose this menu and the Playback settings card according to backend capabilities.
     if (!Platform.isWindows()) return
     val outputs by model.audioOutputs.collectAsState()
     var expanded by remember { mutableStateOf(false) }

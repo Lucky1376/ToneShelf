@@ -21,7 +21,10 @@ import pixelplayer.desktop.RepeatMode
 import java.awt.Window
 import java.util.concurrent.Executors
 
-/** Publishes local playback to the Windows media panel while the application window is open. */
+/**
+ * Publishes the active player, including the room or remote track, through Windows SMTC.
+ * Linux port: check the equivalent playerState and media key handling in LinuxMediaSession (MPRIS).
+ */
 internal class WindowsMediaSession(
     model: PlayerModel,
     window: Window,

@@ -62,6 +62,8 @@ internal class AudioOutputException(
     }
 }
 
+// Linux port: named endpoints and exclusive mode are backed by WASAPI on Windows.
+// Other systems currently use the Java Sound default. Expose modes the Linux backend can actually confirm.
 internal object SystemAudioOutputs : AudioOutputProvider {
     override fun inventory(): AudioOutputInventory? = if (Platform.isWindows()) WindowsAudioOutputs.inventory() else null
 

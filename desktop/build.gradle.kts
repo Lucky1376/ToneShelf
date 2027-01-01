@@ -120,6 +120,7 @@ compose.desktop {
         mainClass = "pixelplayer.desktop.MainKt"
         jvmArgs(*browserJvmArgs.toTypedArray())
         if (isWindows) {
+            // Linux port: these heap and Skiko cache settings were measured on Windows.
             // Keep the adaptive maximum heap. Release idle space after scans and cap reusable GPU surfaces.
             jvmArgs(
                 "-Xms32m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=22",
