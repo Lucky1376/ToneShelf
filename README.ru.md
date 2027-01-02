@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Lucky1376/ToneShelf/releases/tag/ToneShelf-v1.1.0"><img src="docs/badges/badge-release.ru.svg?v=610366496f60" alt="Релиз: 1.1.0"></a>
-  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg?v=6cf12c38d238" alt="Скачивания: 131"></a>
+  <a href="https://github.com/Lucky1376/ToneShelf/releases"><img src="docs/badges/badge-downloads.ru.svg?v=6a12b93b151b" alt="Скачивания: 132"></a>
   <a href="https://github.com/Lucky1376/ToneShelf/stargazers"><img src="docs/badges/badge-stars.ru.svg?v=93cbf9dcc2b3" alt="Звёзды: 4"></a>
   <a href="LICENSE"><img src="docs/badges/badge-license.ru.svg?v=01d4fb5dfa74" alt="Лицензия: GPL-3.0+"></a>
   <a href="https://lucky1376.github.io/ToneShelf/"><img src="docs/badges/badge-website.svg" alt="Website"></a>
